@@ -40,6 +40,10 @@ Run `python -m spotdesk.worker preview "https://open.spotify.com/track/4cOdK2wGL
 
 The probe accepts a single authorized Spotify track and an existing destination directory. It requires FFmpeg on PATH (or an explicit executable via `--ffmpeg`); the upstream audio provider may also require Deno. Run it in a fresh Python process using `python -m spotdesk.download_probe --help`. Confirm that you have permission to download the actual matching external audio source before using `--authorized`. It creates a new isolated `spotdesk-probe-*` directory for each attempt, retains diagnostics/partial files inside that directory, and publishes `result.mp3` only after a successful upstream result and MP3 parsing. It never uses existing destination files. Stage events reflect upstream callbacks, not elapsed-time percentages. This is not a GUI download implementation; automatic source matching, external binaries, live audio downloads, and safe process-tree cancellation still require validation. Unit tests mock the external audio download.
 
+## Offline audio conversion probe
+
+Run `python tools/check_conversion.py` in the development virtual environment with FFmpeg and FFprobe on PATH. It generates a two-second WAV tone and exercises upstream spotDL conversion for MP3, M4A, FLAC, WAV, Ogg Vorbis and Opus. It checks codecs, duration, decodability and conversion callbacks; no external audio is retrieved. The dedicated CI workflow installs FFmpeg via the runner's package manager if necessary and logs the actual version. These CI binaries are not release dependencies or a pinned installer design.
+
 ## License
 
 SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries.
