@@ -12,6 +12,7 @@ import unittest
 from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
 
 from spotdesk.download_process import DownloadProcess
+from spotdesk.publication import Destination
 from test_process_guard import windows_child_handle
 
 
@@ -187,7 +188,9 @@ class DownloadProcessTests(unittest.TestCase):
 
             try:
                 result = self.run_controller(controller, root, on_event)
-                self.assertEqual(result["event"], "cancelled")
+                self.assertEqual(result["event"], "cancelled", result)
+                self.assertEqual(result["job"], str(Destination.capture(root).root))
+                self.assertEqual(tuple(result["job_identity"]), Destination.capture(root).identity)
                 self.assertIn("pid", state)
                 if "error" in state:
                     raise state["error"]

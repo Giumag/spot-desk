@@ -118,9 +118,9 @@ class PlaylistScopeTests(unittest.TestCase):
         # A late conflict at commit must preserve the newly appearing file.
         from spotdesk.publication import publish_playlist
 
-        def late_conflict(destination, relative, job, staged):
+        def late_conflict(destination, relative, job, staged, *, snapshot):
             (destination.root / relative).write_bytes(b"sentinel")
-            return publish_playlist(destination, relative, job, staged)
+            return publish_playlist(destination, relative, job, staged, snapshot=snapshot)
 
         with patch("spotdesk.playlist_scope.publish_playlist", side_effect=late_conflict):
             with self.assertRaises(FileExistsError):
