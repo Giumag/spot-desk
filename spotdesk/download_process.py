@@ -31,6 +31,8 @@ class DownloadProcess(QObject):
         self._failure = None
         self._job = None
         self._verification = False
+        self._playlist = False
+        self._payload = b""
 
     @property
     def busy(self):
@@ -71,6 +73,17 @@ class DownloadProcess(QObject):
         self._used = self._active = True
         self._process.start(sys.executable, [*prefix, payload, "--ffmpeg", str(ffmpeg)])
 
+    def start_playlist(self, payload):
+        """Pass large playlist data over the guarded stdin, not command-line args."""
+        if self._used:
+            raise RuntimeError("DownloadProcess is single-use")
+        prefix = (["--playlist-worker"] if getattr(sys, "frozen", False)
+                  else ["-m", "spotdesk.playlist_worker"])
+        self._payload = json.dumps(payload, ensure_ascii=True).encode("utf-8")
+        self._playlist = True
+        self._used = self._active = True
+        self._process.start(sys.executable, prefix)
+
     def _stop(self):
         try:
             self._guard.cancel()
@@ -89,7 +102,11 @@ class DownloadProcess(QObject):
             self._stop()
             return
         try:
-            self._guard.authorize()
+            if self._playlist:
+                self._guard.authorize(self._payload)
+                self._payload = b""
+            else:
+                self._guard.authorize()
         except (OSError, RuntimeError):
             self._failure = "protection_failed"
             self._stop()
@@ -105,8 +122,14 @@ class DownloadProcess(QObject):
                 kind = item.get("event")
                 if self._terminal is not None:
                     raise ValueError
-                if kind == "error" or kind == ("verified" if self._verification else "completed"):
+                terminal = ("playlist_done" if self._playlist else
+                            "verified" if self._verification else "completed")
+                if kind in ("error", terminal):
                     self._terminal = item
+                elif self._playlist:
+                    if kind not in {"playlist_scope", "playlist_entry", "playlist_progress"}:
+                        raise ValueError
+                    self.event.emit(item)
                 elif self._verification:
                     raise ValueError
                 elif kind == "started":
@@ -153,7 +176,8 @@ class DownloadProcess(QObject):
         elif self._buffer or status != QProcess.ExitStatus.NormalExit:
             result = {"event": "error", "code": "worker_crashed"}
         elif self._terminal and (
-            (code == 0 and not self._verification
+            (code == 0 and self._playlist and self._terminal.get("event") == "playlist_done")
+            or (code == 0 and not self._playlist and not self._verification
              and self._terminal.get("event") == "completed" and self._job
              and isinstance(self._terminal.get("path"), str))
             or (code == 0 and self._verification and self._terminal.get("event") == "verified"

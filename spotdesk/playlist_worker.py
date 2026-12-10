@@ -1,0 +1,179 @@
+"""Guarded playlist planning, sequential update and export.
+
+Every download is a fresh upstream worker in the inherited native process
+tree. No shell, no global library scan, no replacement of user files.
+"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
+from spotdesk.playlist_scope import export_m3u8, load_playlist_scope
+from spotdesk.publication import Destination, publish_verified
+
+
+def entry_data(entry):
+    return dict(url=entry.url, relative=entry.relative.as_posix(),
+                state=entry.state, conflict=entry.conflict)
+
+
+def download_one(track, destination, ffmpeg, emit):
+    """Run a fresh child only after the parent has entered its guarded tree."""
+    prefix = (["--download-worker"] if getattr(sys, "frozen", False)
+              else ["-m", "spotdesk.download_probe"])
+    command = [sys.executable, *prefix, track["url"], str(destination.root),
+               "--ffmpeg", ffmpeg, "--authorized", "--root-identity",
+               *(str(value) for value in destination.identity)]
+    job = terminal = None
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as child:
+        try:
+            for line in child.stdout:
+                event = json.loads(line)
+                if terminal is not None:
+                    raise ValueError("Unexpected event after terminal")
+                kind = event.get("event")
+                if kind == "started" and job is None and isinstance(event.get("job"), str):
+                    job = event["job"]
+                elif kind == "stage" and job is not None:
+                    emit("playlist_progress", stage=event.get("stage"))
+                elif kind in {"error", "completed"}:
+                    terminal = event
+                else:
+                    raise ValueError("Unexpected download event")
+        except Exception:
+            child.kill()
+            raise
+        code = child.wait()
+    if (code != 0 or terminal is None or terminal.get("event") != "completed"
+            or job is None or not isinstance(terminal.get("path"), str)):
+        raise ValueError("Download worker did not confirm success")
+    return job, terminal["path"]
+
+
+def run_playlist(payload, output):
+    def emit(event, **fields):
+        print(json.dumps({"event": event, **fields}), file=output, flush=True)
+
+    completed = skipped = 0
+    operation = None
+    try:
+        operation = payload["operation"]
+        destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
+        if (not destination.root.is_absolute() or len(destination.identity) != 2
+                or any(type(value) is not int for value in destination.identity)):
+            raise ValueError("Invalid root")
+        scope = load_playlist_scope(destination, payload["playlist_url"],
+                                    payload["state_dir"], **payload["layout"])
+        tracks = payload["tracks"]
+        ffmpeg = payload["ffmpeg"]
+        if not isinstance(tracks, list) or not tracks:
+            raise ValueError("No tracks")
+        if operation == "plan":
+            entries = scope.plan(tracks, ffmpeg, playlist_name=payload["playlist_name"])
+            emit("playlist_scope", folder=scope.folder,
+                 identity=list(scope.child.identity) if scope.child else None)
+            for index, entry in enumerate(entries):
+                emit("playlist_entry", index=index, **entry_data(entry))
+            emit("playlist_done", operation=operation, count=len(entries))
+            return 0
+        if operation not in {"update", "export"}:
+            raise ValueError("Unknown playlist operation")
+        expected_identity = list(scope.child.identity) if scope.child else None
+        if (payload["folder"] != scope.folder or payload["scope_identity"] != expected_identity):
+            raise ValueError("Playlist scope changed; preview again")
+        if operation == "export":
+            if payload.get("unavailable_returned") != 0:
+                raise ValueError("Playlist metadata incomplete")
+            path, retained = export_m3u8(scope, tracks, ffmpeg, payload["filename"])
+            emit("playlist_done", operation=operation, path=str(path), retained=retained)
+            return 0
+        if payload.get("authorized") is not True:
+            raise ValueError("Download permission not confirmed")
+        selected = payload["selected"]
+        if (not isinstance(selected, list) or not selected
+                or any(type(index) is not int or not 0 <= index < len(tracks) for index in selected)
+                or len(set(selected)) != len(selected)):
+            raise ValueError("Invalid selection")
+        expected = payload["entries"]
+        entries = scope.plan(tracks, ffmpeg, playlist_name=payload["playlist_name"])
+        if [entry_data(entry) for entry in entries] != expected:
+            emit("error", code="playlist_changed")
+            return 1
+        if any(entries[index].state == "conflict" for index in selected):
+            emit("error", code="playlist_conflict")
+            return 1
+        # Do not activate a new scope until the confirmed plan has been checked.
+        scope = scope.activate()
+        seen = set()
+        for index in sorted(selected):
+            entry = entries[index]
+            track = tracks[index]
+            if entry.url in seen:
+                continue
+            seen.add(entry.url)
+            scope.check()
+            emit("playlist_progress", index=index, completed=completed, skipped=skipped)
+            if entry.state == "existing":
+                verified = inspect_existing_mp3(destination.root, entry.relative, track, ffmpeg)
+                scope.check()
+                if verified is None or not unchanged_existing_mp3(
+                        destination.root, verified[0].relative_to(destination.root), verified[1]):
+                    raise ValueError("Existing audio changed")
+                skipped += 1
+                continue
+            if entry.state != "missing":
+                raise ValueError("Unresolved track")
+            # A fresh full-plan check above covers planned collisions. Check the
+            # individual path once more before starting network work, then rely
+            # on native no-clobber publication for a late conflicting entry.
+            from spotdesk.playlist_update import _previous_absent
+
+            if not _previous_absent(destination.root, entry.relative):
+                raise FileExistsError("Destination appeared")
+            job, reported = download_one(track, scope.child, ffmpeg, emit)
+            scope.check()
+            job = Path(job)
+            source = Path(reported)
+            if (job.parent != scope.child.root or not job.name.startswith("spotdesk-probe-")
+                    or source != job / "result.mp3"):
+                raise ValueError("Unexpected job path")
+            verified = inspect_existing_mp3(scope.child.root, source.relative_to(scope.child.root),
+                                            track, ffmpeg)
+            scope.check()
+            if verified is None or not unchanged_existing_mp3(
+                    scope.child.root, verified[0].relative_to(scope.child.root), verified[1]):
+                raise ValueError("New audio could not be verified")
+            relative = entry.relative.relative_to(scope.folder)
+            path, retained = publish_verified(scope.child, relative, job, source)
+            scope = scope.record_published(path.relative_to(destination.root), track, ffmpeg)
+            completed += 1
+            emit("playlist_progress", index=index, completed=completed, skipped=skipped)
+        scope.check()
+        emit("playlist_done", operation=operation, completed=completed, skipped=skipped,
+             path=str(scope.child.root))
+        return 0
+    except FileExistsError:
+        emit("error", code="playlist_conflict", completed=completed, skipped=skipped)
+        return 1
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
+            subprocess.SubprocessError):
+        emit("error", code="playlist_failed", completed=completed, skipped=skipped)
+        return 1
+
+
+def main():
+    from spotdesk.process_guard import protect_worker
+
+    protect_worker()
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError:
+        print(json.dumps({"event": "error", "code": "playlist_failed"}), flush=True)
+        return 1
+    return run_playlist(payload, sys.stdout)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

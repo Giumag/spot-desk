@@ -35,7 +35,7 @@ class ProcessGuard:
         elif sys.platform != "win32":
             raise RuntimeError("Unsupported process-tree platform")
 
-    def authorize(self):
+    def authorize(self, payload=b""):
         """Assign the running worker before allowing it to start children."""
         if self._released or self._authorized:
             raise RuntimeError("Guard already used")
@@ -46,7 +46,8 @@ class ProcessGuard:
             self._job = _create_windows_job(pid)
         elif os.getpgid(pid) != pid or os.getsid(pid) != pid:
             raise RuntimeError("Worker does not own its session")
-        if self.process.write(b"GO\n") != 3:
+        message = b"GO\n" + payload
+        if self.process.write(message) != len(message):
             raise RuntimeError("Could not authorize worker")
         self.process.closeWriteChannel()
         self._authorized = True

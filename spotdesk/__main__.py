@@ -19,6 +19,11 @@ def main():
         from spotdesk.duplicate_worker import main as worker_main
 
         return worker_main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--playlist-worker":
+        del sys.argv[1]
+        from spotdesk.playlist_worker import main as worker_main
+
+        return worker_main()
     if sys.argv[1:] == ["--smoke"]:
         return smoke()
     if len(sys.argv) != 1:
