@@ -30,7 +30,9 @@ jobs:
         with:
           python-version: '3.13.17'
       - name: Install exact audited versions and record wheel origins
-        run: python -m pip install --index-url https://pypi.org/simple --only-binary=:all: --ignore-installed --report pip-evidence.json -r requirements-build.txt
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --report pip-evidence.json -r requirements-build.txt
       - run: python -m pip check
       - name: Gather notices and candidate sources
         run: python tools/collect_license_evidence.py --platform ${{ matrix.platform }} --pip-report pip-evidence.json --output license-evidence
