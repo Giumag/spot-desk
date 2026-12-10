@@ -21,7 +21,7 @@ class DownloadProcessTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QCoreApplication.instance() or QCoreApplication([])
 
-    def run_controller(self, controller, destination, on_event=None):
+    def run_controller(self, controller, destination, on_event=None, start=None):
         loop = QEventLoop()
         timer = QTimer()
         timer.setSingleShot(True)
@@ -31,7 +31,10 @@ class DownloadProcessTests(unittest.TestCase):
         if on_event:
             controller.event.connect(on_event)
         try:
-            controller.start("invalid", destination, authorized=True)
+            if start is None:
+                controller.start("invalid", destination, authorized=True)
+            else:
+                start()
             if not results:
                 timer.start(15000)
                 loop.exec()
@@ -49,6 +52,20 @@ class DownloadProcessTests(unittest.TestCase):
             result = self.run_controller(DownloadProcess(), root)
             self.assertEqual(result["code"], "invalid_input")
             self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_real_guarded_verification_rejects_unverified(self):
+        from spotdesk.publication import Destination
+
+        with tempfile.TemporaryDirectory() as root:
+            controller = DownloadProcess()
+            path = Path(root) / "existing.mp3"
+            path.write_bytes(b"sentinel")
+            result = self.run_controller(controller, root, start=lambda: controller.start_verification(
+                Destination.capture(root), Path(path.name),
+                {"url": "https://open.spotify.com/track/" + "A" * 22, "duration": 2}, "ffmpeg"))
+            self.assertEqual(result["code"], "existing_unverified")
+            self.assertEqual(path.read_bytes(), b"sentinel")
+            self.assertEqual(list(Path(root).iterdir()), [path])
 
     def test_authorization_required(self):
         with tempfile.TemporaryDirectory() as root:

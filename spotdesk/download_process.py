@@ -30,6 +30,7 @@ class DownloadProcess(QObject):
         self._terminal = None
         self._failure = None
         self._job = None
+        self._verification = False
 
     @property
     def busy(self):
@@ -51,6 +52,21 @@ class DownloadProcess(QObject):
         program, args = self._command(url, str(Path(destination).resolve()), ffmpeg)
         self._used = self._active = True
         self._process.start(program, args)
+
+    def start_verification(self, destination, relative, track, ffmpeg):
+        """Check an existing local MP3 without creating a download job."""
+        if self._used:
+            raise RuntimeError("DownloadProcess is single-use")
+        prefix = (["--verify-worker"] if getattr(sys, "frozen", False)
+                  else ["-m", "spotdesk.duplicate_worker"])
+        payload = json.dumps({
+            "root": str(destination.root), "identity": destination.identity,
+            "relative": str(relative),
+            "track": {"url": track.get("url"), "duration": track.get("duration")},
+        })
+        self._verification = True
+        self._used = self._active = True
+        self._process.start(sys.executable, [*prefix, payload, "--ffmpeg", str(ffmpeg)])
 
     def _stop(self):
         try:
@@ -86,8 +102,10 @@ class DownloadProcess(QObject):
                 kind = item.get("event")
                 if self._terminal is not None:
                     raise ValueError
-                if kind in ("completed", "error"):
+                if kind == "error" or kind == ("verified" if self._verification else "completed"):
                     self._terminal = item
+                elif self._verification:
+                    raise ValueError
                 elif kind == "started":
                     if self._job is not None or not isinstance(item.get("job"), str):
                         raise ValueError
@@ -132,8 +150,11 @@ class DownloadProcess(QObject):
         elif self._buffer or status != QProcess.ExitStatus.NormalExit:
             result = {"event": "error", "code": "worker_crashed"}
         elif self._terminal and (
-            (code == 0 and self._terminal.get("event") == "completed" and self._job
+            (code == 0 and not self._verification
+             and self._terminal.get("event") == "completed" and self._job
              and isinstance(self._terminal.get("path"), str))
+            or (code == 0 and self._verification and self._terminal.get("event") == "verified"
+                and isinstance(self._terminal.get("path"), str))
             or (code != 0 and self._terminal.get("event") == "error"
                 and isinstance(self._terminal.get("code"), str))
         ):

@@ -14,6 +14,11 @@ def main():
         from spotdesk.download_probe import main as worker_main
 
         return worker_main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--verify-worker":
+        del sys.argv[1]
+        from spotdesk.duplicate_worker import main as worker_main
+
+        return worker_main()
     if sys.argv[1:] == ["--smoke"]:
         return smoke()
     if len(sys.argv) != 1:
@@ -69,7 +74,14 @@ def smoke():
         download = DownloadProcess()
         verify(download, lambda: download.start("invalid", root, authorized=True),
                "invalid_input")
-    print("Protected download worker dispatch OK", flush=True)
+        from pathlib import Path
+        from spotdesk.publication import Destination
+
+        verification = DownloadProcess()
+        verify(verification, lambda: verification.start_verification(
+            Destination.capture(root), Path("missing.mp3"), {"url": "invalid"}, "ffmpeg"),
+            "existing_unverified")
+    print("Protected download and verification worker dispatch OK", flush=True)
     return 0
 
 

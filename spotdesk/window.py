@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import sys
+import unicodedata
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -48,6 +49,8 @@ ERRORS = {
     "download_failed": "The audio operation failed. No successful result was confirmed.",
     "protection_failed": "Could not start the protected audio process.",
     "termination_failed": "Could not confirm process termination.",
+    "existing_unverified": "Existing file could not be verified. No file was changed.",
+    "verification_failed": "Could not confirm the existing file or destination. No file was changed.",
 }
 
 
@@ -154,9 +157,11 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.authorized)
         row = QHBoxLayout()
         self.download_button = QPushButton("Download selected track")
+        self.verify_button = QPushButton("Verify existing MP3")
         self.cancel_button = QPushButton("Cancel")
         self.open_button = QPushButton("Open result folder")
         row.addWidget(self.download_button)
+        row.addWidget(self.verify_button)
         row.addWidget(self.cancel_button)
         row.addStretch()
         row.addWidget(self.open_button)
@@ -182,6 +187,7 @@ class MainWindow(QMainWindow):
         self.split_compilations.toggled.connect(self._refresh)
         self.browse.clicked.connect(self._browse)
         self.download_button.clicked.connect(self._start_download)
+        self.verify_button.clicked.connect(self._start_verification)
         self.cancel_button.clicked.connect(self._cancel)
         self.open_button.clicked.connect(self._open_result)
         self._refresh()
@@ -202,7 +208,11 @@ class MainWindow(QMainWindow):
         self.preset.setEnabled(idle and self._selected() is not None)
         self.advanced_toggle.setEnabled(idle and self._selected() is not None)
         self.advanced_options.setEnabled(idle and self._selected() is not None)
-        ready = self._update_path_preview() is not None if idle else False
+        planned = self._update_path_preview() if idle else None
+        ready = planned is not None and not planned[1].conflict
+        can_verify = planned is not None and planned[1].conflict == "existing_path"
+        self.verify_button.setVisible(can_verify)
+        self.verify_button.setEnabled(idle and can_verify)
         self.authorized.setEnabled(idle and self._selected() is not None)
         self.download_button.setEnabled(
             idle and ready and self.authorized.isChecked()
@@ -252,8 +262,7 @@ class MainWindow(QMainWindow):
             if plan.conflict:
                 text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
             self.path_preview.setText(text)
-            if not plan.conflict:
-                return root, plan.relative
+            return root, plan
         except ValueError as exc:
             self.path_preview.setText(f"Cannot plan destination: {exc}")
         except (OSError, RuntimeError):
@@ -324,11 +333,12 @@ class MainWindow(QMainWindow):
             self.status.setText("Organized publication is available only on the Windows and macOS development targets.")
             return
         planned = self._update_path_preview()
-        if planned is None:
+        if planned is None or planned[1].conflict:
             self.status.setText("Resolve the destination conflict before downloading.")
             self._refresh()
             return
-        root, relative = planned
+        root, plan = planned
+        relative = plan.relative
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
@@ -350,6 +360,67 @@ class MainWindow(QMainWindow):
         self.status.setText("Starting protected audio operation…")
         self._refresh()
         self._download.start(track["url"], str(destination.root), ffmpeg, authorized=True)
+
+    def _start_verification(self):
+        track = self._selected()
+        if self._mode is not None or self._closing or not track:
+            return
+        if sys.platform not in ("win32", "darwin"):
+            self.status.setText("Local verification is available on the Windows and macOS development targets.")
+            return
+        planned = self._update_path_preview()
+        if planned is None or planned[1].conflict != "existing_path":
+            self.status.setText("There is no existing file to verify at this destination.")
+            self._refresh()
+            return
+        if type(track.get("duration")) is not int or track["duration"] <= 0:
+            self.status.setText("Cannot verify the existing file without track duration metadata.")
+            return
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.status.setText(ERRORS["ffmpeg_missing"])
+            return
+        root, plan = planned
+        try:
+            destination = Destination.capture(root)
+        except (ValueError, OSError, RuntimeError):
+            self.status.setText(ERRORS["verification_failed"])
+            return
+        self._mode = "verify"
+        self._active_plan = (destination, plan.relative)
+        self._cancel_requested = False
+        self._result = None
+        self._download = DownloadProcess(self)
+        self._download.finished.connect(self._verification_finished)
+        self.status.setText("Verifying existing MP3…")
+        self._refresh()
+        self._download.start_verification(destination, plan.relative, track, ffmpeg)
+
+    def _verification_finished(self, result):
+        if result.get("event") == "verified" and (self._cancel_requested or self._closing):
+            self.status.setText("Operation cancelled.")
+        elif result.get("event") == "verified":
+            try:
+                destination, expected = self._active_plan
+                actual = Path(result["path"])
+                if (actual.anchor or tuple(unicodedata.normalize("NFC", part) for part in actual.parts)
+                        != tuple(expected.parts)):
+                    raise ValueError("Unexpected verified path")
+                destination.check()
+                path = destination.root / actual
+                if path.resolve(strict=True) != path or not path.is_file():
+                    raise ValueError("Verified path changed")
+                self._result = path.parent
+                self.status.setText(f"Skipped: existing MP3 verified at {path}. No download performed.")
+            except (ValueError, OSError, RuntimeError, TypeError, KeyError):
+                self.status.setText(ERRORS["verification_failed"])
+        else:
+            self._show_terminal(result)
+        self._download.deleteLater()
+        self._download = None
+        self._active_plan = None
+        self.authorized.setChecked(False)
+        self._idle()
 
     def _download_event(self, item):
         if item.get("event") == "started":
@@ -401,7 +472,7 @@ class MainWindow(QMainWindow):
     def _cancel(self):
         if self._mode == "preview":
             self._preview.cancel()
-        elif self._mode == "download":
+        elif self._mode in ("download", "verify"):
             self._cancel_requested = True
             self._download.cancel()
         if self._mode:

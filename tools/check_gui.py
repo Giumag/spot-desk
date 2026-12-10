@@ -73,7 +73,34 @@ def check():
         assert "Conflict:" in window.path_preview.text()
         assert not window.download_button.isEnabled()
         assert expected.read_bytes() == b"sentinel"
+        assert window.verify_button.isEnabled()
+        window.verify_button.click()
+        assert "duration" in window.status.text()
+        window._tracks[1]["duration"] = 120
+        with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+                patch("spotdesk.window.DownloadProcess.start_verification") as verify:
+            window.verify_button.click()
+            assert window._mode == "verify"
+            assert verify.call_args.args[1] == Path("Fixture", "Other entry.mp3")
+            assert not window.download_button.isEnabled()
+            assert not window.advanced_options.isEnabled()
+            window._download.finished.emit({"event": "error", "code": "existing_unverified"})
+            assert "could not be verified" in window.status.text()
+            assert not window.open_button.isEnabled()
+            window.verify_button.click()
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit({"event": "verified", "path": str(Path("Fixture", "Other entry.mp3"))})
+            assert "cancelled" in window.status.text()
+            assert not window.open_button.isEnabled()
+            window.verify_button.click()
+            window._download.finished.emit({"event": "verified", "path": str(Path("Fixture", "Other entry.mp3"))})
+            assert window.status.text().startswith("Skipped:")
+            assert window.open_button.isEnabled()
+            assert not window.download_button.isEnabled()
+        assert expected.read_bytes() == b"sentinel"
         expected.unlink()
+        window.authorized.setChecked(True)
         window.preset.setCurrentIndex(window.preset.findData("flat"))
         window.preset.setCurrentIndex(window.preset.findData("artist"))
         assert window.download_button.isEnabled()
