@@ -67,3 +67,22 @@ download integration jobs 48603616583 passed. The Windows-only diagnostic
 binaries. Its temporary branch workflow is not part of main. Changing
 protected-controller tests also triggers the existing audio conversion
 probe; do not start an additional manual conversion run for that SHA.
+
+
+## Playlist scope validation (10 December 2026)
+
+On e172955, PR #1 Foundation 48606973084 and main Foundation 48607488188
+passed on Windows (77 passed, 14 skipped). The feature-branch Audio conversion
+48606931535 passed on Windows and ARM64, including six protected controller
+tests per target and the real replaced-root regression. Both main Controlled
+download integration jobs in 48607488009 passed: 11 duplicate, 10 playlist
+planner, 6 playlist scope, 8 probe and 6 controller tests per target, with
+real generated MP3 association/reload and no-clobber M3U8 export. ARM64 also
+passed 15 native publication tests (2 platform-specific skips) and GUI checks.
+The conversion workflow was automatically triggered again by the main
+fast-forward; do not manually repeat conversion on the same code. The older
+48603616504 ARM64 job ended cancelled without a runner or steps; maintenance
+48606764064 skipped retry of the obsolete head. No frozen rebuild was needed.
+
+https://github.com/Giumag/spot-desk/actions/runs/48607488009
+https://github.com/Giumag/spot-desk/actions/runs/48606931535

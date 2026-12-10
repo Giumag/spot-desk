@@ -506,3 +506,25 @@ artifact was produced. All distribution gates above remain open.
 https://github.com/Giumag/spot-desk/actions/runs/48603616362
 https://github.com/Giumag/spot-desk/actions/runs/48603616583
 https://github.com/Giumag/spot-desk/actions/runs/48602368596
+
+
+## Playlist scope and root confirmation validation (10 December 2026)
+
+Development main e17295505d42e2bdbd71b66e0fb7c02411df1e67 was integrated
+via PR #1 after Foundation Windows passed (77 passed, 14 skipped).
+Audio conversion run 48606931535 passed on both native platforms, including
+the replaced-root test in the guarded controller. Main controlled integration
+48607488009 passed on Windows job 149370361724 and ARM64 job 149370362341:
+11 duplicate, 10 playlist planning, 6 scope, 8 probe and 6 controller tests
+per target. The real generated MP3 scope test includes association, reload,
+reorder/repeat, complete relative M3U8 and late-conflict preservation. Both
+native curl checks and loopback upstream downloads passed. ARM64 native
+publication and GUI interaction checks passed (15 publication passes, 2 skips).
+Main Foundation 48607488188 also passed. The core is not yet a batch GUI,
+and the root checks are not a lifetime filesystem lock or same-account
+sandbox. No live provider, physical OS, frozen dispatch or release validation
+was performed; the existing distribution gates remain open.
+
+https://github.com/Giumag/spot-desk/actions/runs/48607488009
+https://github.com/Giumag/spot-desk/actions/runs/48606931535
+https://github.com/Giumag/spot-desk/pull/1
