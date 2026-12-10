@@ -7,7 +7,6 @@ on:
       - 'tests/**'
       - 'tools/process_tree_fixture.py'
       - 'tools/check_gui.py'
-      - 'tools/check_curl_runtime.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
@@ -17,7 +16,6 @@ on:
       - 'tests/**'
       - 'tools/process_tree_fixture.py'
       - 'tools/check_gui.py'
-      - 'tools/check_curl_runtime.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
@@ -51,8 +49,6 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Check dependencies
         run: python -m pip check
-      - name: Verify native curl Brotli security floor
-        run: python tools/check_curl_runtime.py
       - name: Record resolved versions
         run: python -m pip freeze
       - name: Unit tests

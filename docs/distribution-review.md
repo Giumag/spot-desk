@@ -256,17 +256,26 @@ not fix separate copies of the native decoder in curl-impersonate or Pillow.
 https://nvd.nist.gov/vuln/detail/CVE-2026-111497
 https://github.com/google/brotli/releases/tag/v1.2.1
 
-Update the curl_cffi constraint to 0.17.0, the first stable release whose
-release notes explicitly confirm bundled Brotli 1.2.1. Its source build script
-pins curl-impersonate 2.3.1. The foundation checks now verify the loaded
-native libcurl's reported Brotli version on both platforms without network
-requests. This is a regression check, not a full security audit.
+A candidate update to curl_cffi 0.17.0 was attempted in commit 2fa7f6e.
+Its release notes explicitly confirm bundled Brotli 1.2.1 and its source
+build script pins curl-impersonate 2.3.1. The standalone
+tools/check_curl_runtime.py checks the loaded native libcurl's reported
+Brotli version without network requests. This is a regression check, not a
+full security audit. It is intentionally not run by the foundation workflow
+while the known-incompatible security candidate is not installed.
 https://github.com/lexiforest/curl_cffi/releases/tag/v0.17.0
 https://github.com/lexiforest/curl_cffi/blob/v0.17.0/scripts/build.py
-The previous audited-distributions.json and source/evidence artifacts are
-historical and must not be silently relabeled as applying to the new pin.
-Check dependency compatibility, native version, and controlled integration
-on the new commit before treating the curl update as verified.
+Windows foundation job 149279266273, run 48582353957, failed at dependency
+resolution: soundcloud-v2 1.7.0 requires curl_cffi>=0.10,<0.16. PyPI still
+lists 1.7.0 as its latest stable release. Do not ignore package metadata
+or force an incompatible install. The former development constraints and
+foundation workflow are restored exactly to retain the working baseline.
+This does NOT fix the vulnerability or make the old wheel safe for public
+distribution. The old audit/evidence remains historical. The new candidate
+was not installed or tested. Resolve upstream compatibility or review a
+minimal reproducible source-build fix before the next binary build.
+https://github.com/Giumag/spot-desk/actions/runs/48582353957/job/149279266273
+https://pypi.org/project/soundcloud-v2/1.7.0/
 
 Pillow's maintainers acknowledge the bundled Brotli issue and have updated
 the development branch, but the latest stable release remains 13.0.0 as of
