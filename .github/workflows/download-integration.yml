@@ -59,5 +59,7 @@ jobs:
           fi
       - name: Verify existing MP3 classification with synthetic audio
         run: python -m unittest discover -s tests -p test_duplicates.py -v
+      - name: Verify non-destructive playlist planning with synthetic audio
+        run: python -m unittest discover -s tests -p test_playlist_update.py -v
       - name: Download generated audio over loopback and validate MP3
         run: python -m tools.check_download
