@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from spotdesk.download_probe import run_probe
+from spotdesk.publication import Destination
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
 
@@ -104,3 +105,41 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(other.read_bytes(), b"untouched")
         self.assertFalse((Path(events[-1]["job"]) / "result.mp3").exists())
+
+    @patch("spotdesk.download_probe.download_track")
+    def test_replaced_confirmed_root_rejected(self, download):
+        root = self.root / "selected"
+        root.mkdir()
+        confirmed = Destination.capture(root)
+        root.rename(self.root / "original")
+        root.mkdir()
+        sentinel = root / "sentinel"
+        sentinel.write_bytes(b"untouched")
+        status = run_probe(URL, confirmed.root, "ffmpeg", self.output,
+                           destination_identity=confirmed.identity)
+        self.assertEqual(status, 2)
+        self.assertEqual(json.loads(self.output.getvalue())["code"], "invalid_input")
+        self.assertEqual(list(root.iterdir()), [sentinel])
+        self.assertEqual(sentinel.read_bytes(), b"untouched")
+        download.assert_not_called()
+
+    @patch("spotdesk.download_probe.download_track")
+    def test_root_replaced_after_ffmpeg_lookup_rejected(self, download):
+        root = self.root / "selected"
+        root.mkdir()
+        confirmed = Destination.capture(root)
+
+        def replace(_):
+            root.rename(self.root / "original")
+            root.mkdir()
+            (root / "sentinel").write_bytes(b"untouched")
+            return "ffmpeg"
+
+        with patch("spotdesk.download_probe.shutil.which", side_effect=replace):
+            status = run_probe(URL, confirmed.root, "ffmpeg", self.output,
+                               destination_identity=confirmed.identity)
+        self.assertEqual(status, 1)
+        self.assertEqual(list(root.iterdir()), [root / "sentinel"])
+        self.assertEqual((root / "sentinel").read_bytes(), b"untouched")
+        self.assertEqual(list((self.root / "original").iterdir()), [])
+        download.assert_not_called()

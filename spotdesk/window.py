@@ -360,7 +360,7 @@ class MainWindow(QMainWindow):
         self._download.finished.connect(self._download_finished)
         self.status.setText("Starting protected audio operation…")
         self._refresh()
-        self._download.start(track["url"], str(destination.root), ffmpeg, authorized=True)
+        self._download.start(track["url"], destination, ffmpeg, authorized=True)
 
     def _start_verification(self):
         track = self._selected()

@@ -120,7 +120,8 @@ def check():
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start") as start:
             window.download_button.click()
-            start.assert_called_once_with(url, str(Path(root).resolve()), "ffmpeg", authorized=True)
+            from spotdesk.publication import Destination
+            start.assert_called_once_with(url, Destination.capture(root), "ffmpeg", authorized=True)
             assert not window.preview_button.isEnabled()
             assert not window.advanced_toggle.isEnabled()
             assert not window.advanced_options.isEnabled()

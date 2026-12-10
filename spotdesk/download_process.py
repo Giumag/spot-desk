@@ -1,11 +1,11 @@
 """One-shot Qt controller for the protected development download probe."""
 import json
 import sys
-from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
 from spotdesk.process_guard import ProcessGuard
+from spotdesk.publication import Destination
 
 
 class DownloadProcess(QObject):
@@ -40,8 +40,9 @@ class DownloadProcess(QObject):
         prefix = (["--download-worker"] if getattr(sys, "frozen", False)
                   else ["-m", "spotdesk.download_probe"])
         return sys.executable, [
-            *prefix, url, destination,
+            *prefix, url, str(destination.root),
             "--ffmpeg", ffmpeg, "--authorized", "--guarded",
+            "--root-identity", *(str(value) for value in destination.identity),
         ]
 
     def start(self, url, destination, ffmpeg="ffmpeg", *, authorized=False):
@@ -49,7 +50,9 @@ class DownloadProcess(QObject):
             raise ValueError("Confirm permission to download the matching audio source")
         if self._used:
             raise RuntimeError("DownloadProcess is single-use")
-        program, args = self._command(url, str(Path(destination).resolve()), ffmpeg)
+        if not isinstance(destination, Destination):
+            destination = Destination.capture(destination)
+        program, args = self._command(url, destination, ffmpeg)
         self._used = self._active = True
         self._process.start(program, args)
 

@@ -7,6 +7,9 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import uuid
+
+from spotdesk.publication import Destination, _identity, _ordinary
 
 from spotdesk.links import normalize_spotify_link
 from spotdesk.worker import initialize_spotify
@@ -90,7 +93,37 @@ def verify_audio(path):
         raise ValueError("Invalid MP3")
 
 
-def run_probe(value, destination, ffmpeg, output):
+def create_job(destination):
+    """Create only in the confirmed root; never clean up a changed path."""
+    destination.check()
+    if os.name == "nt":
+        from spotdesk.windows_publication import hold_directory
+
+        with contextlib.ExitStack() as stack:
+            for path in (*reversed(destination.root.parents), destination.root):
+                stack.enter_context(hold_directory(path))
+            destination.check()
+            job = Path(tempfile.mkdtemp(prefix="spotdesk-probe-", dir=destination.root))
+            destination.check()
+            return job
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(destination.root, flags)
+    try:
+        if _identity(_ordinary(os.fstat(fd), directory=True)) != destination.identity:
+            raise ValueError("Destination changed after confirmation")
+        destination.check()
+        name = "spotdesk-probe-" + uuid.uuid4().hex
+        os.mkdir(name, mode=0o700, dir_fd=fd)
+        destination.check()
+        job = destination.root / name
+        if _identity(job.lstat()) != _identity(os.stat(name, dir_fd=fd, follow_symlinks=False)):
+            raise ValueError("Job directory changed")
+        return job
+    finally:
+        os.close(fd)
+
+
+def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):
     def emit(event, **fields):
         print(json.dumps({"event": event, **fields}), file=output, flush=True)
 
@@ -98,9 +131,15 @@ def run_probe(value, destination, ffmpeg, output):
         url = normalize_spotify_link(value)
         if "/track/" not in url:
             raise ValueError
-        root = Path(destination).resolve(strict=True)
-        if not root.is_dir():
-            raise ValueError
+        if destination_identity is None:
+            confirmed = Destination.capture(destination)
+        else:
+            if (not isinstance(destination_identity, (tuple, list))
+                    or len(destination_identity) != 2
+                    or any(type(value) is not int for value in destination_identity)):
+                raise ValueError("Invalid destination identity")
+            confirmed = Destination(Path(destination), tuple(destination_identity))
+            confirmed.check()
     except (ValueError, OSError):
         emit("error", code="invalid_input")
         return 2
@@ -113,7 +152,8 @@ def run_probe(value, destination, ffmpeg, output):
 
     job = None
     try:
-        job = Path(tempfile.mkdtemp(prefix="spotdesk-probe-", dir=root))
+        job = create_job(confirmed)
+        confirmed.check()
         emit("started", job=str(job), url=url)
         with isolated_workspace(job) as work:
             with open(os.devnull, "w", encoding="utf-8") as sink:
@@ -126,11 +166,13 @@ def run_probe(value, destination, ffmpeg, output):
             ):
                 raise ValueError("No verified output from engine")
             verify_audio(expected)
+            confirmed.check()
             # Both paths are inside a new job folder. Do not publish partial files.
             result = job / "result.mp3"
             if result.exists() or result.is_symlink():
                 raise FileExistsError
             expected.rename(result)
+        confirmed.check()
         emit("completed", path=str(result))
         return 0
     except Exception as exc:
@@ -148,6 +190,7 @@ def main():
     parser.add_argument("--authorized", action="store_true",
                         help="Confirm authorization to download the matching audio source")
     parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--root-identity", nargs=2, type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.authorized:
         parser.error("Use only audio you are authorized to download")
@@ -155,7 +198,11 @@ def main():
         from spotdesk.process_guard import protect_worker
 
         protect_worker()
-    return run_probe(args.url, args.destination, args.ffmpeg, sys.stdout)
+    if args.guarded and args.root_identity is None:
+        print(json.dumps({"event": "error", "code": "invalid_input"}), flush=True)
+        return 2
+    return run_probe(args.url, args.destination, args.ffmpeg, sys.stdout,
+                     destination_identity=args.root_identity)
 
 
 if __name__ == "__main__":
