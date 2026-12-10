@@ -116,6 +116,7 @@ def check_download(root, server):
     assert str(mp3.tags["TPE1"]) == ARTIST
     assert str(mp3.tags["TALB"]) == "Diagnostic"
     assert mp3.tags["WOAS"].url == URL
+    assert not any(str(value).strip() for value in getattr(mp3.tags.get("TSRC"), "text", []))
     subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(result),
                     "-f", "null", "-"], check=True, timeout=30)
     print("PASS: loopback HTTP, upstream MP3 conversion, ID3 tags, terminal event, "
@@ -125,6 +126,8 @@ def check_download(root, server):
 def main():
     check_dependencies()
     logging.basicConfig(level=logging.WARNING)
+    # Full chained exceptions only in this synthetic, credential-free probe.
+    logging.getLogger("spotdl.download.progress_handler").setLevel(logging.DEBUG)
     with tempfile.TemporaryDirectory(prefix="spotdesk-integration-") as directory:
         root = Path(directory).resolve()
         generate_audio(root / "tone.wav")

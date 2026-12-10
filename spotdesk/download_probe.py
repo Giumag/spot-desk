@@ -56,6 +56,10 @@ def download_track(url, ffmpeg, emit):
 
     initialize_spotify()
     song = Song.from_url(url)
+    # spotDL 4.6.0 assigns ISRC to EasyID3 even when Spotify omits it.
+    # Mutagen rejects None; an empty value is not a fabricated identifier.
+    if song.isrc is None:
+        song.isrc = ""
     downloader = Downloader({
         "output": "audio.{output-ext}", "format": "mp3", "bitrate": "auto",
         "ffmpeg": ffmpeg, "threads": 1, "simple_tui": True,
