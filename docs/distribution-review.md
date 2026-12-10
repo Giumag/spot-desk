@@ -199,3 +199,82 @@ References:
 - https://www.pyinstaller.org/en/stable/license.html
 - https://www.gnu.org/licenses/gpl-3.0.html
 - https://www.apache.org/licenses/GPL-compatibility
+
+## Targeted native review — 10 December 2026
+
+The macOS evidence job 149264103034 in run 48578135515 completed successfully.
+Artifact 16421726440 was opened and its ZIP SHA-256 matched GitHub:
+`3145d66bf8270232c238ec959cf6f88833fc867180a494cb1f22bf03a4f537a8`.
+It contains 66 distributions and 90 notice candidates; PySide6 Essentials and
+Shiboken have no candidate notices or PyPI sdists in this artifact. Compared
+with the Windows evidence, only tzdata is absent, and 51 shared distributions
+have identical wheel hashes. Both artifacts expire on 17 December 2026.
+These wheel records concern the evidence installation, not previous binaries.
+
+Exact upstream recipes reviewed (candidate source provenance, not proof of
+the actual compiled binary or of redistribution permission):
+- CPython 3.13.17 Windows: OpenSSL 3.5.9, libffi 3.4.4, SQLite 3.50.4.0,
+  bzip2 1.0.8, mpdecimal 4.0.0, xz 5.2.5, zlib 1.3.1.
+  https://github.com/python/cpython/blob/v3.13.17/PCbuild/get_externals.bat
+  Source and binary dependency repositories: https://github.com/python/cpython-source-deps
+  and https://github.com/python/cpython-bin-deps .
+- CPython 3.13.17 macOS: OpenSSL 3.5.9, ncurses 6.5, SQLite 3.50.4, xz 5.2.3.
+  https://github.com/python/cpython/blob/v3.13.17/Mac/BuildScript/build-installer.py
+  Match runtime versions and source licenses to actual runner Python build.
+- MSVC runtime redistribution is subject to Microsoft's license terms.
+  https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+  Do not assume DLL origin or system-library status establishes redistribution
+  permission. Resolve exact provenance and license, or provision the official
+  runtime separately if permitted; do not simply remove required DLLs.
+- curl_cffi 0.15.0 uses curl-impersonate 1.5.2, dynamic on Windows and static on
+  macOS, with BoringSSL commit 673e61fc215b178a90c0e67858bbf162c8158993
+  and additional native libraries. The 1.5.2 Makefile lists curl 8.15.0,
+  Brotli 1.2.0, nghttp2 1.63.0, ngtcp2 1.20.0, nghttp3 1.15.0,
+  zlib 1.3.1 and zstd 1.5.6; Windows uses its own build workflow.
+  https://github.com/lexiforest/curl_cffi/blob/v0.15.0/scripts/build.py
+  https://github.com/lexiforest/curl_cffi/blob/v0.15.0/libs.json
+  https://github.com/lexiforest/curl-impersonate/blob/v1.5.2/Makefile.in
+  https://github.com/lexiforest/curl-impersonate/blob/v1.5.2/.github/workflows/build-win.yaml
+  This is historical evidence; the new curl pin requires fresh wheel/source review.
+- Pillow 13.0.0 dependency recipe lists Brotli 1.2.0, freetype 2.14.3,
+  harfbuzz 14.5.0, libjpeg-turbo 3.2.0, libwebp 1.6.0, libtiff 4.7.2,
+  openjpeg 2.5.4 and other libraries. Read actual wheel SBOM and platform
+  build recipes rather than assuming every listed dependency is bundled.
+  https://github.com/python-pillow/Pillow/blob/13.0.0/.github/dependencies.json
+  https://github.com/python-pillow/Pillow/blob/13.0.0/.github/workflows/wheels-dependencies.sh
+- Rust dependency lock found at
+  https://github.com/pydantic/pydantic/blob/v2.14.4/pydantic-core/Cargo.lock .
+  Match pydantic-core 2.50.5 wheel build and feature set; the lock includes
+  non-runtime crates, so it is not an exact list of linked components.
+- Qt 6.12 SBOM guidance: https://doc.qt.io/qt-6.12/sbom.html .
+  Obtain exact wheel/platform SBOM or equivalent build/attribution evidence.
+
+### New blocking security finding
+
+CVE-2026-111497 affects Brotli 1.2.0. The Python brotli 1.2.1 pin does
+not fix separate copies of the native decoder in curl-impersonate or Pillow.
+https://nvd.nist.gov/vuln/detail/CVE-2026-111497
+https://github.com/google/brotli/releases/tag/v1.2.1
+
+Update the curl_cffi constraint to 0.17.0, the first stable release whose
+release notes explicitly confirm bundled Brotli 1.2.1. Its source build script
+pins curl-impersonate 2.3.1. The foundation checks now verify the loaded
+native libcurl's reported Brotli version on both platforms without network
+requests. This is a regression check, not a full security audit.
+https://github.com/lexiforest/curl_cffi/releases/tag/v0.17.0
+https://github.com/lexiforest/curl_cffi/blob/v0.17.0/scripts/build.py
+The previous audited-distributions.json and source/evidence artifacts are
+historical and must not be silently relabeled as applying to the new pin.
+Check dependency compatibility, native version, and controlled integration
+on the new commit before treating the curl update as verified.
+
+Pillow's maintainers acknowledge the bundled Brotli issue and have updated
+the development branch, but the latest stable release remains 13.0.0 as of
+this review. Do not rely on an unofficial prebuilt wheel. Obtain a verified
+upstream fixed release or, if needed, build the exact upstream source with
+a reviewed patch and documented native dependency recipes on both targets.
+https://github.com/python-pillow/Pillow/issues/10337
+https://github.com/python-pillow/Pillow/releases
+Pillow is a release blocker until the exact bundled native decoder is shown
+to be fixed or absent. No public application artifact is authorized. This is
+in addition to the existing license and corresponding-source gate.
