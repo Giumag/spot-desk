@@ -7,10 +7,8 @@ import sys
 from spotdesk.links import normalize_spotify_link
 
 
-def resolve_preview(url):
-    # Use the pinned upstream metadata-only path, without constructing Downloader.
+def initialize_spotify():
     from spotdl.utils.config import SPOTIFY_OPTIONS
-    from spotdl.utils.search import get_simple_songs
     from spotdl.utils.spotify import SpotifyClient
 
     settings = dict(SPOTIFY_OPTIONS)
@@ -19,6 +17,13 @@ def resolve_preview(url):
         use_cache_file=False, use_official_api=False, auth_token=None,
     )
     SpotifyClient.init(**settings)
+
+
+def resolve_preview(url):
+    # Use the pinned upstream metadata-only path, without constructing Downloader.
+    from spotdl.utils.search import get_simple_songs
+
+    initialize_spotify()
     return [song.json for song in get_simple_songs([url])]
 
 
