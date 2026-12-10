@@ -1,0 +1,32 @@
+name: Playlist Windows diagnostic
+on:
+  push:
+    branches: ['probe/playlist-windows']
+    paths:
+      - 'tools/diagnose_playlist_windows.py'
+      - '.github/workflows/playlist-windows-diagnostic.yml'
+      - 'spotdesk/duplicates.py'
+concurrency:
+  group: playlist-windows-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - run: python -m pip install -c constraints.txt mutagen
+      - name: FFmpeg for Windows CI only
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          ffmpeg -version
+      - run: python -m tools.diagnose_playlist_windows
