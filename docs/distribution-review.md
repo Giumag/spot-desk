@@ -287,3 +287,29 @@ https://github.com/python-pillow/Pillow/releases
 Pillow is a release blocker until the exact bundled native decoder is shown
 to be fixed or absent. No public application artifact is authorized. This is
 in addition to the existing license and corresponding-source gate.
+
+## Isolated dependency compatibility experiment
+
+Main remains at the previously tested pins until a replacement is verified.
+Branch `probe/native-security` tests upstream soundcloud-v2 1.6.2 (tag
+v1.6.2, commit f8944dcbe1f8901fedaca7ee391a6bfb08ee6b05), whose setup.py
+requires requests rather than curl_cffi, together with curl_cffi 0.17.0.
+spotDL itself is unchanged. No dependency metadata is overridden. This is
+a downgrade candidate only: older SoundCloud client behavior and live
+provider compatibility are not established by offline tests.
+https://github.com/7x11x13/soundcloud.py/blob/v1.6.2/setup.py
+https://github.com/7x11x13/soundcloud.py/compare/v1.6.1...main
+
+Use exact Python 3.13.17, check pip resolution and native Brotli version,
+run foundation tests and the existing synthetic integration on each native
+platform. Capture pip installation report plus actual Pillow/Qt installed
+SBOM files and selected Brotli/FreeType paths. This does not update the
+historical inventory or clear the distribution gate. Pillow upstream
+PR 10340 merged the Brotli 1.2.1 bump (commit
+877055dfd68866034c945bfb99ff892d5a21d556); do not use unofficial wheels.
+https://github.com/python-pillow/Pillow/pull/10340
+No application binaries are built or uploaded by this experiment.
+
+Baseline run 48582707999 passed both platforms. Run 48582707986 passed
+Windows; macOS failed before executing the integration, during Deno
+download (HTTP 503/502), not a demonstrated application regression.

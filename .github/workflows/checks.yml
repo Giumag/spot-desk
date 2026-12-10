@@ -42,13 +42,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.13.17'
       - name: Check native architecture
         run: python -c "import platform; print(platform.machine()); assert platform.machine().lower() == '${{ matrix.architecture }}'.lower()"
       - name: Install pinned dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install --only-binary=:all: --report pip-candidate.json -r requirements.txt
       - name: Check dependencies
         run: python -m pip check
+      - name: Verify native curl security floor
+        run: python tools/check_curl_runtime.py
+      - name: Record targeted Pillow and Qt wheel evidence
+        run: python tools/check_native_wheel_evidence.py
       - name: Record resolved versions
         run: python -m pip freeze
       - name: Unit tests
@@ -59,3 +63,12 @@ jobs:
         run: python -c "from PySide6.QtWidgets import QApplication, QWidget; app = QApplication([]); widget = QWidget(); widget.show(); app.processEvents(); widget.close()"
       - name: spotDL CLI smoke test
         run: python -m spotdl --version
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-security-evidence-${{ matrix.architecture }}
+          path: |
+            pip-candidate.json
+            native-wheel-evidence/
+          if-no-files-found: warn
+          retention-days: 7
