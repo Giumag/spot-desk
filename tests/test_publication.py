@@ -106,9 +106,9 @@ class PublicationTests(unittest.TestCase):
         if os.name == "nt":
             from spotdesk.windows_publication import rename_verified
 
-            def commit(source, handle, name, identity):
-                callback(name)
-                return rename_verified(source, handle, name, identity)
+            def commit(source, target, identity):
+                callback(target.name)
+                return rename_verified(source, target, identity)
 
             return patch("spotdesk.windows_publication.rename_verified", side_effect=commit)
         if sys.platform == "darwin":

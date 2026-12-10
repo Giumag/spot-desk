@@ -167,7 +167,7 @@ def _windows_publish(destination, relative, job):
         # Pin ancestors as well: otherwise an intermediate directory could be
         # renamed and replaced even if the destination itself is held open.
         for path in (*reversed(destination.root.parents), destination.root):
-            root_handle = stack.enter_context(hold_directory(path))
+            stack.enter_context(hold_directory(path))
         destination.check()
         _ordinary(job.lstat(), directory=True)
         stack.enter_context(hold_directory(job))
@@ -175,14 +175,13 @@ def _windows_publish(destination, relative, job):
         source_info = source.lstat()
         _check_source(source_info, destination)
         parent = destination.root
-        handle = root_handle
         for name in relative.parts[:-1]:
             actual = _directory_name([entry.name for entry in parent.iterdir()], name)
             child = parent / (actual or name)
             if actual is None:
                 child.mkdir()
             _ordinary(child.lstat(), directory=True)
-            handle = stack.enter_context(hold_directory(child))
+            stack.enter_context(hold_directory(child))
             info = _ordinary(child.lstat(), directory=True)
             if info.st_dev != destination.identity[0]:
                 raise ValueError("Directory leaves the destination filesystem")
@@ -190,7 +189,7 @@ def _windows_publish(destination, relative, job):
         destination.check()
         if _matches([entry.name for entry in parent.iterdir()], relative.name):
             raise FileExistsError("Destination already exists")
-        rename_verified(source, handle, relative.name, _identity(source_info))
+        rename_verified(source, parent / relative.name, _identity(source_info))
         return parent / relative.name, False
 
 

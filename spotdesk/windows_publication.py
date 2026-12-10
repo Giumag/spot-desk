@@ -1,4 +1,4 @@
-"""Windows-only no-delete directory guards and handle-relative exclusive rename."""
+"""Windows-only no-delete directory guards and exclusive handle-based rename."""
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
@@ -53,7 +53,7 @@ class _RenameInfo(ctypes.Structure):
                 ("length", wintypes.DWORD), ("name", wintypes.WCHAR * 1)]
 
 
-def rename_verified(source, target_directory, name, identity):
+def rename_verified(source, target, identity):
     with _open(source, directory=False) as handle:
         current = source.lstat()
         if (current.st_dev, current.st_ino) != identity or current.st_nlink != 1:
@@ -63,11 +63,16 @@ def rename_verified(source, target_directory, name, identity):
             raise ctypes.WinError(ctypes.get_last_error())
         if size.value <= 0:
             raise ValueError("Invalid verified result")
-        encoded = name.encode("utf-16-le")
+        # The Win32 relative RootDirectory form returned ERROR_INVALID_PARAMETER
+        # on Windows 2022 CI (run 48596826074). Use its documented absolute
+        # filename form with all directory guards still held by the caller.
+        if not target.is_absolute():
+            raise ValueError("Expected an absolute target")
+        encoded = str(target).encode("utf-16-le")
         buffer = ctypes.create_string_buffer(ctypes.sizeof(_RenameInfo) + len(encoded) + 2)
         info = _RenameInfo.from_buffer(buffer)
         info.flags = 0  # FileRenameInfo, ReplaceIfExists = FALSE
-        info.root = target_directory
+        info.root = None
         info.length = len(encoded)
         ctypes.memmove(ctypes.addressof(buffer) + _RenameInfo.name.offset, encoded, len(encoded))
         if not _set(handle, 3, buffer, len(buffer)):  # FileRenameInfo
