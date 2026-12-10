@@ -56,7 +56,7 @@ class PlaylistWorkerTests(unittest.TestCase):
         self.assertFalse(self.state.exists())
         self.assertEqual(list(self.root.iterdir()), [])
         with patch("spotdesk.playlist_worker.download_one") as download:
-            status, events = self.invoke(operation="update", selected=[0], **plan)
+            status, events = self.invoke(operation="update", selected=[0], ffmpeg="ffmpeg", **plan)
             self.assertNotEqual(status, 0)
             download.assert_not_called()
         self.assertEqual(list(self.root.iterdir()), [])
@@ -65,7 +65,8 @@ class PlaylistWorkerTests(unittest.TestCase):
         plan = self.plan()
         plan["entries"][0]["relative"] = "elsewhere.mp3"
         with patch("spotdesk.playlist_worker.download_one") as download:
-            status, events = self.invoke(operation="update", selected=[0], authorized=True, **plan)
+            status, events = self.invoke(operation="update", selected=[0], authorized=True,
+                                         ffmpeg="ffmpeg", **plan)
             self.assertEqual(events[-1]["code"], "playlist_changed")
             download.assert_not_called()
         self.assertNotEqual(status, 0)
@@ -74,7 +75,7 @@ class PlaylistWorkerTests(unittest.TestCase):
     def test_export_rejects_unavailable_metadata(self):
         plan = self.plan()
         status, events = self.invoke(operation="export", filename="Mix.m3u8",
-                                     unavailable_returned=1, **plan)
+                                     unavailable_returned=1, ffmpeg="ffmpeg", **plan)
         self.assertNotEqual(status, 0)
         self.assertEqual(events[-1]["event"], "error")
         self.assertEqual(list(self.root.iterdir()), [])
