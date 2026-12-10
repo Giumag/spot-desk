@@ -435,3 +435,39 @@ attempts to access the Qt online repository index were unsuccessful.
 Source tree attribution JSON exists at the verified qtbase commit,
 but is not a substitute for matching platform build evidence.
 https://doc.qt.io/qt-6.12/sbom.html
+
+## Frozen ARM64 evidence (10 December 2026)
+
+Native packaging run 48590624690 on 5afd327f1780134301b7bf3b2af4c0440fec97a4
+passed on attempt 3 (job 149332485828), macOS 15.8.2 ARM64, Python 3.13.17.
+The first two attempts did not acquire a hosted runner; CI maintenance
+runs 48593807364 and 48597006977 requested the affected job only. No
+additional Windows build. The final job passed dependency resolution,
+native PyInstaller build, GUI/import and worker-dispatch smoke outside the
+repository, bundle inventory, physical Pillow exclusion, and the controlled
+frozen audio test. The onedir size was 219301539 bytes (before compression).
+FFmpeg 9.1 and Deno 2.6.0 were external CI dependencies.
+
+Frozen curl reported libcurl 8.23.0-IMPERSONATE, Brotli 1.2.1,
+curl-impersonate 2.3.1, BoringSSL, zlib 1.3.1, zstd 1.5.7, c-ares 1.34.9,
+AppleIDN, nghttp2 1.63.0, ngtcp2 1.20.0 and nghttp3 1.15.0.
+The fixture passed loopback HTTP audio, upstream MP3 conversion, ID3 tags,
+exact JPEG cover, terminal event and preservation of an existing file.
+Neither Spotify access nor source matching was tested.
+
+Actual Pillow extensions: _avif, _imaging, _imagingcms, _imagingtk, _webp.
+Actual Pillow .dylibs: libavif.16.4.2, libjpeg.62.4.0, liblcms2.2,
+liblzma.5, libopenjp2.2.5.4, libsharpyuv.0, libtiff.6, libwebp.7,
+libwebpdemux.2, libwebpmux.3, libXau.6, libxcb.1.1.0, libz.1.3.1.zlib-ng
+(all .dylib). The physical exclusion check found no _imagingft or
+Pillow-local Brotli, FreeType, HarfBuzz, FriBiDi or raqm files; the frozen
+import and JPEG checks passed. This is stronger evidence for the
+diagnostic exclusion on both platforms, not proof of absence of vulnerable
+static code or other native copies. Exact build provenance, Qt native
+SBOMs, MSVC/RapidFuzz and corresponding sources/notices remain open.
+
+https://github.com/Giumag/spot-desk/actions/runs/48590624690/job/149332485828
+
+This result is for the isolated frozen fixture, not the current main GUI
+organized-publication implementation or a release. Candidate dependency
+pins and fixture changes are not merged. No public binary is authorized.

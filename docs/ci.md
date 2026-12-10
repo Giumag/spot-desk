@@ -45,3 +45,12 @@ References:
 The trusted maintenance branch allowlist also includes probe/frozen-download
 for the targeted native packaging experiment. Do not extend it to untrusted
 forks or arbitrary branches.
+
+## Observed retry outcome
+
+The frozen ARM64 probe run 48590624690 succeeded on attempt 3.
+CI maintenance runs 48593807364 and 48597006977 retried only the
+unassigned macOS job (attempts 2 and 3), with no redundant Windows build.
+The retry limit was respected. An application failure in Windows
+Foundation run 48596826074 was not retried; a targeted fix on a new SHA
+passed run 48597262970.
