@@ -96,3 +96,38 @@ class PlaylistUpdateTests(unittest.TestCase):
         self.assertEqual(self.old.read_bytes(), original)
         self.assertEqual(self.removed.read_bytes(), b"removed Z")
         self.assertFalse((self.root / entries[0].relative).exists())
+
+    def test_previous_corrupt_file_does_not_fall_back_to_new_path(self):
+        a = track("A", 9)
+        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=None):
+            entry = self.plan([a], {a["url"]: self.old.relative_to(self.root)})[0]
+        self.assertEqual((entry.state, entry.conflict), ("conflict", "previous_unverified"))
+        self.assertEqual(entry.relative, self.old.relative_to(self.root))
+        self.assertEqual(self.old.read_bytes(), b"old A")
+
+    def test_scoped_preview_never_adopts_unknown_file(self):
+        a = track("A", 1)
+        with patch("spotdesk.playlist_update.verified_existing_mp3") as verify:
+            entries = self.plan([a], scope_prefix="Scope")
+            self.assertEqual(entries[0].state, "missing")
+            self.assertFalse((self.root / "Scope").exists())
+            target = self.root / entries[0].relative
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"unknown")
+            entries = self.plan([a], scope_prefix="Scope")
+            self.assertEqual(entries[0].state, "conflict")
+            verify.assert_not_called()
+        self.assertEqual(target.read_bytes(), b"unknown")
+
+    def test_scoped_repeat_missing_is_one_path(self):
+        entries = self.plan([track("A", 1), track("B", 2), track("A", 3)],
+                            scope_prefix="Scope")
+        self.assertEqual([entry.state for entry in entries], ["missing"] * 3)
+        self.assertEqual(entries[0], entries[2])
+        self.assertNotEqual(entries[0].relative, entries[1].relative)
+        self.assertFalse((self.root / "Scope").exists())
+
+    def test_scoped_previous_path_must_stay_inside_scope(self):
+        a = track("A", 1)
+        with self.assertRaises(ValueError):
+            self.plan([a], {a["url"]: self.old.relative_to(self.root)}, scope_prefix="Scope")

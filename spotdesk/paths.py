@@ -103,7 +103,7 @@ class PathPlan:
     conflict: str | None = None
 
 
-def plan_paths(root, tracks, source_kind, preset="auto", **options):
+def plan_paths(root, tracks, source_kind, preset="auto", *, scope_prefix=None, **options):
     """Read-only snapshot. Existing files are conflicts, not verified duplicates.
 
     Publishing must separately recheck containment and use no-clobber creation.
@@ -111,11 +111,19 @@ def plan_paths(root, tracks, source_kind, preset="auto", **options):
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Choose an existing destination directory")
+    if scope_prefix is not None:
+        scope_prefix = Path(scope_prefix)
+        if (scope_prefix.anchor or len(scope_prefix.parts) != 1
+                or _component(scope_prefix.name, "") != scope_prefix.name
+                or scope_prefix.name in {".", ".."}):
+            raise ValueError("Invalid playlist scope")
     reserved = {}
     directory_entries = {}
     plans = []
     for track in tracks:
         relative = relative_path(track, source_kind, preset, **options)
+        if scope_prefix is not None:
+            relative = scope_prefix / relative
         full = root / relative
         if len(str(full).encode("utf-16-le")) // 2 > 240 or len(str(full).encode("utf-8")) > 1023:
             raise ValueError("Destination path is too long; choose a shorter root or preset")
