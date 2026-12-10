@@ -1,4 +1,6 @@
 """Test-only worker and child. No external network or audio access."""
+import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -19,5 +21,24 @@ with socket.socket() as sock:
 
 if __name__ == "__main__":
     protect_worker()
+    if len(sys.argv) > 1:
+        ffmpeg, output = sys.argv[1:]
+        path = Path(output)
+        print(json.dumps({"event": "started", "job": str(path.parent)}), flush=True)
+        child = subprocess.Popen(
+            [ffmpeg, "-nostdin", "-v", "error", "-re", "-f", "lavfi",
+             "-i", "sine=frequency=440:sample_rate=44100", "-t", "20",
+             "-c:a", "libmp3lame", "-progress", "pipe:1", str(path)],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        with child.stdout:
+            for line in child.stdout:
+                if line.strip() == "progress=continue":
+                    print(json.dumps({"event": "stage", "stage": "converting",
+                                      "pid": child.pid}), flush=True)
+                    break
+            for line in child.stdout:
+                pass
+        raise SystemExit(child.wait())
     child = subprocess.Popen([sys.executable, "-c", CHILD])
     raise SystemExit(child.wait())

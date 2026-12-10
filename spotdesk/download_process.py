@@ -1,0 +1,141 @@
+"""One-shot Qt controller for the protected development download probe."""
+import json
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QProcess, Signal
+
+from spotdesk.process_guard import ProcessGuard
+
+
+class DownloadProcess(QObject):
+    """Keep alive until finished. Only use with authorized audio."""
+
+    event = Signal(object)
+    finished = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._process = QProcess(self)
+        self._process.setStandardErrorFile(QProcess.nullDevice())
+        self._guard = ProcessGuard(self._process)
+        self._process.started.connect(self._started)
+        self._process.readyReadStandardOutput.connect(self._read)
+        self._process.finished.connect(self._exited)
+        self._process.errorOccurred.connect(self._process_error)
+        self._used = False
+        self._active = False
+        self._cancelled = False
+        self._buffer = b""
+        self._terminal = None
+        self._failure = None
+        self._job = None
+
+    @property
+    def busy(self):
+        return self._active
+
+    def _command(self, url, destination, ffmpeg):
+        return sys.executable, [
+            "-m", "spotdesk.download_probe", url, destination,
+            "--ffmpeg", ffmpeg, "--authorized", "--guarded",
+        ]
+
+    def start(self, url, destination, ffmpeg="ffmpeg", *, authorized=False):
+        if not authorized:
+            raise ValueError("Confirm permission to download the matching audio source")
+        if self._used:
+            raise RuntimeError("DownloadProcess is single-use")
+        program, args = self._command(url, str(Path(destination).resolve()), ffmpeg)
+        self._used = self._active = True
+        self._process.start(program, args)
+
+    def _stop(self):
+        try:
+            self._guard.cancel()
+        except (OSError, RuntimeError):
+            self._failure = "termination_failed"
+            self._process.kill()
+
+    def cancel(self):
+        if self.busy:
+            self._cancelled = True
+            if self._process.state() == QProcess.ProcessState.Running:
+                self._stop()
+
+    def _started(self):
+        if self._cancelled:
+            self._stop()
+            return
+        try:
+            self._guard.authorize()
+        except (OSError, RuntimeError):
+            self._failure = "protection_failed"
+            self._stop()
+
+    def _read(self):
+        self._buffer += bytes(self._process.readAllStandardOutput())
+        while b"\n" in self._buffer:
+            line, self._buffer = self._buffer.split(b"\n", 1)
+            try:
+                item = json.loads(line)
+                if not isinstance(item, dict):
+                    raise ValueError
+                kind = item.get("event")
+                if self._terminal is not None:
+                    raise ValueError
+                if kind in ("completed", "error"):
+                    self._terminal = item
+                elif kind == "started":
+                    if self._job is not None or not isinstance(item.get("job"), str):
+                        raise ValueError
+                    self._job = item["job"]
+                    self.event.emit(item)
+                elif kind == "stage" and self._job is not None:
+                    self.event.emit(item)
+                else:
+                    raise ValueError
+            except (ValueError, UnicodeError):
+                self._failure = "invalid_response"
+                if self._process.state() == QProcess.ProcessState.Running:
+                    self._stop()
+        if len(self._buffer) > 1024 * 1024:
+            self._failure = "invalid_response"
+            self._buffer = b""
+            if self._process.state() == QProcess.ProcessState.Running:
+                self._stop()
+
+    def _finish(self, result):
+        if not self.busy:
+            return
+        try:
+            self._guard.close()
+        except OSError:
+            result = {"event": "error", "code": "termination_failed"}
+        self._active = False
+        if self._job is not None:
+            result.setdefault("job", self._job)
+        self.finished.emit(result)
+
+    def _process_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self._finish({"event": "error", "code": "start_failed"})
+
+    def _exited(self, code, status):
+        self._read()
+        if self._failure:
+            result = {"event": "error", "code": self._failure}
+        elif self._cancelled:
+            result = {"event": "cancelled"}
+        elif self._buffer or status != QProcess.ExitStatus.NormalExit:
+            result = {"event": "error", "code": "worker_crashed"}
+        elif self._terminal and (
+            (code == 0 and self._terminal.get("event") == "completed" and self._job
+             and isinstance(self._terminal.get("path"), str))
+            or (code != 0 and self._terminal.get("event") == "error"
+                and isinstance(self._terminal.get("code"), str))
+        ):
+            result = self._terminal
+        else:
+            result = {"event": "error", "code": "invalid_response"}
+        self._finish(result)

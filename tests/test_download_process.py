@@ -1,0 +1,110 @@
+"""Protected download controller tests, including optional real FFmpeg."""
+from contextlib import nullcontext
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
+
+from spotdesk.download_process import DownloadProcess
+from test_process_guard import windows_child_handle
+
+
+@unittest.skipUnless(sys.platform in ("win32", "darwin"), "Target platforms only")
+class DownloadProcessTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QCoreApplication.instance() or QCoreApplication([])
+
+    def run_controller(self, controller, destination, on_event=None):
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        results = []
+        controller.finished.connect(lambda result: (results.append(result), loop.quit()))
+        if on_event:
+            controller.event.connect(on_event)
+        try:
+            controller.start("invalid", destination, authorized=True)
+            if not results:
+                timer.start(15000)
+                loop.exec()
+            self.assertEqual(len(results), 1)
+            self.assertFalse(controller.busy)
+            return results[0]
+        finally:
+            timer.stop()
+            if controller.busy:
+                controller.cancel()
+                controller._process.waitForFinished(5000)
+
+    def test_real_guarded_worker_rejects_invalid_input(self):
+        with tempfile.TemporaryDirectory() as root:
+            result = self.run_controller(DownloadProcess(), root)
+            self.assertEqual(result["code"], "invalid_input")
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_authorization_required(self):
+        with tempfile.TemporaryDirectory() as root:
+            controller = DownloadProcess()
+            with self.assertRaises(ValueError):
+                controller.start("invalid", root)
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"),
+        "FFmpeg integration test runs in conversion CI",
+    )
+    def test_cancel_during_real_ffmpeg_conversion(self):
+        ffmpeg = shutil.which("ffmpeg")
+        self.assertIsNotNone(ffmpeg)
+        with tempfile.TemporaryDirectory() as root:
+            controller = DownloadProcess()
+            output = Path(root) / "partial.mp3"
+            controller._command = lambda *args: (
+                sys.executable, ["-m", "tools.process_tree_fixture", ffmpeg, str(output)]
+            )
+            state = {}
+            def on_event(item):
+                if item.get("stage") == "converting" and not state:
+                    state["pid"] = item["pid"]
+                    if sys.platform == "win32":
+                        context = windows_child_handle(state["pid"], controller._guard)
+                    else:
+                        context = nullcontext()
+                    state["context"] = context
+                    try:
+                        state["wait"] = context.__enter__()
+                    except BaseException as exc:
+                        state["error"] = exc
+                    controller.cancel()
+
+            try:
+                result = self.run_controller(controller, root, on_event)
+                self.assertEqual(result["event"], "cancelled")
+                self.assertIn("pid", state)
+                if "error" in state:
+                    raise state["error"]
+                if sys.platform == "win32":
+                    self.assertEqual(state["wait"](5000), 0)
+                else:
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        check = subprocess.run(
+                            ["ps", "-o", "stat=", "-p", str(state["pid"])],
+                            capture_output=True, text=True, timeout=2,
+                        )
+                        if check.returncode == 1 or check.stdout.strip().startswith("Z"):
+                            break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("FFmpeg process still active")
+                self.assertFalse((Path(root) / "result.mp3").exists())
+            finally:
+                if "wait" in state:
+                    state["context"].__exit__(None, None, None)

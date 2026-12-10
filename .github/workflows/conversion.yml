@@ -5,6 +5,10 @@ on:
   push:
     paths:
       - 'tools/check_conversion.py'
+      - 'spotdesk/download_process.py'
+      - 'spotdesk/process_guard.py'
+      - 'tools/process_tree_fixture.py'
+      - 'tests/test_download_process.py'
       - '.github/workflows/conversion.yml'
 
 permissions:
@@ -44,3 +48,8 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
       - name: Convert and decode generated audio
         run: python tools/check_conversion.py
+
+      - name: Cancel real FFmpeg through guarded Qt controller
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
+        run: python -m unittest discover -s tests -p test_download_process.py -v

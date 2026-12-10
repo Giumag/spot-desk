@@ -143,9 +143,14 @@ def main():
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--authorized", action="store_true",
                         help="Confirm authorization to download the matching audio source")
+    parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if not args.authorized:
         parser.error("Use only audio you are authorized to download")
+    if args.guarded:
+        from spotdesk.process_guard import protect_worker
+
+        protect_worker()
     return run_probe(args.url, args.destination, args.ffmpeg, sys.stdout)
 
 
