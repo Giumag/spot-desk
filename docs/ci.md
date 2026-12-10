@@ -41,3 +41,7 @@ References:
 - https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 - https://docs.github.com/en/rest/actions/workflow-runs
 - https://docs.github.com/en/rest/checks/runs
+
+The trusted maintenance branch allowlist also includes probe/frozen-download
+for the targeted native packaging experiment. Do not extend it to untrusted
+forks or arbitrary branches.

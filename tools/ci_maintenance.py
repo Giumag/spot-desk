@@ -16,7 +16,7 @@ WORKFLOWS = {
     ".github/workflows/package-probe.yml",
     ".github/workflows/license-evidence.yml",
 }
-BRANCHES = {"main", "probe/native-security"}
+BRANCHES = {"main", "probe/native-security", "probe/frozen-download"}
 ACTIVE = {"queued", "in_progress", "requested", "waiting", "pending"}
 REASON = "The job was not acquired by Runner of type hosted even after multiple attempts"
 MAX_ATTEMPTS = 3

@@ -384,3 +384,54 @@ FreeType recipe at v6.12.1 omits Brotli linkage and ftoption.h leaves
 FT_CONFIG_OPTION_USE_BROTLI disabled; exact Qt build configuration still
 needs verification. Pillow stable is still 13.0.0 as checked via upstream
 releases on 10 December 2026.
+
+## Frozen Windows evidence and targeted ARM64 follow-up
+
+Native packaging run 48589675093, Windows job 149305767785, passed on
+b4f40a66810830b8c556afbfcf23ce312dda11ca. The diagnostic executable (not a
+release entry point) exercised real loopback audio download, MP3 conversion,
+ID3 including exact JPEG cover bytes, JPEG decoding, completion events,
+and preservation of a preexisting file. Frozen native curl reported
+Brotli 1.2.1 / curl-impersonate 2.3.1. Physical Pillow files contained
+_imaging, _imagingcms, _imagingtk, _avif and _webp; _imagingft was absent
+and the import check passed. Frozen GUI and worker smoke tests passed;
+no unexpected native paths outside approved Windows roots were found.
+Bundle size 164789538 bytes before compression. Deno 2.6.0 and FFmpeg 9.1
+were provided by CI, not bundled. The successful fixture does not test
+live Spotify/source selection or full GUI worker download.
+
+Both original Pillow SBOMs identify FreeType as a dependency of _imagingft,
+not of the other extension modules. They omit the transitive Brotli
+dependency; the ARM64 installed wheel explicitly includes Brotli 1.2.0.
+https://github.com/python-pillow/Pillow/issues/10337
+The successful Windows exclusion is evidence of a viable diagnostic
+configuration, not a certificate of absence of vulnerable static code.
+Mac native run 48590624690 targets 5afd327f1780134301b7bf3b2af4c0440fec97a4;
+the only difference from the Windows source commit is the workflow matrix
+on push, changed to macOS only because the connector lacks dispatch.
+No Windows rebuild or binary upload. The current native run is not yet a pass.
+
+The actual Windows frozen inventory records multiple MSVC runtime sources:
+- CPython 3.13.17: VCRUNTIME140.dll (178616 bytes) and VCRUNTIME140_1.dll
+  (50112 bytes), in the _internal root.
+- PySide6: MSVCP140.dll (549176), MSVCP140_1.dll (27448),
+  MSVCP140_2.dll (271672), VCRUNTIME140.dll (116024),
+  VCRUNTIME140_1.dll (41272).
+- Shiboken6: MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll,
+  with the same sizes as the Qt copies; equal size is not hash proof.
+- RapidFuzz: rapidfuzz.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll
+  (575056 bytes). Renamed dependency; do not strip it or assume a centrally
+  installed runtime satisfies its import name.
+Microsoft's redistribution terms restrict distribution to licensed Visual
+Studio users under the applicable license. Verify permission for exact
+copies and GPL system-library treatment, or test a supported central
+runtime provisioning route; no blanket redistribution clearance.
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+
+Qt 6.12 documentation identifies native SBOMs in the Qt Online Installer's
+sbom directory. The exact Qt wheel external documents remain unretrieved;
+attempts to access the Qt online repository index were unsuccessful.
+Source tree attribution JSON exists at the verified qtbase commit,
+but is not a substitute for matching platform build evidence.
+https://doc.qt.io/qt-6.12/sbom.html

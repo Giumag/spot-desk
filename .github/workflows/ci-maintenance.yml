@@ -15,7 +15,7 @@ on:
         type: string
   workflow_run:
     workflows: [Foundation checks, Controlled download integration, Audio conversion probe, Native packaging probe, Distribution license evidence]
-    branches: [main, 'probe/native-security']
+    branches: [main, 'probe/native-security', 'probe/frozen-download']
     types: [completed]
 
 permissions:
