@@ -128,7 +128,8 @@ def check():
                 patch("spotdesk.window.DownloadProcess.start") as start:
             window.download_button.click()
             assert start.call_args.kwargs == {"authorized": True, "audio_format": "opus", "bitrate": "128k"}
-            assert not window.audio_format.isEnabled() and not window.bitrate.isEnabled()
+            assert window.audio_format.isEnabled() and window.bitrate.isEnabled()
+            assert not window.download_button.isEnabled()
             window._download.finished.emit({"event": "cancelled"})
         window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
         assert window.bitrate.currentData() == "auto"
@@ -145,9 +146,10 @@ def check():
             from spotdesk.publication import Destination
             start.assert_called_once_with(url, Destination.capture(root), "ffmpeg", authorized=True,
                                           audio_format="mp3", bitrate="auto")
-            assert not window.preview_button.isEnabled()
-            assert not window.advanced_toggle.isEnabled()
-            assert not window.advanced_options.isEnabled()
+            assert window.preview_button.isEnabled()
+            assert window.advanced_toggle.isEnabled()
+            assert window.advanced_options.isEnabled()
+            assert not window.download_button.isEnabled()
             window._download.event.emit({"event": "stage", "stage": "converting"})
             assert window.status.text() == "Converting audio"
             window._download.finished.emit({"event": "cancelled"})
@@ -439,8 +441,123 @@ def check():
             window.queue_clear_button.click()
             assert not window._queue.pending
             assert target.read_bytes() == b"keep"
+    check_live_enqueue(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
+
+
+def check_live_enqueue(app, url):
+    from spotdesk.publication import Destination
+
+    window = MainWindow()
+    window.show()
+    second = url.replace("0123456789ABCDEFGHIJKL", "ABCDEFGHIJKLMNOPQRSTUV")
+    third = url.replace("0123456789ABCDEFGHIJKL", "ZYXWVUTSRQPONMLKJIHGFE")
+
+    def begin_preview(link):
+        window.link.setText(link)
+        window.preview_button.click()
+        assert window._preview_pending
+
+    def finish_preview(link, title):
+        window._preview.finished.emit({"event": "preview", "tracks": [
+            {"url": link, "title": title, "artists": ["Fixture"], "duration": 120}
+        ], "unavailable_returned": 0})
+
+    def enqueue():
+        window.authorized.setChecked(True)
+        assert window.enqueue_button.isEnabled()
+        window.enqueue_button.click()
+
+    with tempfile.TemporaryDirectory() as first_root, tempfile.TemporaryDirectory() as second_root, \
+            patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+            patch("spotdesk.window.DownloadProcess.start") as start, \
+            patch.object(window._preview, "start"):
+        window.destination.setText(first_root)
+        begin_preview(url)
+        finish_preview(url, "Live A")
+        enqueue()
+        first = window._queue.pending[0]
+        window.queue_start_button.click()
+        active = window._download
+        original_plan = window._active_plan
+        original_clock = window._activity_started
+        active.event.emit({"event": "stage", "stage": "converting"})
+        begin_preview(second)
+        window._preview.finished.emit({"event": "error", "code": "metadata_failed"})
+        assert window._download is active and window._mode == "download"
+        assert window.status.text() == "Converting audio"
+        assert "metadata" in window.editor_status.text()
+        assert window._activity_started == original_clock
+        begin_preview(second)
+        finish_preview(second, "Live B")
+        window.destination.setText(second_root)
+        window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+        enqueue()
+        waiting = window._queue.pending[0]
+        assert window._queue.active is first and not window._queue.paused
+        assert window._active_plan == original_plan
+        assert window._activity_started == original_clock
+        assert start.call_count == 1 and not window.download_button.isEnabled()
+        assert waiting.payload()["root"] == str(Path(second_root).resolve())
+        assert waiting.payload()["layout"]["audio_format"] == "flac"
+
+        workspace = Path(first_root).resolve() / "spotdesk-probe-live"
+        workspace.mkdir()
+        source = workspace / "result.mp3"
+        source.write_bytes(b"fixture (worker verification mocked)")
+        identity = list(Destination.capture(workspace).identity)
+        active.event.emit({"event": "started", "job": str(workspace), "job_identity": identity})
+        # A finishes before another metadata preview: defer automatic dispatch
+        # until the preview has settled, and keep the terminal audio result.
+        begin_preview(third)
+        active.finished.emit({"event": "completed", "job": str(workspace), "path": str(source),
+                              "job_identity": identity, "snapshot": list(_file_snapshot(source.lstat()))})
+        app.processEvents()
+        assert (Path(first_root) / first.payload()["relative"]).read_bytes() == b"fixture (worker verification mocked)"
+        assert not source.exists()
+        assert window._queue.active is None and window._queue.pending == (waiting,)
+        assert window._preview_pending and start.call_count == 1
+        assert window.status.text().startswith("Completed:")
+        finish_preview(third, "Unconfirmed preview")
+        app.processEvents()
+        assert window._queue.active is waiting and start.call_count == 2
+        assert start.call_args.args[1] == Destination.capture(second_root)
+        assert start.call_args.kwargs["audio_format"] == "flac"
+
+        # Add C while B runs. Cancel B while another preview is outstanding.
+        begin_preview(third)
+        finish_preview(third, "Live C")
+        enqueue()
+        queued = window._queue.pending[0]
+        begin_preview(url)
+        with patch.object(window._download, "cancel") as cancel:
+            window.cancel_button.click()
+            cancel.assert_called_once()
+        window._download.finished.emit({"event": "cancelled"})
+        app.processEvents()
+        assert window._preview_pending and window._queue.paused and start.call_count == 2
+        finish_preview(url, "Live D")
+        app.processEvents()
+        assert window.status.text() == "Operation cancelled."
+        assert window._queue.pending == (queued,) and start.call_count == 2
+
+        # Closing must wait for both workers; no pending job can be dispatched.
+        window.queue_start_button.click()
+        begin_preview(second)
+        with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
+                patch.object(window._download, "cancel") as cancel_audio, \
+                patch.object(window._preview, "cancel") as cancel_preview:
+            window.close()
+            cancel_audio.assert_called_once()
+            cancel_preview.assert_called_once()
+        window._download.finished.emit({"event": "error", "code": "termination_failed"})
+        app.processEvents()
+        assert window.isVisible() and window._preview_pending and window._queue_blocked
+        assert not window.enqueue_button.isEnabled()
+        window._preview.finished.emit({"event": "cancelled"})
+        app.processEvents()
+        assert not window.isVisible() and start.call_count == 3
 
 
 if __name__ == "__main__":

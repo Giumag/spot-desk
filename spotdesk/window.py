@@ -94,6 +94,8 @@ class MainWindow(QMainWindow):
         self._playlist_counts = (0, 0)
         self._activity_started = None
         self._unavailable_returned = 0
+        self._preview_pending = False
+        self._preview_concurrent = False
         self._preview = PreviewProcess(self)
         self._preview.finished.connect(self._preview_finished)
 
@@ -110,7 +112,14 @@ class MainWindow(QMainWindow):
         self.preview_button = QPushButton("Preview")
         row.addWidget(self.link, 1)
         row.addWidget(self.preview_button)
+        self.preview_cancel = QPushButton("Cancel preview")
+        row.addWidget(self.preview_cancel)
         layout.addLayout(row)
+        self.editor_status = QLabel()
+        self.editor_status.setWordWrap(True)
+        self.editor_status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.editor_status)
+        self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["Title", "Artists", "Album", "Duration", "Status", "Destination"])
         self.table.setColumnHidden(4, True)
@@ -277,25 +286,39 @@ class MainWindow(QMainWindow):
             return self._tracks[row]
         return None
 
+    def _editor_ready(self):
+        return (not self._closing and not self._preview_pending
+                and (self._mode in (None, "download")
+                     or self._mode == "playlist" and self._playlist_operation == "update"))
+
+    def _editor_message(self, message):
+        if self._mode not in (None, "preview") or self._preview_concurrent:
+            self.editor_status.setText(message)
+        else:
+            self.status.setText(message)
+
     def _refresh(self):
-        idle = self._mode is None and not self._closing
-        self.link.setEnabled(idle)
-        self.preview_button.setEnabled(idle and bool(self.link.text().strip()))
-        self.table.setEnabled(idle)
-        self.destination.setEnabled(idle)
-        self.browse.setEnabled(idle)
+        idle = self._mode is None and not self._preview_pending and not self._closing
+        editing = self._editor_ready()
+        self.link.setEnabled(editing)
+        self.preview_button.setEnabled(editing and bool(self.link.text().strip()))
+        self.preview_cancel.setVisible(self._preview_pending and self._preview_concurrent)
+        self.preview_cancel.setEnabled(self._preview_pending and not self._closing)
+        self.table.setEnabled(editing)
+        self.destination.setEnabled(editing)
+        self.browse.setEnabled(editing)
         playlist = self._source_kind == "playlist"
         has_tracks = bool(self._tracks) if playlist else self._selected() is not None
-        self.audio_format.setEnabled(idle)
-        self.bitrate.setEnabled(idle and bool(BITRATES[self.audio_format.currentData()]))
-        self.preset.setEnabled(idle and has_tracks)
-        self.advanced_toggle.setEnabled(idle and has_tracks)
-        self.advanced_options.setEnabled(idle and has_tracks)
+        self.audio_format.setEnabled(editing)
+        self.bitrate.setEnabled(editing and bool(BITRATES[self.audio_format.currentData()]))
+        self.preset.setEnabled(editing and has_tracks)
+        self.advanced_toggle.setEnabled(editing and has_tracks)
+        self.advanced_options.setEnabled(editing and has_tracks)
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
         self.playlist_select_all.setVisible(playlist)
         self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked)
-        self.playlist_select_all.setEnabled(idle and playlist and has_tracks)
+        self.playlist_select_all.setEnabled(editing and playlist and has_tracks)
         self.download_button.setText("Update selected tracks" if playlist else "Download selected track")
         if playlist:
             selected = self._selected_rows()
@@ -308,26 +331,27 @@ class MainWindow(QMainWindow):
             self.playlist_export_button.setEnabled(idle and not self._queue_blocked and bool(planned and self._tracks
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
-            if idle and not planned:
+            if editing and not planned:
                 self.path_preview.setText("Analyze playlist to see verified files, missing tracks and conflicts.")
         else:
-            planned = self._update_path_preview() if idle else None
+            planned = self._update_path_preview() if editing else None
             ready = planned is not None and not planned[1].conflict
             can_verify = planned is not None and planned[1].conflict == "existing_path"
             self.playlist_export_button.setEnabled(False)
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
-        self.authorized.setEnabled(idle and has_tracks)
-        confirmed = idle and ready and self.authorized.isChecked() and not self._queue_blocked
-        self.download_button.setEnabled(confirmed and not self._queue.pending)
-        self.enqueue_button.setEnabled(confirmed)
+        self.authorized.setEnabled(editing and has_tracks)
+        confirmed = editing and ready and self.authorized.isChecked() and not self._queue_blocked
+        self.download_button.setEnabled(idle and confirmed and not self._queue.pending)
+        # A playlist requires a separate protected analysis; only stage singles during audio work.
+        self.enqueue_button.setEnabled(confirmed and (idle or not playlist))
         self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
                                            and not self._queue_blocked)
         self.queue_clear_button.setEnabled(bool(self._queue.pending) and not self._closing)
         self.queue_retry_button.setVisible(self._retry_job is not None)
         self.queue_retry_button.setEnabled(idle and self._retry_job is not None and not self._queue_blocked)
         self._refresh_queue()
-        self.cancel_button.setEnabled(not idle and not self._closing)
+        self.cancel_button.setEnabled((self._mode is not None or self._preview_pending) and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
         if self._mode is not None and self._activity_started is None:
@@ -374,15 +398,17 @@ class MainWindow(QMainWindow):
         try:
             self._queue.enqueue(kind, payload)
         except (TypeError, ValueError):
-            self.status.setText("Could not save the confirmed job.")
+            self._editor_message("Could not save the confirmed job.")
             return
-        self._queue.pause()
+        if self._queue.active is None:
+            self._queue.pause()
         self.authorized.setChecked(False)
-        self.status.setText("Added confirmed job. Start the queue when ready.")
+        self._editor_message("Added confirmed job. Start or resume the queue when ready."
+                             if self._queue.paused else "Added confirmed job to the running queue.")
         self._refresh()
 
     def _resume_queue(self):
-        if self._mode is not None or self._closing or self._queue_blocked:
+        if self._mode is not None or self._preview_pending or self._closing or self._queue_blocked:
             return
         # Continuing other jobs is an explicit choice, not a retry.
         self._retry_job = None
@@ -414,7 +440,7 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _dispatch_next(self, *, pause_after_claim=False):
-        if self._mode is not None or self._closing or self._queue_blocked:
+        if self._mode is not None or self._preview_pending or self._closing or self._queue_blocked:
             return
         job = self._queue.start_next()
         if job is None:
@@ -483,7 +509,7 @@ class MainWindow(QMainWindow):
         self._audio_settings_changed()
 
     def _audio_settings_changed(self):
-        if self._mode is None:
+        if self._editor_ready():
             self.authorized.setChecked(False)
         self._settings_changed()
 
@@ -555,7 +581,7 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, column)
 
     def _settings_changed(self):
-        if self._source_kind == "playlist" and self._mode is None:
+        if self._source_kind == "playlist" and self._editor_ready():
             self._clear_playlist_plan()
             self.authorized.setChecked(False)
         self._refresh()
@@ -565,6 +591,7 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _link_changed(self):
+        self.editor_status.clear()
         self._tracks = []
         self._clear_playlist_plan()
         self._unavailable_returned = 0
@@ -579,22 +606,27 @@ class MainWindow(QMainWindow):
             self.destination.setText(folder)
 
     def _start_preview(self):
-        if self._mode is not None or self._closing:
+        if not self._editor_ready():
             return
         self._link_changed()
         try:
             url = normalize_spotify_link(self.link.text())
         except ValueError:
-            self.status.setText(ERRORS["invalid_link"])
+            self._editor_message(ERRORS["invalid_link"])
             return
         self._set_presets(url.split("/")[3])
-        self._mode = "preview"
-        self.status.setText("Retrieving metadata…")
+        self._preview_concurrent = self._mode is not None
+        self._preview_pending = True
+        if not self._preview_concurrent:
+            self._mode = "preview"
+        self._editor_message("Retrieving metadata…")
         self._refresh()
         self._preview.start(url)
 
     def _preview_finished(self, result):
-        if result.get("event") == "preview":
+        if not self._preview_pending:
+            return
+        if result.get("event") == "preview" and not self._closing:
             self._tracks = result["tracks"]
             self.table.setRowCount(len(self._tracks))
             for row, track in enumerate(self._tracks):
@@ -615,16 +647,24 @@ class MainWindow(QMainWindow):
                     self.table.selectRow(0)
             missing = result.get("unavailable_returned", 0)
             self._unavailable_returned = missing
-            self.status.setText(
+            self._editor_message(
                 f"{len(self._tracks)} tracks returned; {missing} unusable returned entries. "
                 "The source may omit unavailable tracks."
             )
         else:
-            self._show_terminal(result)
-        self._idle()
+            code = result.get("code", "unknown")
+            self._editor_message("Preview cancelled." if self._closing or result.get("event") == "cancelled"
+                                 else ERRORS.get(code, f"Preview failed ({code})."))
+        self._preview_pending = False
+        self._preview_concurrent = False
+        if self._mode in (None, "preview"):
+            self._idle()
+        else:
+            self._refresh()
 
     def _start_download(self):
-        if self._queue.pending or self._queue_blocked:
+        if (self._mode is not None or self._preview_pending or self._closing
+                or self._queue.pending or self._queue_blocked):
             return
         if self._source_kind == "playlist":
             self._start_playlist_update()
@@ -636,26 +676,26 @@ class MainWindow(QMainWindow):
 
     def _single_payload(self):
         track = self._selected()
-        if self._mode is not None or self._closing or not track or not self.authorized.isChecked():
+        if not self._editor_ready() or not track or not self.authorized.isChecked():
             return
         if sys.platform not in ("win32", "darwin"):
-            self.status.setText("Organized publication is available only on the Windows and macOS development targets.")
+            self._editor_message("Organized publication is available only on the Windows and macOS development targets.")
             return
         planned = self._update_path_preview()
         if planned is None or planned[1].conflict:
-            self.status.setText("Resolve the destination conflict before downloading.")
+            self._editor_message("Resolve the destination conflict before downloading.")
             self._refresh()
             return
         root, plan = planned
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
-            self.status.setText("Could not confirm the destination directory.")
+            self._editor_message("Could not confirm the destination directory.")
             self._refresh()
             return
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
-            self.status.setText(ERRORS["ffmpeg_missing"])
+            self._editor_message(ERRORS["ffmpeg_missing"])
             return
         audio_format, bitrate = self._audio_options()
         return dict(authorized=True, root=str(destination.root), identity=list(destination.identity),
@@ -669,6 +709,7 @@ class MainWindow(QMainWindow):
 
     def _run_single(self, payload, destination):
         self._mode = "download"
+        self._clear_playlist_plan()
         self._active_plan = (destination, Path(payload["relative"]))
         self._job = None
         self._job_identity = None
@@ -678,6 +719,7 @@ class MainWindow(QMainWindow):
         self._download.event.connect(self._download_event)
         self._download.finished.connect(self._download_finished)
         self.status.setText("Starting protected audio operation…")
+        self.authorized.setChecked(False)
         self._refresh()
         self._download.start(payload["track"]["url"], destination, payload["ffmpeg"],
                              authorized=payload["authorized"],
@@ -687,7 +729,7 @@ class MainWindow(QMainWindow):
         if self._source_kind == "playlist" or self._queue_blocked:
             return
         track = self._selected()
-        if self._mode is not None or self._closing or not track:
+        if self._mode is not None or self._preview_pending or self._closing or not track:
             return
         if sys.platform not in ("win32", "darwin"):
             self.status.setText("Local verification is available on the Windows and macOS development targets.")
@@ -794,11 +836,10 @@ class MainWindow(QMainWindow):
         self._job = None
         self._job_identity = None
         self._finish_queued(outcome, result)
-        self.authorized.setChecked(False)
         self._idle()
 
     def _start_playlist_plan(self):
-        if (self._mode is not None or self._closing or self._queue_blocked
+        if (self._mode is not None or self._preview_pending or self._closing or self._queue_blocked
                 or not self._tracks or self._source_kind != "playlist"):
             return
         if sys.platform not in ("win32", "darwin"):
@@ -843,7 +884,7 @@ class MainWindow(QMainWindow):
             self._run_playlist(payload)
 
     def _playlist_update_payload(self):
-        if (self._mode is not None or self._closing or self._playlist_payload is None
+        if (self._mode is not None or self._preview_pending or self._closing or self._playlist_payload is None
                 or self._playlist_scope is None or not self.authorized.isChecked()):
             return
         selected = self._selected_rows()
@@ -853,7 +894,7 @@ class MainWindow(QMainWindow):
                     entries=self._playlist_entries, authorized=True, **self._playlist_scope)
 
     def _start_playlist_export(self):
-        if (self._mode is not None or self._closing or self._queue_blocked or not self.playlist_export_button.isEnabled()
+        if (self._mode is not None or self._preview_pending or self._closing or self._queue_blocked or not self.playlist_export_button.isEnabled()
                 or self._playlist_payload is None or self._playlist_scope is None):
             return
         filename, accepted = QInputDialog.getText(self, "Export M3U8",
@@ -882,6 +923,9 @@ class MainWindow(QMainWindow):
         self.status.setText({"plan": "Analyzing local playlist files…",
                              "update": "Rechecking selected tracks…",
                              "export": "Verifying playlist for export…"}[self._playlist_operation])
+        if self._playlist_operation == "update":
+            self._clear_playlist_plan()
+            self.authorized.setChecked(False)
         self._refresh()
         self._download.start_playlist(payload)
 
@@ -1010,7 +1054,8 @@ class MainWindow(QMainWindow):
         self._playlist_operation = None
         self._active_playlist_payload = None
         self._finish_queued(outcome, result)
-        self.authorized.setChecked(False)
+        if operation != "update":
+            self.authorized.setChecked(False)
         self._idle()
 
     def _show_terminal(self, result):
@@ -1023,15 +1068,17 @@ class MainWindow(QMainWindow):
     def _idle(self):
         self._mode = None
         self._refresh()
+        if self._preview_pending:
+            return
         if self._closing:
             QTimer.singleShot(0, self.close)
         elif self._queue.pending and not self._queue.paused:
             QTimer.singleShot(0, self._dispatch_next)
 
     def _cancel(self):
-        if self._queue.active is not None:
+        if self._queue.active is not None or self._queue.pending:
             self._queue.pause()
-        if self._mode == "preview":
+        if self._mode == "preview" or self._mode is None and self._preview_pending:
             self._preview.cancel()
         elif self._mode in ("download", "verify", "playlist"):
             self._cancel_requested = True
@@ -1045,7 +1092,7 @@ class MainWindow(QMainWindow):
                 self.status.setText("Could not open the result directory.")
 
     def closeEvent(self, event):
-        if self._mode is None:
+        if self._mode is None and not self._preview_pending:
             if self._queue.pending and QMessageBox.question(
                 self, "Discard waiting jobs?", "Close SpotDesk and discard the waiting jobs?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1066,6 +1113,8 @@ class MainWindow(QMainWindow):
             self._closing = True
             self._queue.discard_pending()
             self._cancel()
+            if self._preview_pending and self._preview_concurrent and self._mode is not None:
+                self._preview.cancel()
             self._refresh()
 
 
