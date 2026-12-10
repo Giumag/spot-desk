@@ -2,7 +2,7 @@
 import re
 from urllib.parse import urlsplit
 
-_RESOURCE = re.compile(r"/(track|album|playlist|artist)/([A-Za-z0-9]{22})/?", re.ASCII)
+_RESOURCE = re.compile(r"/(?:intl-[A-Za-z]{2}(?:-[A-Za-z]{2})?/)?(track|album|playlist|artist)/([A-Za-z0-9]{22})/?", re.ASCII)
 
 
 def normalize_spotify_link(value: str) -> str:

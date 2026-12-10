@@ -17,6 +17,11 @@ class SpotifyLinkTests(unittest.TestCase):
         url = f"{BASE}/track/{ID}"
         self.assertEqual(normalize_spotify_link(f"  {url}/?si=test#fragment\n"), url)
 
+    def test_localized_links(self):
+        for locale in ("it", "pt-BR"):
+            url = f"{BASE}/intl-{locale}/track/{ID}?si=test"
+            self.assertEqual(normalize_spotify_link(url), f"{BASE}/track/{ID}")
+
     def test_invalid_urls(self):
         invalid = (
             "",

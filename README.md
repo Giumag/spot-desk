@@ -32,6 +32,10 @@ Run commands from the repository root. Direct and transitive dependency versions
 
 The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. FFmpeg, Deno, engine integration and packaging are next steps.
 
+## Metadata worker (development only)
+
+Run `python -m spotdesk.worker preview "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"` using the virtual environment Python. It returns JSON events and uses the upstream metadata-only path, without requesting personal credentials or downloading audio. The live smoke test is `python tests/live_preview.py`; it requires network access and is separate from the offline unit tests. Track, album, playlist and artist syntax is accepted, but service availability and completeness are not guaranteed. The worker currently handles one link per process. Downloads, cancellation and GUI integration are not implemented yet.
+
 ## License
 
 SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries.
