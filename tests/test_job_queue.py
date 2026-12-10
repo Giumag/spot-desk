@@ -25,6 +25,18 @@ class JobQueueTests(unittest.TestCase):
         self.queue.finish(third, "completed")
         self.assertIsNone(self.queue.start_next())
 
+    def test_explicit_retry_can_precede_waiting_jobs(self):
+        failed = self.enqueue()
+        waiting = self.enqueue("B")
+        self.queue.start_next()
+        self.queue.finish(failed, "failed")
+        retry = self.queue.enqueue("download", failed.payload(), first=True)
+        self.assertIsNot(retry, failed)
+        self.assertEqual(self.queue.pending, (retry, waiting))
+        self.assertIsNone(self.queue.start_next())
+        self.queue.resume()
+        self.assertIs(self.queue.start_next(), retry)
+
     def test_confirmation_is_immutable(self):
         payload = {"authorized": True, "operation": "update", "selected": [0],
                    "layout": {"audio_format": "flac"}, "identity": [1, 2]}

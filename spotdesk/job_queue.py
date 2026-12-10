@@ -34,13 +34,16 @@ class JobQueue:
     def paused(self):
         return self._paused
 
-    def enqueue(self, kind, payload):
+    def enqueue(self, kind, payload, *, first=False):
         if kind not in {"download", "playlist"} or payload.get("authorized") is not True:
             raise ValueError("Download confirmation required")
         if kind == "playlist" and payload.get("operation") != "update":
             raise ValueError("Only confirmed playlist updates can be queued")
         job = ConfirmedJob(kind, json.dumps(payload, allow_nan=False))
-        self._pending.append(job)
+        if first:
+            self._pending.appendleft(job)
+        else:
+            self._pending.append(job)
         return job
 
     def start_next(self):

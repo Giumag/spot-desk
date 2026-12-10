@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         self.resize(800, 570)
         self._queue = JobQueue()
         self._queue_blocked = False
+        self._retry_job = None
         self._active_playlist_payload = None
         self._tracks = []
         self._source_kind = None
@@ -223,7 +224,9 @@ class MainWindow(QMainWindow):
         self.enqueue_button = QPushButton("Add to queue")
         self.queue_start_button = QPushButton("Start / resume queue")
         self.queue_clear_button = QPushButton("Clear waiting jobs")
-        for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button):
+        self.queue_retry_button = QPushButton("Retry failed track…")
+        for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button,
+                       self.queue_retry_button):
             queue_row.addWidget(button)
         layout.addLayout(queue_row)
         self.queue_status = QLabel()
@@ -236,6 +239,7 @@ class MainWindow(QMainWindow):
         self.enqueue_button.clicked.connect(self._enqueue_selection)
         self.queue_start_button.clicked.connect(self._resume_queue)
         self.queue_clear_button.clicked.connect(self._clear_queue)
+        self.queue_retry_button.clicked.connect(self._retry_failed)
         self._elapsed_timer = QTimer(self)
         self._elapsed_timer.setInterval(1000)
         self._elapsed_timer.timeout.connect(self._update_elapsed)
@@ -290,7 +294,7 @@ class MainWindow(QMainWindow):
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
         self.playlist_select_all.setVisible(playlist)
-        self.playlist_plan_button.setEnabled(idle and playlist and has_tracks)
+        self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked)
         self.playlist_select_all.setEnabled(idle and playlist and has_tracks)
         self.download_button.setText("Update selected tracks" if playlist else "Download selected track")
         if playlist:
@@ -301,7 +305,7 @@ class MainWindow(QMainWindow):
             ready = bool(planned and selected and all(
                 self._playlist_entries[index]["state"] != "conflict" for index in selected))
             can_verify = False
-            self.playlist_export_button.setEnabled(idle and bool(planned and self._tracks
+            self.playlist_export_button.setEnabled(idle and not self._queue_blocked and bool(planned and self._tracks
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if idle and not planned:
@@ -312,7 +316,7 @@ class MainWindow(QMainWindow):
             can_verify = planned is not None and planned[1].conflict == "existing_path"
             self.playlist_export_button.setEnabled(False)
         self.verify_button.setVisible(can_verify)
-        self.verify_button.setEnabled(idle and can_verify)
+        self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
         self.authorized.setEnabled(idle and has_tracks)
         confirmed = idle and ready and self.authorized.isChecked() and not self._queue_blocked
         self.download_button.setEnabled(confirmed and not self._queue.pending)
@@ -320,6 +324,8 @@ class MainWindow(QMainWindow):
         self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
                                            and not self._queue_blocked)
         self.queue_clear_button.setEnabled(bool(self._queue.pending) and not self._closing)
+        self.queue_retry_button.setVisible(self._retry_job is not None)
+        self.queue_retry_button.setEnabled(idle and self._retry_job is not None and not self._queue_blocked)
         self._refresh_queue()
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
@@ -378,8 +384,30 @@ class MainWindow(QMainWindow):
     def _resume_queue(self):
         if self._mode is not None or self._closing or self._queue_blocked:
             return
+        # Continuing other jobs is an explicit choice, not a retry.
+        self._retry_job = None
         self._queue.resume()
         self._dispatch_next()
+        self._refresh()
+
+    def _retry_failed(self):
+        if not self.queue_retry_button.isEnabled() or self._retry_job is None:
+            return
+        payload = self._retry_job.payload()
+        if QMessageBox.question(
+            self, "Confirm retry",
+            f"Retry only this failed track?\n{Path(payload['root']) / payload['relative']}\n"
+            f"{payload['layout']['audio_format'].upper()} / {payload['bitrate']}\n"
+            "I confirm I have permission to download the matching audio source.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self._queue.enqueue("download", payload, first=True)
+        self._retry_job = None
+        self._queue.resume()
+        self._dispatch_next()
+        self._refresh()
 
     def _clear_queue(self):
         self._queue.discard_pending()
@@ -418,10 +446,15 @@ class MainWindow(QMainWindow):
 
     def _finish_queued(self, outcome, result):
         job = self._queue.active
+        if result.get("code") == "termination_failed":
+            self._queue_blocked = True
+            self._queue.pause()
+            self._retry_job = None
         if job is not None:
             self._queue.finish(job, outcome)
-            if result.get("code") == "termination_failed":
-                self._queue_blocked = True
+            if (job.kind == "download" and outcome == "failed"
+                    and result.get("event") == "error" and result.get("code") == "download_failed"):
+                self._retry_job = job
 
     def _update_elapsed(self):
         if self._activity_started is not None:
@@ -648,7 +681,7 @@ class MainWindow(QMainWindow):
                              audio_format=payload["layout"]["audio_format"], bitrate=payload["bitrate"])
 
     def _start_verification(self):
-        if self._source_kind == "playlist":
+        if self._source_kind == "playlist" or self._queue_blocked:
             return
         track = self._selected()
         if self._mode is not None or self._closing or not track:
@@ -710,6 +743,7 @@ class MainWindow(QMainWindow):
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
+        self._finish_queued("failed", result)
         self.authorized.setChecked(False)
         self._idle()
 
@@ -761,7 +795,8 @@ class MainWindow(QMainWindow):
         self._idle()
 
     def _start_playlist_plan(self):
-        if self._mode is not None or self._closing or not self._tracks or self._source_kind != "playlist":
+        if (self._mode is not None or self._closing or self._queue_blocked
+                or not self._tracks or self._source_kind != "playlist"):
             return
         if sys.platform not in ("win32", "darwin"):
             self.status.setText("Playlist operations require a supported development target.")
@@ -798,6 +833,8 @@ class MainWindow(QMainWindow):
         self._run_playlist(payload)
 
     def _start_playlist_update(self):
+        if self._queue_blocked:
+            return
         payload = self._playlist_update_payload()
         if payload is not None:
             self._run_playlist(payload)
@@ -813,7 +850,7 @@ class MainWindow(QMainWindow):
                     entries=self._playlist_entries, authorized=True, **self._playlist_scope)
 
     def _start_playlist_export(self):
-        if (self._mode is not None or self._closing or not self.playlist_export_button.isEnabled()
+        if (self._mode is not None or self._closing or self._queue_blocked or not self.playlist_export_button.isEnabled()
                 or self._playlist_payload is None or self._playlist_scope is None):
             return
         filename, accepted = QInputDialog.getText(self, "Export M3U8",

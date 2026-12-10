@@ -164,6 +164,55 @@ def check(root, source):
             assert window.status.text().startswith("Skipped:")
             assert final.read_bytes() == original_single
             print("PASS: GUI single-track M4A download, native publication and protected duplicate verification.", flush=True)
+
+            # Confirm a playlist update, change preview and format, and enqueue
+            # a different single track. The first job must use its own scope.
+            preview([track("B", 1), track("A", 2), track("B", 3)])
+            window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "existing"]
+            queued_flac = destination / window._playlist_entries[1]["relative"]
+            window.table.clearSelection()
+            window.table.selectRow(1)
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            queued_single = track("D", 1)
+            window.link.setText(queued_single["url"])
+            with patch.object(window._preview, "start"):
+                window.preview_button.click()
+                window._preview.finished.emit(dict(event="preview", tracks=[queued_single],
+                                                    unavailable_returned=0))
+            window.audio_format.setCurrentIndex(window.audio_format.findData("m4a"))
+            plan = window._update_path_preview()
+            queued_m4a = plan[0] / plan[1].relative
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            assert len(window._queue.pending) == 2
+            assert not queued_flac.exists() and not queued_m4a.exists()
+            window.queue_start_button.click()
+            loop = QEventLoop()
+            timer = QTimer()
+            timer.setInterval(50)
+
+            def observe():
+                if window._mode is None and (window._queue.paused or not window._queue.pending):
+                    loop.quit()
+
+            timer.timeout.connect(observe)
+            deadline = QTimer()
+            deadline.setSingleShot(True)
+            deadline.timeout.connect(loop.quit)
+            timer.start()
+            deadline.start(120000)
+            loop.exec()
+            timer.stop()
+            deadline.stop()
+            assert window._mode is None and not window._queue.pending and not window._queue.paused, window.status.text()
+            for path, fmt, item in ((queued_flac, "flac", a), (queued_m4a, "m4a", queued_single)):
+                with path.open("rb") as stream:
+                    assert source_url(read_audio(stream, fmt), fmt) == item["url"]
+            assert a_path.read_bytes() == original and final.read_bytes() == original_single
+            print("PASS: real queued playlist and single-track jobs, distinct immutable formats and safe publication.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()

@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from spotdesk.window import MainWindow
 from spotdesk.duplicates import _file_snapshot
 
@@ -380,6 +380,19 @@ def check():
             assert start.call_args.kwargs["audio_format"] == "flac"
             window._download.finished.emit({"event": "error", "code": "download_failed"})
             assert window._queue.paused and not window._queue.pending
+            assert window.queue_retry_button.isEnabled()
+            with patch("spotdesk.window.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.No):
+                window.queue_retry_button.click()
+            assert start.call_count == 2
+            with patch("spotdesk.window.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.Yes):
+                window.queue_retry_button.click()
+            assert start.call_count == 3
+            assert start.call_args.args[0] == second_url
+            assert start.call_args.kwargs["audio_format"] == "flac"
+            window._download.finished.emit({"event": "cancelled"})
+            assert not window.queue_retry_button.isEnabled()
             # A path that appeared after confirmation must never start.
             preview_track(url, "Queue collision")
             window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
@@ -390,7 +403,7 @@ def check():
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b"keep")
             window.queue_start_button.click()
-            assert start.call_count == 2 and window._queue.paused
+            assert start.call_count == 3 and window._queue.paused
             assert target.read_bytes() == b"keep"
             assert "changed" in window.status.text()
     window.close()
