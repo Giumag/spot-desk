@@ -12,7 +12,7 @@ import sys
 from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
 from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
                                      playlist_mutation_lock)
-from spotdesk.publication import Destination, publish_verified
+from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
 
 
 def entry_data(entry):
@@ -40,8 +40,13 @@ def download_one(track, destination, ffmpeg, emit):
                 if terminal is not None:
                     raise ValueError("Unexpected event after terminal")
                 kind = event.get("event")
-                if kind == "started" and job is None and isinstance(event.get("job"), str):
-                    job = event["job"]
+                if (kind == "started" and job is None and isinstance(event.get("job"), str)
+                        and _valid_stat_tuple(event.get("job_identity"), 2)):
+                    job = Destination(Path(event["job"]), tuple(event["job_identity"]))
+                    if job.root.parent != destination.root or not job.root.name.startswith("spotdesk-probe-"):
+                        raise ValueError("Unexpected job path")
+                    job.check()
+                    emit("playlist_progress", workspace=str(job.root))
                 elif kind == "stage" and job is not None:
                     emit("playlist_progress", stage=event.get("stage"))
                 elif kind in {"error", "completed"}:
@@ -53,9 +58,11 @@ def download_one(track, destination, ffmpeg, emit):
             raise
         code = child.wait()
     if (code != 0 or terminal is None or terminal.get("event") != "completed"
-            or job is None or not isinstance(terminal.get("path"), str)):
+            or job is None or not isinstance(terminal.get("path"), str)
+            or not _valid_stat_tuple(terminal.get("snapshot"), 6)):
         raise ValueError("Download worker did not confirm success")
-    return job, terminal["path"]
+    job.check()
+    return job, terminal["path"], tuple(terminal["snapshot"])
 
 
 def run_playlist(payload, output):
@@ -144,23 +151,24 @@ def run_playlist(payload, output):
 
             if not _previous_absent(destination.root, entry.relative):
                 raise FileExistsError("Destination appeared")
-            job, reported = download_one(track, scope.child, ffmpeg, emit)
+            job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit)
             scope.check()
-            job = Path(job)
+            job.check()
             source = Path(reported)
-            if (job.parent != scope.child.root or not job.name.startswith("spotdesk-probe-")
-                    or source != job / "result.mp3"):
+            if (job.root.parent != scope.child.root or not job.root.name.startswith("spotdesk-probe-")
+                    or source != job.root / "result.mp3"):
                 raise ValueError("Unexpected job path")
             verified = inspect_existing_mp3(scope.child.root, source.relative_to(scope.child.root),
                                             track, ffmpeg)
             scope.check()
-            if verified is None or not unchanged_existing_mp3(
-                    scope.child.root, verified[0].relative_to(scope.child.root), verified[1]):
+            if (verified is None or verified[1] != snapshot or not unchanged_existing_mp3(
+                    scope.child.root, verified[0].relative_to(scope.child.root), verified[1])):
                 raise ValueError("New audio could not be verified")
             relative = entry.relative.relative_to(scope.folder)
-            path, retained = publish_verified(scope.child, relative, job, source)
+            path, retained = publish_verified(scope.child, relative, job, source, snapshot=snapshot)
             scope = scope.record_published(path.relative_to(destination.root), track, ffmpeg)
             completed += 1
+            emit("playlist_progress", workspace=None)
             emit("playlist_progress", index=index, completed=completed, skipped=skipped)
         scope.check()
         emit("playlist_done", operation=operation, completed=completed, skipped=skipped,

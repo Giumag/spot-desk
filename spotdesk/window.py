@@ -18,7 +18,7 @@ from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
-from spotdesk.publication import Destination, publish_verified
+from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
 
 
 PRESETS = {
@@ -71,6 +71,7 @@ class MainWindow(QMainWindow):
         self._download = None
         self._active_plan = None
         self._job = None
+        self._job_identity = None
         self._cancel_requested = False
         self._result = None
         self._closing = False
@@ -194,6 +195,7 @@ class MainWindow(QMainWindow):
         self.status = QLabel("Ready. This is a development preview, not a release.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status)
         self.link.textChanged.connect(self._link_changed)
         self.preview_button.clicked.connect(self._start_preview)
@@ -428,6 +430,7 @@ class MainWindow(QMainWindow):
         self._mode = "download"
         self._active_plan = (destination, relative)
         self._job = None
+        self._job_identity = None
         self._cancel_requested = False
         self._result = None
         self._download = DownloadProcess(self)
@@ -504,6 +507,7 @@ class MainWindow(QMainWindow):
     def _download_event(self, item):
         if item.get("event") == "started":
             self._job = item.get("job")
+            self._job_identity = item.get("job_identity")
         elif item.get("event") == "stage":
             self.status.setText(STAGES.get(item.get("stage"), "Processing audio"))
 
@@ -513,10 +517,15 @@ class MainWindow(QMainWindow):
         elif result.get("event") == "completed":
             try:
                 if (self._active_plan is None or not isinstance(self._job, str)
-                        or result.get("job") != self._job or not isinstance(result.get("path"), str)):
+                        or result.get("job") != self._job or not isinstance(result.get("path"), str)
+                        or not _valid_stat_tuple(self._job_identity, 2)
+                        or result.get("job_identity") != self._job_identity
+                        or not _valid_stat_tuple(result.get("snapshot"), 6)):
                     raise ValueError("Unexpected result")
                 destination, relative = self._active_plan
-                path, retained = publish_verified(destination, relative, self._job, result["path"])
+                job = Destination(Path(self._job), tuple(self._job_identity))
+                path, retained = publish_verified(destination, relative, job, result["path"],
+                                                  snapshot=result["snapshot"])
                 self._result = path.parent
                 message = f"Completed: {path}"
                 if retained:
@@ -528,10 +537,13 @@ class MainWindow(QMainWindow):
                 self.status.setText(f"Could not confirm organized result. Check destination and isolated job: {self._job}")
         else:
             self._show_terminal(result)
+        if self._job and (result.get("event") != "completed" or self._cancel_requested):
+            self.status.setText(self.status.text() + f" Last isolated workspace: {self._job}")
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
         self._job = None
+        self._job_identity = None
         self.authorized.setChecked(False)
         self._idle()
 
@@ -599,6 +611,7 @@ class MainWindow(QMainWindow):
         self._playlist_operation = payload["operation"]
         self._playlist_invalid = False
         self._cancel_requested = False
+        self._job = None
         self._result = None
         self._download = DownloadProcess(self)
         self._download.event.connect(self._playlist_event)
@@ -642,7 +655,17 @@ class MainWindow(QMainWindow):
                 self.table.setItem(index, 4, QTableWidgetItem(label))
                 self.table.setItem(index, 5, QTableWidgetItem(str(Path(entry["relative"]))))
             elif self._playlist_operation == "update" and kind == "playlist_progress":
-                if "stage" in item:
+                if "workspace" in item:
+                    raw = item["workspace"]
+                    if raw is not None:
+                        if not isinstance(raw, str):
+                            raise ValueError("Invalid workspace")
+                        path = Path(raw)
+                        expected = Path(self._playlist_payload["root"]) / self._playlist_scope["folder"]
+                        if path.parent != expected or not path.name.startswith("spotdesk-probe-"):
+                            raise ValueError("Unexpected workspace")
+                    self._job = raw
+                elif "stage" in item:
                     self.status.setText(STAGES.get(item["stage"], "Processing audio"))
                 else:
                     self.status.setText(f'{item["completed"]} downloaded; {item["skipped"]} verified and skipped.')
@@ -698,6 +721,9 @@ class MainWindow(QMainWindow):
             if operation == "update" and type(result.get("completed")) is int:
                 self.status.setText(self.status.text() +
                                     f' {result["completed"]} tracks recorded before the error.')
+        if self._job is not None:
+            self.status.setText(self.status.text() + f" Last isolated workspace: {self._job}")
+        self._job = None
         if not keep_plan:
             self._clear_playlist_plan()
         self._download.deleteLater()

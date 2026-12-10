@@ -19,7 +19,7 @@ from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import _key, available_presets
 from spotdesk.playlist_update import (PlaylistEntry, _previous_absent, _valid_path,
                                       plan_playlist_update, render_m3u8)
-from spotdesk.publication import (Destination, _identity, _ordinary, _relative,
+from spotdesk.publication import (Destination, _file_snapshot, _identity, _ordinary, _relative,
                                   create_child_directory, publish_playlist)
 
 
@@ -341,6 +341,7 @@ def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
     if not all(unchanged_existing_mp3(scope.destination.root, relative, snapshot)
                for relative, snapshot in snapshots.items()):
         raise ValueError("Playlist audio changed before export")
-    final, retained = publish_playlist(scope.child, target, job.root, staged)
+    snapshot = _file_snapshot(_ordinary(staged.lstat(), directory=False))
+    final, retained = publish_playlist(scope.child, target, job, staged, snapshot=snapshot)
     scope.check()
     return final, retained

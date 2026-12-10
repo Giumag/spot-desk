@@ -12,7 +12,7 @@ from unittest.mock import patch
 from mutagen.id3 import ID3, WOAS
 from spotdesk.playlist_scope import PlaylistBusy, playlist_mutation_lock
 from spotdesk.playlist_worker import run_playlist
-from spotdesk.publication import Destination, create_child_directory
+from spotdesk.publication import Destination, _file_snapshot, create_child_directory
 
 PLAYLIST = "https://open.spotify.com/playlist/" + "P" * 22
 
@@ -96,7 +96,7 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags = ID3(path)
             tags.add(WOAS(url=track["url"]))
             tags.save(path)
-            return str(job.root), str(path)
+            return job, str(path), _file_snapshot(path.lstat())
 
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
             plan = self.plan()
@@ -142,7 +142,7 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags.save(path)
             target.parent.mkdir(parents=True)
             target.write_bytes(b"sentinel")
-            return str(job.root), str(path)
+            return job, str(path), _file_snapshot(path.lstat())
 
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture) as download:
             status, events = self.invoke(operation="update", selected=[0, 1], authorized=True, **plan)

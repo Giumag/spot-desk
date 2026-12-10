@@ -5,7 +5,7 @@ import sys
 from PySide6.QtCore import QObject, QProcess, Signal
 
 from spotdesk.process_guard import ProcessGuard
-from spotdesk.publication import Destination
+from spotdesk.publication import Destination, _valid_stat_tuple
 
 
 class DownloadProcess(QObject):
@@ -30,6 +30,7 @@ class DownloadProcess(QObject):
         self._terminal = None
         self._failure = None
         self._job = None
+        self._job_identity = None
         self._verification = False
         self._playlist = False
         self._payload = b""
@@ -137,9 +138,11 @@ class DownloadProcess(QObject):
                 elif self._verification:
                     raise ValueError
                 elif kind == "started":
-                    if self._job is not None or not isinstance(item.get("job"), str):
+                    if (self._job is not None or not isinstance(item.get("job"), str)
+                            or not _valid_stat_tuple(item.get("job_identity"), 2)):
                         raise ValueError
                     self._job = item["job"]
+                    self._job_identity = item["job_identity"]
                     self.event.emit(item)
                 elif kind == "stage" and self._job is not None:
                     self.event.emit(item)
@@ -165,6 +168,7 @@ class DownloadProcess(QObject):
         self._active = False
         if self._job is not None:
             result.setdefault("job", self._job)
+            result["job_identity"] = self._job_identity
         self.finished.emit(result)
 
     def _process_error(self, error):
@@ -183,7 +187,8 @@ class DownloadProcess(QObject):
             (code == 0 and self._playlist and self._terminal.get("event") == "playlist_done")
             or (code == 0 and not self._playlist and not self._verification
              and self._terminal.get("event") == "completed" and self._job
-             and isinstance(self._terminal.get("path"), str))
+             and isinstance(self._terminal.get("path"), str)
+             and _valid_stat_tuple(self._terminal.get("snapshot"), 6))
             or (code == 0 and self._verification and self._terminal.get("event") == "verified"
                 and isinstance(self._terminal.get("path"), str))
             or (code != 0 and self._terminal.get("event") == "error"

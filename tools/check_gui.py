@@ -136,8 +136,12 @@ def check():
             job.mkdir()
             source = job / "result.mp3"
             source.write_bytes(b"fixture (worker verification mocked)")
-            window._download.event.emit({"event": "started", "job": str(job)})
-            return source, {"event": "completed", "job": str(job), "path": str(source)}
+            from spotdesk.publication import Destination
+
+            identity = list(Destination.capture(job).identity)
+            window._download.event.emit({"event": "started", "job": str(job), "job_identity": identity})
+            return source, {"event": "completed", "job": str(job), "path": str(source),
+                            "job_identity": identity, "snapshot": list(_file_snapshot(source.lstat()))}
 
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start"):
