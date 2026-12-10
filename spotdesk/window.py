@@ -5,14 +5,29 @@ import shutil
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.download_process import DownloadProcess
 from spotdesk.links import normalize_spotify_link
+from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
+
+
+PRESETS = {
+    "auto": "Automatic", "flat": "Single folder", "artist": "Artist",
+    "album": "Album", "artist-album": "Artist / Album", "album-artist": "Album / Artist",
+    "playlist": "Playlist", "playlist-artist": "Playlist / Artist",
+    "playlist-album": "Playlist / Album", "playlist-artist-album": "Playlist / Artist / Album",
+}
+CONFLICTS = {
+    "existing_path": "A file or folder already exists.",
+    "directory_collision": "A destination folder conflicts with an existing entry.",
+    "redirected_path": "A destination component redirects to another location.",
+    "planned_collision": "The planned path conflicts with another track.",
+}
 
 
 STAGES = {
@@ -40,6 +55,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("SpotDesk — development preview")
         self.resize(800, 570)
         self._tracks = []
+        self._source_kind = None
         self._mode = None
         self._download = None
         self._result = None
@@ -82,14 +98,28 @@ class MainWindow(QMainWindow):
         row.addWidget(self.destination, 1)
         row.addWidget(self.browse)
         layout.addLayout(row)
-        note = QLabel("One selected track per operation. Audio is obtained from external "
+        self.preset = QComboBox()
+        self.preset.setAccessibleName("Folder preset")
+        self.preset.addItem(PRESETS["auto"], "auto")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Folder preset"))
+        row.addWidget(self.preset, 1)
+        layout.addLayout(row)
+        self.path_preview = QLabel("Select a track to preview its destination.")
+        self.path_preview.setAccessibleName("Planned destination")
+        self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
+        self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.path_preview.setWordWrap(True)
+        layout.addWidget(self.path_preview)
+        note = QLabel("Path preview only. This build still writes audio to an isolated probe folder. "
+                      "One selected track per operation. Audio is obtained from external "
                       "sources, not Spotify. A new spotdesk-probe folder is created per attempt.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.authorized = QCheckBox("I have permission to download the matching audio source.")
         layout.addWidget(self.authorized)
         row = QHBoxLayout()
-        self.download_button = QPushButton("Download selected track")
+        self.download_button = QPushButton("Run isolated MP3 probe")
         self.cancel_button = QPushButton("Cancel")
         self.open_button = QPushButton("Open result folder")
         row.addWidget(self.download_button)
@@ -111,6 +141,7 @@ class MainWindow(QMainWindow):
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.authorized.toggled.connect(self._refresh)
         self.destination.textChanged.connect(self._refresh)
+        self.preset.currentIndexChanged.connect(self._refresh)
         self.browse.clicked.connect(self._browse)
         self.download_button.clicked.connect(self._start_download)
         self.cancel_button.clicked.connect(self._cancel)
@@ -130,6 +161,9 @@ class MainWindow(QMainWindow):
         self.table.setEnabled(idle)
         self.destination.setEnabled(idle)
         self.browse.setEnabled(idle)
+        self.preset.setEnabled(idle and self._selected() is not None)
+        if idle:
+            self._update_path_preview()
         self.authorized.setEnabled(idle and self._selected() is not None)
         self.download_button.setEnabled(
             idle and self._selected() is not None and self.authorized.isChecked()
@@ -139,12 +173,42 @@ class MainWindow(QMainWindow):
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
 
+    def _set_presets(self, source_kind):
+        self._source_kind = source_kind
+        self.preset.blockSignals(True)
+        self.preset.clear()
+        for value in available_presets(source_kind) if source_kind else ("auto",):
+            self.preset.addItem(PRESETS[value], value)
+        self.preset.blockSignals(False)
+
+    def _update_path_preview(self):
+        track = self._selected()
+        if not track or not self._source_kind:
+            self.path_preview.setText("Select a track to preview its destination.")
+            return
+        if not self.destination.text().strip():
+            self.path_preview.setText("Choose an existing destination directory.")
+            return
+        try:
+            root = Path(self.destination.text()).expanduser().resolve(strict=True)
+            plan = plan_paths(root, [track], self._source_kind, self.preset.currentData(),
+                              playlist_name=track.get("list_name"))[0]
+            text = f"Planned destination (preview only): {root / plan.relative}"
+            if plan.conflict:
+                text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
+            self.path_preview.setText(text)
+        except ValueError as exc:
+            self.path_preview.setText(f"Cannot plan destination: {exc}")
+        except (OSError, RuntimeError):
+            self.path_preview.setText("Cannot inspect destination directory.")
+
     def _selection_changed(self):
         self.authorized.setChecked(False)
         self._refresh()
 
     def _link_changed(self):
         self._tracks = []
+        self._set_presets(None)
         self.table.setRowCount(0)
         self.authorized.setChecked(False)
         self._refresh()
@@ -163,6 +227,7 @@ class MainWindow(QMainWindow):
         except ValueError:
             self.status.setText(ERRORS["invalid_link"])
             return
+        self._set_presets(url.split("/")[3])
         self._mode = "preview"
         self.status.setText("Retrieving metadata…")
         self._refresh()
