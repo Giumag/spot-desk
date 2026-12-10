@@ -34,7 +34,7 @@ The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or
 
 ## Metadata worker (development only)
 
-Run `python -m spotdesk.worker preview "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"` using the virtual environment Python. It returns JSON events and uses the upstream metadata-only path, without requesting personal credentials or downloading audio. The live smoke test is `python tests/live_preview.py`; it requires network access and is separate from the offline unit tests. Track, album, playlist and artist syntax is accepted, but service availability and completeness are not guaranteed. The worker currently handles one link per process. Downloads, cancellation and GUI integration are not implemented yet.
+Run `python -m spotdesk.worker preview "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"` using the virtual environment Python. It returns JSON events and uses the upstream metadata-only path, without requesting personal credentials or downloading audio. The live smoke test is `python tests/live_preview.py`; it requires network access and is separate from the offline unit tests. Track, album, playlist and artist syntax is accepted, but service availability and completeness are not guaranteed. The worker currently handles one link per process. The development-only Qt preview bridge runs the metadata worker asynchronously and supports cancellation of the preview process. It currently discards worker stderr rather than retaining potentially sensitive logs. Audio downloads, download-process-tree cancellation and the GUI are not implemented yet.
 
 ## License
 
