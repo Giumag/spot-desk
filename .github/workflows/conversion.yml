@@ -2,10 +2,23 @@ name: Audio conversion probe
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'spotdesk/audio.py'
+      - 'spotdesk/duplicates.py'
+      - 'spotdesk/publication.py'
+      - 'tests/test_audio.py'
+      - 'tools/check_conversion.py'
+      - '.github/workflows/conversion.yml'
   push:
     branches: [main]
     paths:
       - 'tools/check_conversion.py'
+      - 'spotdesk/audio.py'
+      - 'spotdesk/duplicates.py'
+      - 'spotdesk/publication.py'
+      - 'tests/test_audio.py'
+      - '.github/workflows/conversion.yml'
       - 'spotdesk/download_process.py'
       - 'spotdesk/process_guard.py'
       - 'tools/process_tree_fixture.py'
@@ -50,10 +63,15 @@ jobs:
           bin="$(brew --prefix ffmpeg-full)/bin"
           "$bin/ffmpeg" -hide_banner -encoders | grep -w libvorbis
           echo "$bin" >> "$GITHUB_PATH"
-      - name: Convert and decode generated audio
-        run: python tools/check_conversion.py
+      - name: Verify native architecture
+        run: python -c "import platform; print(platform.machine()); assert platform.machine().lower() == '${{ matrix.os == 'windows-2022' && 'AMD64' || 'arm64' }}'.lower()"
+      - name: Convert, repair tags and verify generated audio
+        run: python -m tools.check_conversion
+      - name: Verify format-aware staging and publication
+        run: python -m unittest discover -s tests -p test_audio.py -v
 
       - name: Cancel real FFmpeg through guarded Qt controller
+        if: github.event_name != 'pull_request'
         env:
           SPOTDESK_REQUIRE_FFMPEG: '1'
         run: python -m unittest discover -s tests -p test_download_process.py -v
