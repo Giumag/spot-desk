@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from spotdesk.publication import Destination, publish_verified
+from spotdesk.publication import Destination, _file_snapshot, publish_verified
 
 
 class PublicationTests(unittest.TestCase):
@@ -106,9 +106,9 @@ class PublicationTests(unittest.TestCase):
         if os.name == "nt":
             from spotdesk.windows_publication import rename_verified
 
-            def commit(source, target, identity):
+            def commit(source, target, identity, snapshot=None):
                 callback(target.name)
-                return rename_verified(source, target, identity)
+                return rename_verified(source, target, identity, snapshot)
 
             return patch("spotdesk.windows_publication.rename_verified", side_effect=commit)
         if sys.platform == "darwin":
@@ -200,3 +200,30 @@ class PublicationTests(unittest.TestCase):
             self.publish("Song.mp3")
         self.assertTrue(self.source.exists())
         self.assertFalse((self.root / "Song.mp3").exists())
+
+
+    def test_replaced_job_identity_rejected_before_publication(self):
+        captured = Destination.capture(self.job)
+        snapshot = _file_snapshot(self.source.lstat())
+        self.job.rename(self.root / "old-job")
+        self.job.mkdir()
+        self.source.write_bytes(b"sentinel")
+        with self.assertRaises(ValueError):
+            publish_verified(self.destination, "Song.mp3", captured, self.source, snapshot=snapshot)
+        self.assertEqual(self.source.read_bytes(), b"sentinel")
+        self.assertEqual((self.root / "old-job" / "result.mp3").read_bytes(), b"verified fixture")
+        self.assertFalse((self.root / "Song.mp3").exists())
+
+    def test_modified_verified_file_rejected(self):
+        captured = Destination.capture(self.job)
+        snapshot = _file_snapshot(self.source.lstat())
+        self.source.write_bytes(b"modified sentinel")
+        with self.assertRaises(ValueError):
+            publish_verified(self.destination, "Song.mp3", captured, self.source, snapshot=snapshot)
+        self.assertEqual(self.source.read_bytes(), b"modified sentinel")
+        self.assertFalse((self.root / "Song.mp3").exists())
+
+    def test_captured_job_requires_verified_snapshot(self):
+        with self.assertRaises(ValueError):
+            publish_verified(self.destination, "Song.mp3", Destination.capture(self.job), self.source)
+        self.assertTrue(self.source.exists())

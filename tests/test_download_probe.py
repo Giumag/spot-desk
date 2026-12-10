@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from spotdesk.download_probe import run_probe
-from spotdesk.publication import Destination
+from spotdesk.publication import Destination, _file_snapshot
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
 
@@ -45,10 +45,15 @@ class DownloadProbeTests(unittest.TestCase):
         existing.write_bytes(b"existing")
         previous_home = os.environ.get("HOME")
         previous_cwd = Path.cwd()
+        previous_tempdir = tempfile.tempdir
+        previous_temp_env = {key: os.environ.get(key) for key in ("TMPDIR", "TMP", "TEMP")}
 
         def fake(url, ffmpeg, emit):
             self.assertNotEqual(os.environ["HOME"], previous_home)
             self.assertEqual(Path.cwd().name, "work")
+            self.assertEqual(Path(tempfile.gettempdir()), Path.cwd().parent / "temp")
+            self.assertTrue(all(Path(os.environ[key]) == Path.cwd().parent / "temp"
+                                for key in ("TMPDIR", "TMP", "TEMP")))
             emit("stage", stage="downloading")
             Path("audio.mp3").write_bytes(b"fixture")
             return Path("audio.mp3")
@@ -62,6 +67,10 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual(existing.read_bytes(), b"existing")
         self.assertEqual(os.environ.get("HOME"), previous_home)
         self.assertEqual(Path.cwd(), previous_cwd)
+        self.assertEqual(tempfile.tempdir, previous_tempdir)
+        self.assertEqual({key: os.environ.get(key) for key in previous_temp_env}, previous_temp_env)
+        self.assertEqual(events[0]["job_identity"], list(Destination.capture(result.parent).identity))
+        self.assertEqual(events[-1]["snapshot"], list(_file_snapshot(result.lstat())))
         verify.assert_called_once()
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
@@ -143,3 +152,20 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual((root / "sentinel").read_bytes(), b"untouched")
         self.assertEqual(list((self.root / "original").iterdir()), [])
         download.assert_not_called()
+
+
+    @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
+    @patch("spotdesk.download_probe.verify_audio")
+    @patch("spotdesk.download_probe.download_track")
+    def test_internal_staging_conflict_keeps_both_files(self, download, verify, which):
+        def fake(*args):
+            Path("audio.mp3").write_bytes(b"fixture")
+            (Path.cwd().parent / "result.mp3").write_bytes(b"sentinel")
+            return Path("audio.mp3")
+
+        download.side_effect = fake
+        status, events = self.run_job()
+        self.assertEqual(status, 1)
+        job = Path(events[-1]["job"])
+        self.assertEqual((job / "result.mp3").read_bytes(), b"sentinel")
+        self.assertEqual((job / "work" / "audio.mp3").read_bytes(), b"fixture")

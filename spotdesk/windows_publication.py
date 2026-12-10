@@ -53,10 +53,13 @@ class _RenameInfo(ctypes.Structure):
                 ("length", wintypes.DWORD), ("name", wintypes.WCHAR * 1)]
 
 
-def rename_verified(source, target, identity):
+def rename_verified(source, target, identity, snapshot=None):
+    from spotdesk.publication import _file_snapshot
+
     with _open(source, directory=False) as handle:
         current = source.lstat()
-        if (current.st_dev, current.st_ino) != identity or current.st_nlink != 1:
+        if ((current.st_dev, current.st_ino) != identity or current.st_nlink != 1
+                or (snapshot is not None and _file_snapshot(current) != tuple(snapshot))):
             raise ValueError("Verified result changed")
         size = ctypes.c_longlong()
         if not _size(handle, ctypes.byref(size)):

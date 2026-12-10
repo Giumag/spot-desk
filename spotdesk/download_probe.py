@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import uuid
 
-from spotdesk.publication import Destination, create_child_directory
+from spotdesk.publication import (Destination, _file_snapshot, _ordinary,
+                                  create_child_directory, stage_audio)
 
 from spotdesk.links import normalize_spotify_link
 from spotdesk.worker import initialize_spotify
@@ -27,22 +29,34 @@ _STAGES = {
 @contextlib.contextmanager
 def isolated_workspace(job):
     """Keep upstream home-based temp/cache paths separate from existing spotDL data."""
-    home = job / "home"
-    work = job / "work"
-    home.mkdir()
-    work.mkdir()
+    home = create_child_directory(job, "home")
+    work = create_child_directory(job, "work")
+    temporary = create_child_directory(job, "temp")
     values = {
-        "HOME": str(home), "USERPROFILE": str(home),
-        "APPDATA": str(home), "LOCALAPPDATA": str(home),
-        "XDG_CONFIG_HOME": str(home), "XDG_CACHE_HOME": str(home),
+        "HOME": str(home.root), "USERPROFILE": str(home.root),
+        "APPDATA": str(home.root), "LOCALAPPDATA": str(home.root),
+        "XDG_CONFIG_HOME": str(home.root), "XDG_CACHE_HOME": str(home.root),
+        "TMPDIR": str(temporary.root), "TEMP": str(temporary.root),
+        "TMP": str(temporary.root),
     }
     old = {key: os.environ.get(key) for key in values}
+    old_tempdir = tempfile.tempdir
     cwd = Path.cwd()
     try:
+        job.check()
+        home.check()
+        work.check()
+        temporary.check()
         os.environ.update(values)
-        os.chdir(work)
+        tempfile.tempdir = str(temporary.root)
+        os.chdir(work.root)
         yield work
+        job.check()
+        home.check()
+        work.check()
+        temporary.check()
     finally:
+        tempfile.tempdir = old_tempdir
         os.chdir(cwd)
         for key, value in old.items():
             if value is None:
@@ -93,7 +107,7 @@ def verify_audio(path):
 
 
 def create_job(destination):
-    return create_child_directory(destination, "spotdesk-probe-" + uuid.uuid4().hex).root
+    return create_child_directory(destination, "spotdesk-probe-" + uuid.uuid4().hex)
 
 
 def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):
@@ -127,31 +141,41 @@ def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):
     try:
         job = create_job(confirmed)
         confirmed.check()
-        emit("started", job=str(job), url=url)
+        job.check()
+        emit("started", job=str(job.root), job_identity=job.identity, url=url)
         with isolated_workspace(job) as work:
             with open(os.devnull, "w", encoding="utf-8") as sink:
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                     path = download_track(url, executable, emit)
-            expected = work / "audio.mp3"
+            job.check()
+            work.check()
+            expected = work.root / "audio.mp3"
             if (
                 path is None or expected.is_symlink() or not expected.is_file()
                 or Path(path).resolve() != expected.resolve()
             ):
                 raise ValueError("No verified output from engine")
+            before = _ordinary(expected.lstat(), directory=False)
+            if before.st_nlink != 1:
+                raise ValueError("Unexpected audio link")
             verify_audio(expected)
+            if _file_snapshot(expected.lstat()) != _file_snapshot(before):
+                raise ValueError("Audio changed during verification")
             confirmed.check()
-            # Both paths are inside a new job folder. Do not publish partial files.
-            result = job / "result.mp3"
-            if result.exists() or result.is_symlink():
-                raise FileExistsError
-            expected.rename(result)
+            job.check()
+            work.check()
+            result = stage_audio(job, work, _file_snapshot(before))
+            snapshot = _file_snapshot(_ordinary(result.lstat(), directory=False))
         confirmed.check()
-        emit("completed", path=str(result))
+        job.check()
+        if _file_snapshot(result.lstat()) != snapshot:
+            raise ValueError("Staged result changed")
+        emit("completed", path=str(result), snapshot=snapshot)
         return 0
     except Exception as exc:
         # Keep the isolated job for diagnosis; never delete existing user files.
         emit("error", code="download_failed", error_type=type(exc).__name__,
-             job=str(job) if job else None)
+             job=str(job.root) if job else None)
         return 1
 
 

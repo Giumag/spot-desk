@@ -23,6 +23,15 @@ def _identity(info):
     return info.st_dev, info.st_ino
 
 
+def _file_snapshot(info):
+    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_nlink, info.st_ctime_ns)
+
+
+def _valid_stat_tuple(value, length):
+    return (isinstance(value, (tuple, list)) and len(value) == length
+            and all(type(item) is int for item in value))
+
+
 def _key(name):
     return unicodedata.normalize("NFC", name.casefold())
 
@@ -128,7 +137,7 @@ def _mac_rename(root_fd, source, target):
         raise OSError(error, os.strerror(error))
 
 
-def _unix_publish(destination, relative, job, source_name):
+def _unix_publish(destination, relative, job, source_name, snapshot):
     # Hold the root, job and each destination directory open; never follow a
     # symlink in an individual component. A descriptor is not a Unix rename lock.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -145,10 +154,14 @@ def _unix_publish(destination, relative, job, source_name):
         root_fd = open_dir(destination.root)
         if _identity(os.fstat(root_fd)) != destination.identity:
             raise ValueError("Destination changed after confirmation")
-        job_fd = open_dir(job.name, root_fd)
-        chain = [(root_fd, job.name, job_fd)]
+        job_fd = open_dir(job.root.name, root_fd)
+        if _identity(os.fstat(job_fd)) != job.identity:
+            raise ValueError("Isolated job changed")
+        chain = [(root_fd, job.root.name, job_fd)]
         source_info = os.stat(source_name, dir_fd=job_fd, follow_symlinks=False)
         _check_source(source_info, destination)
+        if snapshot is not None and _file_snapshot(source_info) != snapshot:
+            raise ValueError("Verified result changed")
 
         def check_chain():
             destination.check()
@@ -174,12 +187,12 @@ def _unix_publish(destination, relative, job, source_name):
             raise FileExistsError("Destination already exists")
         current = os.stat(source_name, dir_fd=job_fd, follow_symlinks=False)
         _check_source(current, destination)
-        if _identity(current) != _identity(source_info):
+        if _file_snapshot(current) != _file_snapshot(source_info):
             raise ValueError("Verified result changed")
         if sys.platform == "darwin":
             # Resolve both complete relative paths from the captured root in
             # the native no-follow rename, not from a possibly moved child fd.
-            _mac_rename(root_fd, Path(job.name, source_name),
+            _mac_rename(root_fd, Path(job.root.name, source_name),
                         (parent_path / relative.name).relative_to(destination.root))
             check_chain()
             if _identity(os.stat(relative.name, dir_fd=parent_fd, follow_symlinks=False)) != _identity(source_info):
@@ -204,7 +217,7 @@ def _unix_publish(destination, relative, job, source_name):
         return parent_path / relative.name, False
 
 
-def _windows_publish(destination, relative, job, source_name):
+def _windows_publish(destination, relative, job, source_name, snapshot):
     from spotdesk.windows_publication import hold_directory, rename_verified
 
     with ExitStack() as stack:
@@ -213,11 +226,14 @@ def _windows_publish(destination, relative, job, source_name):
         for path in (*reversed(destination.root.parents), destination.root):
             stack.enter_context(hold_directory(path))
         destination.check()
-        _ordinary(job.lstat(), directory=True)
-        stack.enter_context(hold_directory(job))
-        source = job / source_name
+        _ordinary(job.root.lstat(), directory=True)
+        stack.enter_context(hold_directory(job.root))
+        job.check()
+        source = job.root / source_name
         source_info = source.lstat()
         _check_source(source_info, destination)
+        if snapshot is not None and _file_snapshot(source_info) != snapshot:
+            raise ValueError("Verified result changed")
         parent = destination.root
         for name in relative.parts[:-1]:
             actual = _directory_name([entry.name for entry in parent.iterdir()], name)
@@ -233,25 +249,45 @@ def _windows_publish(destination, relative, job, source_name):
         destination.check()
         if _matches([entry.name for entry in parent.iterdir()], relative.name):
             raise FileExistsError("Destination already exists")
-        rename_verified(source, parent / relative.name, _identity(source_info))
+        job.check()
+        rename_verified(source, parent / relative.name, _identity(source_info),
+                        _file_snapshot(source_info))
         return parent / relative.name, False
 
 
-def publish_verified(destination, relative, job, reported_path):
+def stage_audio(job, work, snapshot):
+    """Move the verified intermediate MP3 into its captured job, exclusively."""
+    if work.root != job.root / "work" or not _valid_stat_tuple(snapshot, 6):
+        raise ValueError("Invalid isolated workspace")
+    job.check()
+    work.check()
+    relative = Path("result.mp3")
+    snapshot = tuple(snapshot)
+    if os.name == "nt":
+        final, retained = _windows_publish(job, relative, work, "audio.mp3", snapshot)
+    else:
+        final, retained = _unix_publish(job, relative, work, "audio.mp3", snapshot)
+    if retained:
+        raise OSError("Intermediate source retained")
+    job.check()
+    return final
+
+
+def publish_verified(destination, relative, job, reported_path, *, snapshot=None):
     """Returns (final_path, retained_source); never replaces an existing entry.
 
     The job must belong to this operation. The caller must not invoke this on a
     cancelled/failed worker. Unsupported filesystems fail without a copy fallback.
     """
-    return _publish(destination, relative, job, reported_path, ".mp3")
+    return _publish(destination, relative, job, reported_path, ".mp3", snapshot)
 
 
-def publish_playlist(destination, relative, job, reported_path):
+def publish_playlist(destination, relative, job, reported_path, *, snapshot=None):
     """Publish a complete staged M3U8, never replace an existing file."""
-    return _publish(destination, relative, job, reported_path, ".m3u8")
+    return _publish(destination, relative, job, reported_path, ".m3u8", snapshot)
 
 
-def _publish(destination, relative, job, reported_path, suffix):
+def _publish(destination, relative, job, reported_path, suffix, snapshot):
     relative = _relative(relative, suffix)
     source_name = "result" + suffix
     destination.check()
@@ -259,11 +295,23 @@ def _publish(destination, relative, job, reported_path, suffix):
     full = root / relative
     if len(str(full).encode("utf-16-le")) // 2 > 240 or len(str(full).encode("utf-8")) > 1023:
         raise ValueError("Destination path is too long")
-    job = Path(job)
-    if job.parent != root or not job.name.startswith("spotdesk-probe-"):
+    job_path = job.root if isinstance(job, Destination) else Path(job)
+    if job_path.parent != root or not job_path.name.startswith("spotdesk-probe-"):
         raise ValueError("Unexpected job directory")
-    if Path(reported_path) != job / source_name:
+    if Path(reported_path) != job_path / source_name:
         raise ValueError("Unexpected worker result")
+    if isinstance(job, Destination):
+        if not _valid_stat_tuple(job.identity, 2) or not _valid_stat_tuple(snapshot, 6):
+            raise ValueError("Missing job or verified file identity")
+    else:
+        # Low-level development fixtures may provide a path. Production
+        # callers pass the captured identity and snapshot from the worker.
+        job = Destination(job_path, _identity(_ordinary(job_path.lstat(), directory=True)))
+    job.check()
+    if snapshot is not None:
+        if not _valid_stat_tuple(snapshot, 6):
+            raise ValueError("Invalid verified file snapshot")
+        snapshot = tuple(snapshot)
     if os.name == "nt":
-        return _windows_publish(destination, relative, job, source_name)
-    return _unix_publish(destination, relative, job, source_name)
+        return _windows_publish(destination, relative, job, source_name, snapshot)
+    return _unix_publish(destination, relative, job, source_name, snapshot)

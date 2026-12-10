@@ -13,6 +13,7 @@ from mutagen import MutagenError
 from mutagen.mp3 import MP3
 
 from spotdesk.links import normalize_spotify_link
+from spotdesk.publication import _file_snapshot
 
 
 def _ordinary(info, directory):
@@ -22,10 +23,6 @@ def _ordinary(info, directory):
 
 def _identity(info):
     return info.st_dev, info.st_ino
-
-
-def _file_snapshot(info):
-    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_nlink, info.st_ctime_ns)
 
 
 def _same_open_file(path_snapshot, handle_snapshot):
