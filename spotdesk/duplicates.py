@@ -1,0 +1,113 @@
+"""Conservative, read-only verification of an existing planned MP3.
+
+Run off the GUI thread: decoding reads the entire file. A matching editable
+Spotify tag and duration are evidence of identity, not proof of audio matching.
+"""
+import os
+from pathlib import Path, PureWindowsPath
+import stat
+import subprocess
+import unicodedata
+
+from mutagen import MutagenError
+from mutagen.mp3 import MP3
+
+from spotdesk.links import normalize_spotify_link
+
+
+def _ordinary(info, directory):
+    return (not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            and (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)))
+
+
+def _identity(info):
+    return info.st_dev, info.st_ino
+
+
+def _file_snapshot(info):
+    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink)
+
+
+def _nfc(name):
+    return unicodedata.normalize("NFC", name)
+
+
+def _decode_seconds(stream, ffmpeg):
+    stream.seek(0)
+    result = subprocess.run(
+        [str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
+         "-err_detect", "explode", "-progress", "pipe:1", "-nostats",
+         "-f", "mp3", "-i", "pipe:0", "-map", "0:a:0", "-f", "null", "-"],
+        stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        timeout=60, check=True,
+    )
+    lines = result.stdout.splitlines()
+    if not lines or lines[-1] != b"progress=end":
+        raise ValueError("Incomplete decode")
+    times = [int(line.partition(b"=")[2]) for line in lines
+             if line.startswith(b"out_time_us=") and line != b"out_time_us=N/A"]
+    return times[-1] / 1_000_000 if times else 0
+
+
+def verified_existing_mp3(root, relative, track, ffmpeg):
+    """Return the actual existing path, or None (unverified, not safe to skip).
+
+    Call only for a planned existing-path conflict. Do not follow links or
+    accept ambiguous/case-only spellings. No mutation, even when verification
+    fails. Recheck snapshots; this is not a sandbox against concurrent hostile
+    changes by the same account. Reverify at the point of skipping.
+    """
+    try:
+        relative = Path(relative)
+        if (relative.anchor or PureWindowsPath(str(relative)).anchor
+                or relative.suffix != ".mp3" or not relative.parts
+                or any(p in {".", ".."} or "\\" in p or ":" in p for p in relative.parts)):
+            return None
+        expected = normalize_spotify_link(track.get("url") or "")
+        duration = track.get("duration")
+        if "/track/" not in expected or type(duration) is not int or duration <= 0 or not ffmpeg:
+            return None
+        tolerance = min(1.25, duration * 0.1)
+        root = Path(root).resolve(strict=True)
+        parent = root
+        chain = []
+        for name in relative.parts:
+            info = parent.lstat()
+            if not _ordinary(info, True):
+                return None
+            chain.append((parent, _identity(info)))
+            matches = [p for p in parent.iterdir() if _nfc(p.name.casefold()) == _nfc(name.casefold())]
+            if len(matches) != 1 or _nfc(matches[0].name) != _nfc(name):
+                return None
+            parent = matches[0]
+        path = parent
+        before = path.lstat()
+        if not _ordinary(before, False) or before.st_size <= 0 or before.st_nlink != 1:
+            return None
+        snapshot = _file_snapshot(before)
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb", buffering=0) as stream:
+            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+                return None
+            audio = MP3(stream)
+            tags = audio.tags.getall("WOAS") if audio.tags else []
+            if (len(tags) != 1 or normalize_spotify_link(tags[0].url) != expected
+                    or not abs(audio.info.length - duration) <= tolerance):
+                return None
+            decoded = _decode_seconds(stream, ffmpeg)
+            if decoded <= 0 or not abs(decoded - duration) <= tolerance:
+                return None
+            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+                return None
+        if root.resolve(strict=True) != root:
+            return None
+        for folder, identity in chain:
+            current = folder.lstat()
+            if not _ordinary(current, True) or _identity(current) != identity:
+                return None
+        current = path.lstat()
+        if not _ordinary(current, False) or _file_snapshot(current) != snapshot:
+            return None
+        return path
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError, MutagenError, subprocess.SubprocessError):
+        return None
