@@ -6,10 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import sys
-import tempfile
 import uuid
 
-from spotdesk.publication import Destination, _identity, _ordinary
+from spotdesk.publication import Destination, create_child_directory
 
 from spotdesk.links import normalize_spotify_link
 from spotdesk.worker import initialize_spotify
@@ -94,33 +93,7 @@ def verify_audio(path):
 
 
 def create_job(destination):
-    """Create only in the confirmed root; never clean up a changed path."""
-    destination.check()
-    if os.name == "nt":
-        from spotdesk.windows_publication import hold_directory
-
-        with contextlib.ExitStack() as stack:
-            for path in (*reversed(destination.root.parents), destination.root):
-                stack.enter_context(hold_directory(path))
-            destination.check()
-            job = Path(tempfile.mkdtemp(prefix="spotdesk-probe-", dir=destination.root))
-            destination.check()
-            return job
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open(destination.root, flags)
-    try:
-        if _identity(_ordinary(os.fstat(fd), directory=True)) != destination.identity:
-            raise ValueError("Destination changed after confirmation")
-        destination.check()
-        name = "spotdesk-probe-" + uuid.uuid4().hex
-        os.mkdir(name, mode=0o700, dir_fd=fd)
-        destination.check()
-        job = destination.root / name
-        if _identity(job.lstat()) != _identity(os.stat(name, dir_fd=fd, follow_symlinks=False)):
-            raise ValueError("Job directory changed")
-        return job
-    finally:
-        os.close(fd)
+    return create_child_directory(destination, "spotdesk-probe-" + uuid.uuid4().hex).root
 
 
 def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):

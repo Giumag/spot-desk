@@ -5,7 +5,7 @@ import unicodedata
 
 from spotdesk.duplicates import verified_existing_mp3
 from spotdesk.links import normalize_spotify_link
-from spotdesk.paths import _key, _redirect, plan_paths
+from spotdesk.paths import _component, _key, _redirect, plan_paths
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,9 @@ def plan_playlist_update(root, tracks, ffmpeg, *, playlist_name, preset="auto",
     previous_paths = previous_paths or {}
     if scope_prefix is not None:
         scope_prefix = Path(scope_prefix)
-        if scope_prefix.anchor or len(scope_prefix.parts) != 1:
+        if (scope_prefix.anchor or len(scope_prefix.parts) != 1
+                or scope_prefix.name in {".", ".."}
+                or _component(scope_prefix.name, "") != scope_prefix.name):
             raise ValueError("Invalid playlist scope")
         if any(not _valid_path(path) or Path(path).parts[0] != scope_prefix.name
                for path in previous_paths.values()):

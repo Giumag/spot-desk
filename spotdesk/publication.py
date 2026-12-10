@@ -66,6 +66,50 @@ def _directory_name(names, name):
     return matches[0] if matches else None
 
 
+def create_child_directory(destination, name):
+    """Exclusively create one ordinary directory in a confirmed destination."""
+    from spotdesk.paths import _component
+
+    if (not name or name in {".", ".."} or _component(name, "") != name
+            or len(name.encode("utf-8")) > 255):
+        raise ValueError("Invalid directory name")
+    destination.check()
+    child = destination.root / name
+    if os.name == "nt":
+        from spotdesk.windows_publication import hold_directory
+
+        with ExitStack() as stack:
+            for path in (*reversed(destination.root.parents), destination.root):
+                stack.enter_context(hold_directory(path))
+            destination.check()
+            if _matches([p.name for p in destination.root.iterdir()], name):
+                raise FileExistsError("Directory already exists")
+            child.mkdir()
+            stack.enter_context(hold_directory(child))
+            captured = Destination(child, _identity(_ordinary(child.lstat(), directory=True)))
+            destination.check()
+            captured.check()
+            return captured
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(destination.root, flags)
+    try:
+        if _identity(_ordinary(os.fstat(fd), directory=True)) != destination.identity:
+            raise ValueError("Destination changed after confirmation")
+        destination.check()
+        if _matches(os.listdir(fd), name):
+            raise FileExistsError("Directory already exists")
+        os.mkdir(name, mode=0o700, dir_fd=fd)
+        info = _ordinary(os.stat(name, dir_fd=fd, follow_symlinks=False), directory=True)
+        captured = Destination(child, _identity(info))
+        destination.check()
+        captured.check()
+        if _matches(os.listdir(fd), name) != [name]:
+            raise FileExistsError("Ambiguous directory")
+        return captured
+    finally:
+        os.close(fd)
+
+
 def _check_source(info, destination):
     _ordinary(info, directory=False)
     if info.st_size <= 0 or info.st_dev != destination.identity[0] or info.st_nlink != 1:

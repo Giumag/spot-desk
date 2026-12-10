@@ -1,0 +1,201 @@
+"""Local, per-playlist association records, never a global audio library.
+
+State files belong in the application's private local settings directory.
+Preview is read-only. Creating a scope and recording an audio file are explicit
+operations. Existing unowned directories and corrupt state fail closed.
+"""
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
+from spotdesk.links import normalize_spotify_link
+from spotdesk.paths import _key, available_presets
+from spotdesk.playlist_update import _previous_absent, _valid_path, plan_playlist_update
+from spotdesk.publication import Destination, _identity, _ordinary, create_child_directory
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+
+
+def _digest(value):
+    return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
+
+
+def _read_state(path):
+    try:
+        before = _ordinary(path.lstat(), directory=False)
+    except FileNotFoundError:
+        return None
+    if before.st_nlink != 1:
+        raise ValueError("Unexpected playlist state file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "r", encoding="utf-8") as stream:
+        opened = _ordinary(os.fstat(stream.fileno()), directory=False)
+        if _identity(opened) != _identity(before) or opened.st_nlink != 1:
+            raise ValueError("Playlist state changed")
+        record = json.load(stream)
+    after = _ordinary(path.lstat(), directory=False)
+    if (_identity(before), before.st_size, before.st_mtime_ns) != (
+            _identity(after), after.st_size, after.st_mtime_ns):
+        raise ValueError("Playlist state changed")
+    return record
+
+
+def _layout(preset, filename, numbering, all_artists, split_compilations):
+    if (preset not in available_presets("playlist")
+            or filename not in {"auto", "title", "artist-title", "number-title", "number-artist-title"}
+            or numbering not in {"auto", "album", "playlist", "none"}
+            or type(all_artists) is not bool or type(split_compilations) is not bool):
+        raise ValueError("Invalid playlist layout")
+    return dict(preset=preset, filename=filename, numbering=numbering,
+                all_artists=all_artists, split_compilations=split_compilations)
+
+
+def _paths(record, folder):
+    if not isinstance(record, dict):
+        raise ValueError("Invalid playlist paths")
+    result = {}
+    seen = set()
+    for url, raw in record.items():
+        if (not isinstance(url, str) or normalize_spotify_link(url) != url or "/track/" not in url
+                or not isinstance(raw, str) or not _valid_path(raw)):
+            raise ValueError("Invalid playlist association")
+        path = Path(raw)
+        if len(path.parts) < 2 or path.parts[0] != folder:
+            raise ValueError("Playlist association leaves its scope")
+        key = tuple(_key(part) for part in path.parts)
+        if key in seen:
+            raise ValueError("Ambiguous playlist associations")
+        seen.add(key)
+        result[url] = path
+    return result
+
+
+@dataclass(frozen=True)
+class PlaylistScope:
+    destination: Destination
+    playlist_url: str
+    layout: dict
+    folder: str
+    state_path: Path
+    key: str
+    child: Destination | None
+    previous_paths: dict
+
+    def _record(self, paths):
+        return {"version": 1, "key": self.key, "folder": self.folder,
+                "identity": list(self.child.identity),
+                "paths": {url: path.as_posix() for url, path in paths.items()}}
+
+    def check(self):
+        self.destination.check()
+        matches = [p for p in self.destination.root.iterdir() if _key(p.name) == _key(self.folder)]
+        if self.child is None:
+            if matches or _read_state(self.state_path) is not None:
+                raise ValueError("Playlist scope already exists; reload before proceeding")
+        else:
+            if len(matches) != 1 or matches[0].name != self.folder:
+                raise ValueError("Playlist scope is missing or ambiguous")
+            self.child.check()
+            if _read_state(self.state_path) != self._record(self.previous_paths):
+                raise ValueError("Playlist association changed; reload before proceeding")
+
+    def plan(self, tracks, ffmpeg, *, playlist_name):
+        """Read-only; call from a protected worker because MP3s are decoded."""
+        self.check()
+        entries = plan_playlist_update(self.destination.root, tracks, ffmpeg,
+                                       playlist_name=playlist_name,
+                                       scope_prefix=self.folder,
+                                       previous_paths=self.previous_paths, **self.layout)
+        self.check()
+        return entries
+
+    def activate(self):
+        """After confirmation, exclusively create a new scope and its local record."""
+        self.check()
+        if self.child is not None:
+            return self
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        child = create_child_directory(self.destination, self.folder)
+        scope = PlaylistScope(self.destination, self.playlist_url, self.layout, self.folder,
+                              self.state_path, self.key, child, {})
+        # No overwrite. A failure leaves an unowned directory, which is not reused.
+        with self.state_path.open("x", encoding="utf-8") as stream:
+            stream.write(_json(scope._record({})))
+        scope.check()
+        return scope
+
+    def record_published(self, relative, track, ffmpeg):
+        """Record a successfully published file, not an arbitrary unverified path.
+
+        Caller must run off the UI thread after successful publication. Records
+        are hints only; all future skips and exports require new verification.
+        """
+        self.check()
+        if self.child is None:
+            raise ValueError("Playlist scope not confirmed")
+        url = normalize_spotify_link(track.get("url") or "")
+        candidate = Path(relative)
+        paths = {**self.previous_paths, url: candidate}
+        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder)
+        previous = self.previous_paths.get(url)
+        if previous is not None and previous != candidate and not _previous_absent(self.destination.root, previous):
+            raise ValueError("Previous association still exists")
+        verified = inspect_existing_mp3(self.destination.root, candidate, track, ffmpeg)
+        if verified is None:
+            raise ValueError("Published MP3 could not be verified")
+        actual, snapshot = verified
+        paths[url] = actual.relative_to(self.destination.root)
+        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder)
+        # Atomic replacement of our own application-local record only.
+        # Never replace audio, exported playlists or unrecognized state.
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                         dir=self.state_path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(_json(self._record(paths)))
+        self.check()
+        if not unchanged_existing_mp3(self.destination.root, paths[url], snapshot):
+            raise ValueError("Published MP3 changed")
+        os.replace(temporary, self.state_path)
+        updated = PlaylistScope(self.destination, self.playlist_url, self.layout, self.folder,
+                                self.state_path, self.key, self.child, paths)
+        updated.check()
+        return updated
+
+
+def load_playlist_scope(destination, playlist_url, state_dir, *, preset="auto",
+                        filename="auto", numbering="auto", all_artists=False,
+                        split_compilations=False):
+    """Reconcile a canonical playlist ID, captured root, and exact layout.
+
+    The dedicated folder is stable across playlist renames. No state or folder
+    is created during preview. A removed state file cannot authorize adoption.
+    """
+    destination.check()
+    url = normalize_spotify_link(playlist_url)
+    if "/playlist/" not in url:
+        raise ValueError("Expected playlist URL")
+    layout = _layout(preset, filename, numbering, all_artists, split_compilations)
+    folder = "SpotDesk-" + url.rsplit("/", 1)[1] + "-" + _digest([url, layout])[:12]
+    key = _digest([str(destination.root), list(destination.identity), url, layout])
+    state_path = Path(state_dir) / (key + ".json")
+    record = _read_state(state_path)
+    child = None
+    previous_paths = {}
+    if record is not None:
+        if (not isinstance(record, dict) or set(record) != {"version", "key", "folder", "identity", "paths"}
+                or type(record["version"]) is not int or record["version"] != 1
+                or record["key"] != key or record["folder"] != folder
+                or not isinstance(record["identity"], list) or len(record["identity"]) != 2
+                or any(type(value) is not int for value in record["identity"])):
+            raise ValueError("Invalid playlist scope record")
+        child = Destination(destination.root / folder, tuple(record["identity"]))
+        previous_paths = _paths(record["paths"], folder)
+    scope = PlaylistScope(destination, url, layout, folder, state_path, key, child, previous_paths)
+    scope.check()
+    return scope
