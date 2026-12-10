@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import sys
+from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QStandardPaths, QTimer, QUrl
@@ -84,6 +85,9 @@ class MainWindow(QMainWindow):
         self._playlist_scope = None
         self._playlist_invalid = False
         self._playlist_operation = None
+        self._playlist_total = None
+        self._playlist_counts = (0, 0)
+        self._activity_started = None
         self._unavailable_returned = 0
         self._preview = PreviewProcess(self)
         self._preview.finished.connect(self._preview_finished)
@@ -207,6 +211,13 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 0)
         self.progress.hide()
         layout.addWidget(self.progress)
+        self.elapsed = QLabel()
+        self.elapsed.setAccessibleName("Elapsed time")
+        self.elapsed.hide()
+        layout.addWidget(self.elapsed)
+        self._elapsed_timer = QTimer(self)
+        self._elapsed_timer.setInterval(1000)
+        self._elapsed_timer.timeout.connect(self._update_elapsed)
         self.status = QLabel("Ready. This is a development preview, not a release.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -286,6 +297,28 @@ class MainWindow(QMainWindow):
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
+        if self._mode is not None and self._activity_started is None:
+            self._activity_started = monotonic()
+            if self._mode == "playlist" and self._playlist_operation == "update":
+                self.progress.setRange(0, self._playlist_total)
+                self.progress.setFormat("%v / %m unique tracks processed")
+                self.progress.setValue(0)
+            else:
+                self.progress.setRange(0, 0)
+            self.elapsed.show()
+            self._update_elapsed()
+            self._elapsed_timer.start()
+        elif self._mode is None and self._activity_started is not None:
+            self._update_elapsed()
+            self._elapsed_timer.stop()
+            self._activity_started = None
+
+    def _update_elapsed(self):
+        if self._activity_started is not None:
+            seconds = int(max(0, monotonic() - self._activity_started))
+            hours, remainder = divmod(seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            self.elapsed.setText(f"Elapsed: {hours:d}:{minutes:02d}:{seconds:02d}")
 
     def _set_bitrates(self):
         self.bitrate.blockSignals(True)
@@ -660,6 +693,9 @@ class MainWindow(QMainWindow):
     def _run_playlist(self, payload):
         self._mode = "playlist"
         self._playlist_operation = payload["operation"]
+        self._playlist_counts = (0, 0)
+        self._playlist_total = (len({payload["entries"][index]["url"] for index in payload["selected"]})
+                                if self._playlist_operation == "update" else None)
         self._playlist_invalid = False
         self._cancel_requested = False
         self._job = None
@@ -719,7 +755,15 @@ class MainWindow(QMainWindow):
                 elif "stage" in item:
                     self.status.setText(STAGES.get(item["stage"], "Processing audio"))
                 else:
-                    self.status.setText(f'{item["completed"]} downloaded; {item["skipped"]} verified and skipped.')
+                    completed, skipped = item["completed"], item["skipped"]
+                    previous_completed, previous_skipped = self._playlist_counts
+                    if (type(completed) is not int or type(skipped) is not int
+                            or completed < previous_completed or skipped < previous_skipped
+                            or completed + skipped > self._playlist_total):
+                        raise ValueError("Invalid progress counts")
+                    self._playlist_counts = (completed, skipped)
+                    self.progress.setValue(completed + skipped)
+                    self.status.setText(f"{completed} downloaded; {skipped} verified and skipped.")
             else:
                 raise ValueError("Unexpected playlist event")
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -762,6 +806,11 @@ class MainWindow(QMainWindow):
                         self.status.setText(f"Exported: {path}")
                         keep_plan = True
                     else:
+                        completed, skipped = result["completed"], result["skipped"]
+                        if (type(completed) is not int or type(skipped) is not int
+                                or (completed, skipped) != self._playlist_counts
+                                or completed + skipped != self._playlist_total):
+                            raise ValueError("Incomplete playlist result")
                         self.status.setText(f'Update completed: {result["completed"]} downloaded; '
                                             f'{result["skipped"]} verified and skipped. Analyze again to refresh.')
                     self._result = folder

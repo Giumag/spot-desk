@@ -148,6 +148,7 @@ def run_playlist(payload, output):
                         audio_format=audio_format):
                     raise ValueError("Existing audio changed")
                 skipped += 1
+                emit("playlist_progress", index=index, completed=completed, skipped=skipped)
                 continue
             if entry.state != "missing":
                 raise ValueError("Unresolved track")
