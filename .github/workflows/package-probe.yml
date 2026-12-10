@@ -6,6 +6,7 @@ on:
     paths:
       - 'requirements-build.txt'
       - 'tools/build_probe.py'
+      - 'tools/audit_bundle.py'
       - 'spotdesk/__main__.py'
       - '.github/workflows/package-probe.yml'
 
@@ -41,5 +42,7 @@ jobs:
           binary="$PWD/dist/SpotDeskProbe/${{ matrix.executable }}"
           cd "$RUNNER_TEMP"
           "$binary" --smoke
+      - name: Inventory actual frozen modules, native files and license metadata
+        run: python tools/audit_bundle.py
       - name: Record onedir size
         run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"

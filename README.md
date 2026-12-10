@@ -30,7 +30,7 @@ python3.13 -m venv .venv
 
 Run commands from the repository root. Direct and transitive dependency versions are pinned using requirements.txt and constraints.txt, based on the matching Windows x64 and macOS ARM64 CI snapshots. The pins do not include artifact hashes; Python patch versions and system dependencies are not locked. The CI prints the resolved versions and checks the native architecture, Qt Widgets initialization and spotDL CLI startup without downloading audio.
 
-The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. FFmpeg, Deno, engine integration and packaging are next steps.
+The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. Native packaging and controlled downloader integration have been exercised in CI; external audio matching and automatic dependency provisioning remain unverified.
 
 ## Metadata worker (development only)
 
@@ -38,7 +38,7 @@ Run `python -m spotdesk.worker preview "https://open.spotify.com/track/4cOdK2wGL
 
 ## Download probe (development only)
 
-The probe accepts a single authorized Spotify track and an existing destination directory. It requires FFmpeg on PATH (or an explicit executable via `--ffmpeg`); the upstream audio provider may also require Deno. Run it in a fresh Python process using `python -m spotdesk.download_probe --help`. Confirm that you have permission to download the actual matching external audio source before using `--authorized`. It creates a new isolated `spotdesk-probe-*` directory for each attempt, retains diagnostics/partial files inside that directory, and publishes `result.mp3` only after a successful upstream result and MP3 parsing. It never uses existing destination files. Stage events reflect upstream callbacks, not elapsed-time percentages. The development GUI can invoke this probe; automatic source matching, external binaries and live audio downloads still require validation. Native process-tree cancellation has been tested with a synthetic FFmpeg operation. Unit tests mock the external audio download.
+The probe accepts a single authorized Spotify track and an existing destination directory. It requires FFmpeg on PATH (or an explicit executable via `--ffmpeg`); the upstream audio provider may also require Deno. Run it in a fresh Python process using `python -m spotdesk.download_probe --help`. Confirm that you have permission to download the actual matching external audio source before using `--authorized`. It creates a new isolated `spotdesk-probe-*` directory for each attempt, retains diagnostics/partial files inside that directory, and publishes `result.mp3` only after a successful upstream result and MP3 parsing. It never uses existing destination files. Stage events reflect upstream callbacks, not elapsed-time percentages. The development GUI can invoke this probe; automatic source matching, external binaries and live audio downloads still require validation. Native process-tree cancellation has been tested with a synthetic FFmpeg operation. Unit tests mock the external audio download. The dedicated controlled integration workflow runs `python -m tools.check_download` with FFmpeg, FFprobe and Deno on PATH. It serves a generated WAV over loopback HTTP and exercises real upstream download, MP3 conversion, ID3 embedding, decode and publication, while substituting Spotify metadata and source selection. Both native jobs passed in run 48573973339; this does not verify external audio providers.
 
 ## Offline audio conversion probe
 
@@ -58,4 +58,4 @@ Use `python -m pip install -r requirements-build.txt` and `python tools/build_pr
 
 ## License
 
-SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries.
+SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries. See [binary distribution review](docs/distribution-review.md). The native packaging probe now inventories the actual frozen bundle for that review; it does not upload binaries.
