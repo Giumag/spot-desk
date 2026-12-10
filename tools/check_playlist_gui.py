@@ -219,6 +219,36 @@ def check(root, source):
                     assert source_url(read_audio(stream, fmt), fmt) == item["url"]
             assert a_path.read_bytes() == original and final.read_bytes() == original_single
             print("PASS: live enqueue during real playlist update, distinct immutable formats and safe publication.", flush=True)
+
+            # Album selection must be planned as a batch, but execute through
+            # the same guarded single-track worker and publish each track once.
+            album_tracks = [dict(track(letter, index), track_number=index)
+                            for index, letter in enumerate(("E", "F"), 1)]
+            window.link.setText(PLAYLIST.replace("/playlist/", "/album/"))
+            with patch.object(window._preview, "start"):
+                window.preview_button.click()
+                window._preview.finished.emit(dict(event="preview", tracks=album_tracks,
+                                                    unavailable_returned=0))
+            window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
+            assert window._selected_rows() == [0, 1]
+            planned_root, selected, plans = window._selection_plan()
+            assert selected == album_tracks and all(not plan.conflict for plan in plans)
+            paths = [planned_root / plan.relative for plan in plans]
+            assert not any(path.exists() for path in paths)
+            window.authorized.setChecked(True)
+            window.download_button.click()
+            assert window._queue.active is not None and len(window._queue.pending) == 1
+            timer.start()
+            deadline.start(120000)
+            loop.exec()
+            timer.stop()
+            deadline.stop()
+            assert window._mode is None and not window._queue.pending and not window._queue.paused, window.status.text()
+            for path, item in zip(paths, album_tracks):
+                with path.open("rb") as stream:
+                    assert source_url(read_audio(stream, "mp3"), "mp3") == item["url"]
+            assert a_path.read_bytes() == original and final.read_bytes() == original_single
+            print("PASS: real album selection, joint paths and sequential guarded downloads.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()
