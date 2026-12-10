@@ -36,7 +36,17 @@ jobs:
       - run: python -m pip check
       - run: python -m pip freeze
       - run: python tools/build_probe.py
-      - name: Run frozen probe from outside source directory
+      - name: Run frozen Windows probe with restricted runtime PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = (Resolve-Path "dist/SpotDeskProbe/SpotDeskProbe.exe").Path
+          $env:PATH = "$env:SystemRoot\\System32;$env:SystemRoot"
+          Set-Location $env:RUNNER_TEMP
+          & $binary --smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run frozen macOS probe from outside source directory
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           binary="$PWD/dist/SpotDeskProbe/${{ matrix.executable }}"

@@ -16,6 +16,29 @@ bootstrap entries, Python standard library/runtime, Qt frameworks and plugins,
 and vendored/transitive native libraries need separate review. No binaries are
 uploaded by this workflow.
 
+## Windows inventory finding
+
+Run 48575723163, job 149255574411 (commit 94f941a), passed the smoke
+and inventory checks: 3,623 PYZ modules and 176,298,965 bundle bytes.
+It exposed accidental native dependencies from the runner's installed
+MySQL (libcrypto-3-x64.dll, libssl-3-x64.dll) and Temurin JDK
+(api-ms-win-*.dll and ucrtbase.dll). These are not approved sources.
+Restrict the Windows build search PATH, reject unmatched native files
+outside the Python and System32 roots, and smoke-test without the
+runner's application PATH. This is a provenance gate, not license clearance.
+Windows 10 and later provide UCRT as an OS component; still review any
+redistributed runtime libraries and their actual provenance. See
+https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment
+and https://doc.qt.io/qt-6/ssl.html .
+
+The inventory also confirmed bundled pykakasi 2.3.0 (GPL-3.0-or-later),
+Mutagen, Unidecode and Apache-2.0 components. PySide6 and Shiboken wheel
+metadata declare LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only, but the
+audit found only the commercial license reference among their candidate
+license files. Obtain the actual applicable open-source texts and source
+provenance before distribution. spotapi and spotipyFree also require
+review of their actual license texts. The macOS inventory was still queued.
+
 ## Known licensing questions
 
 - spotDL 4.6.0: MIT upstream, preserve upstream notice.

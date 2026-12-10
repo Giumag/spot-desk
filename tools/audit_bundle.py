@@ -5,6 +5,7 @@ The TOC format and archive reader are tied to the pinned PyInstaller version.
 No binary or source archive is published by this tool.
 """
 import ast
+import os
 from collections import Counter, defaultdict
 from importlib import metadata
 from pathlib import Path
@@ -93,6 +94,19 @@ def main():
             print("  LINK", path.relative_to(bundle), "->", path.readlink())
         elif path.is_file():
             print(" ", path.relative_to(bundle), path.stat().st_size)
+    # Unexpected native files from unrelated installed software are a build
+    # failure, even though allowed roots still require license review.
+    if sys.platform == "win32":
+        roots = [Path(sys.base_prefix).resolve(),
+                 (Path(os.environ["SystemRoot"]) / "System32").resolve()]
+        foreign = [(name, source) for kind, name, source, _ in unresolved
+                   if kind in ("BINARY", "EXTENSION")
+                   and not any(Path(source).resolve().is_relative_to(p) for p in roots)]
+        print("Unattributed Windows native files outside approved roots:", foreign)
+        if foreign:
+            raise RuntimeError("Unexpected native library provenance")
+    if missing:
+        raise RuntimeError("Missing collected bundle entries")
     print("AUDIT ONLY: no redistribution approval; review all embedded, unresolved and native entries.")
     for name in ("spotdl", "mutagen", "PySide6_Essentials", "yt-dlp"):
         normalized = name.lower().replace("_", "-")
