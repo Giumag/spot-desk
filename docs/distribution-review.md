@@ -347,3 +347,31 @@ decoder remains. This is not approved or implemented yet. Do not remove
 Qt font rendering or downgrade Pillow merely to shrink the inventory.
 Otherwise use a verified upstream fixed wheel or a reproducible patched
 upstream build. No distribution clearance has been established.
+
+## Frozen diagnostic experiment
+
+Branch probe/frozen-download starts from main ce953da, uses the upstream
+dependency candidate from a1d0f0c, and builds an explicitly CI-only fixture
+entry point. It excludes only PIL._imagingft using PyInstaller's module
+exclusion, checks physical Pillow files and verifies the native curl version
+inside the executable. No fixture executable is uploaded. Initial push
+runs Windows only; dispatch macOS separately when needed. The normal build
+entry point remains unchanged unless --controlled-fixture is supplied.
+
+The synthetic test now serves both generated PCM audio and generated JPEG
+cover over loopback. It verifies the real spotDL MP3, ID3 cover bytes, JPEG
+decoding, source URL, stages and existing-file sentinel. Spotify metadata
+and source matching remain substituted as before. Pillow's ImageFont
+handles a missing _imagingft import; spotDL v4.6.0 metadata.embed_cover
+uses requests and Mutagen, not Pillow font rendering.
+https://github.com/spotDL/spotify-downloader/blob/v4.6.0/spotdl/utils/metadata.py
+https://github.com/python-pillow/Pillow/blob/13.0.0/src/PIL/ImageFont.py
+https://github.com/python-pillow/Pillow/blob/13.0.0/setup.py
+
+Qt's bundled FreeType CMake recipe does not list Brotli and its ftoption.h
+leaves FT_CONFIG_OPTION_USE_BROTLI disabled at v6.12.1. This is source
+configuration evidence, not proof of actual Qt wheel build options.
+https://github.com/qt/qtbase/blob/v6.12.1/src/3rdparty/freetype/CMakeLists.txt
+https://github.com/qt/qtbase/blob/v6.12.1/src/3rdparty/freetype/include/freetype/config/ftoption.h
+Physical filename checks and fixture success do not establish the absence
+of all statically linked vulnerable decoders. All distribution gates remain.

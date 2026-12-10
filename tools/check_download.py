@@ -36,10 +36,13 @@ def generate_audio(path):
 
 class FixtureHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/tone.wav":
+        if self.path not in {"/tone.wav", "/cover.jpg"}:
             self.send_error(404)
             return
-        self.server.audio_requested = True
+        if self.path == "/tone.wav":
+            self.server.audio_requested = True
+        else:
+            self.server.cover_requested = True
         super().do_GET()
 
     def log_message(self, *_):
@@ -61,6 +64,7 @@ def check_dependencies():
 
 def check_download(root, server):
     source_url = f"http://127.0.0.1:{server.server_port}/tone.wav"
+    cover_url = f"http://127.0.0.1:{server.server_port}/cover.jpg"
     destination = root / "destination"
     destination.mkdir()
     existing = destination / "result.mp3"
@@ -81,7 +85,7 @@ def check_download(root, server):
             album_artist=ARTIST, duration=2, year=2026, date="2026-01-01",
             track_number=1, tracks_count=1, song_id=URL.rsplit("/", 1)[-1],
             explicit=False, publisher="", url=URL, isrc=None,
-            cover_url=None, copyright_text=None, album_id="fixture",
+            cover_url=cover_url, copyright_text=None, album_id="fixture",
             download_url=source_url,
         )
         with patch.object(download_probe, "initialize_spotify"), \
@@ -97,6 +101,7 @@ def check_download(root, server):
     print(json.dumps(events, indent=2), flush=True)
     assert status == 0, "Real upstream download probe failed"
     assert server.audio_requested, "The fixture was not requested via HTTP"
+    assert server.cover_requested, "The cover fixture was not requested via HTTP"
     assert events[0]["event"] == "started"
     assert events[-1]["event"] == "completed"
     assert sum(e["event"] in ("completed", "error") for e in events) == 1
@@ -116,10 +121,16 @@ def check_download(root, server):
     assert str(mp3.tags["TPE1"]) == ARTIST
     assert str(mp3.tags["TALB"]) == "Diagnostic"
     assert mp3.tags["WOAS"].url == URL
+    cover = mp3.tags["APIC:Cover"]
+    assert cover.mime == "image/jpeg" and cover.data == (root / "cover.jpg").read_bytes()
+    from PIL import Image
+    with Image.open(io.BytesIO(cover.data)) as image:
+        image.load()
+        assert image.format == "JPEG" and image.size == (32, 32)
     assert not any(str(value).strip() for value in getattr(mp3.tags.get("TSRC"), "text", []))
     subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(result),
                     "-f", "null", "-"], check=True, timeout=30)
-    print("PASS: loopback HTTP, upstream MP3 conversion, ID3 tags, terminal event, "
+    print("PASS: loopback HTTP, upstream MP3 conversion, ID3 tags and JPEG cover, terminal event, "
           "and existing file preservation. Spotify and source matching not tested.")
 
 
@@ -131,9 +142,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="spotdesk-integration-") as directory:
         root = Path(directory).resolve()
         generate_audio(root / "tone.wav")
+        from PIL import Image
+        with Image.new("RGB", (32, 32), (40, 100, 160)) as image:
+            image.save(root / "cover.jpg", format="JPEG")
         handler = functools.partial(FixtureHandler, directory=str(root))
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             server.audio_requested = False
+            server.cover_requested = False
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:

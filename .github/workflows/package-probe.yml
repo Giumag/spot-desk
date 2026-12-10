@@ -2,6 +2,21 @@ name: Native packaging probe
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Native fixture platform
+        type: choice
+        options: [all, windows, macos]
+        default: all
+  push:
+    branches: ['probe/frozen-download']
+    paths:
+      - 'tools/build_probe.py'
+      - 'tools/check_download.py'
+      - 'tools/frozen_download_entry.py'
+      - 'tools/check_pillow_bundle.py'
+      - 'constraints.txt'
+      - '.github/workflows/package-probe.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,11 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            executable: SpotDeskProbe.exe
-          - os: macos-15
-            executable: SpotDeskProbe
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-2022"]' || inputs.platform == 'windows' && '["windows-2022"]' || inputs.platform == 'macos' && '["macos-15"]' || '["windows-2022","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -31,10 +42,12 @@ jobs:
           python-version: '3.13.17'
       - name: Check native architecture
         run: python -c "import platform, sys; assert platform.machine().lower() == ('amd64' if sys.platform == 'win32' else 'arm64')"
-      - run: python -m pip install -r requirements-build.txt
+      - name: Install pinned build wheels
+        run: >-
+          python -m pip install --only-binary=:all: -r requirements-build.txt
       - run: python -m pip check
       - run: python -m pip freeze
-      - run: python tools/build_probe.py
+      - run: python tools/build_probe.py --controlled-fixture
       - name: Run frozen Windows probe with restricted runtime PATH
         if: runner.os == 'Windows'
         shell: pwsh
@@ -48,10 +61,32 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          binary="$PWD/dist/SpotDeskProbe/${{ matrix.executable }}"
+          binary="$PWD/dist/SpotDeskProbe/SpotDeskProbe"
           cd "$RUNNER_TEMP"
           "$binary" --smoke
       - name: Inventory actual frozen modules, native files and license metadata
         run: python tools/audit_bundle.py
+      - name: Check physical exclusion of optional Pillow native font code
+        run: python tools/check_pillow_bundle.py
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.6.0
+      - name: FFmpeg for Windows CI only
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: FFmpeg for macOS CI only
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            brew install ffmpeg
+          fi
+      - name: Exercise frozen fixture outside the repository
+        run: >-
+          python -c "import os, pathlib, subprocess, sys; p = pathlib.Path('dist/SpotDeskProbe') / ('SpotDeskProbe.exe' if sys.platform == 'win32' else 'SpotDeskProbe'); subprocess.run([str(p.resolve()), '--controlled-download-check'], cwd=os.environ['RUNNER_TEMP'], check=True, timeout=180)"
       - name: Record onedir size
         run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"
