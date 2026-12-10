@@ -11,10 +11,14 @@ on:
       - 'spotdesk/duplicate_worker.py'
       - 'spotdesk/duplicates.py'
       - 'spotdesk/playlist_update.py'
+      - 'spotdesk/playlist_scope.py'
+      - 'spotdesk/publication.py'
       - 'tests/test_download_process.py'
       - 'tests/test_duplicate_worker.py'
       - 'tests/test_duplicates.py'
       - 'tests/test_playlist_update.py'
+      - 'tests/test_playlist_scope.py'
+      - 'tests/test_download_probe.py'
       - '.github/workflows/download-integration.yml'
       - 'requirements.txt'
       - 'constraints.txt'
@@ -70,6 +74,10 @@ jobs:
         run: python -m unittest discover -s tests -p test_duplicates.py -v
       - name: Verify non-destructive playlist planning with synthetic audio
         run: python -m unittest discover -s tests -p test_playlist_update.py -v
+      - name: Verify playlist association and export with synthetic audio
+        run: python -m unittest discover -s tests -p test_playlist_scope.py -v
+      - name: Verify isolated job root confirmation
+        run: python -m unittest discover -s tests -p test_download_probe.py -v
       - name: Verify guarded local audio operations
         env:
           SPOTDESK_REQUIRE_FFMPEG: '1'

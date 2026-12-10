@@ -10,12 +10,15 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import uuid
 
 from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import _key, available_presets
-from spotdesk.playlist_update import _previous_absent, _valid_path, plan_playlist_update
-from spotdesk.publication import Destination, _identity, _ordinary, create_child_directory
+from spotdesk.playlist_update import (PlaylistEntry, _previous_absent, _valid_path,
+                                      plan_playlist_update, render_m3u8)
+from spotdesk.publication import (Destination, _identity, _ordinary, _relative,
+                                  create_child_directory, publish_playlist)
 
 
 def _json(value):
@@ -24,6 +27,15 @@ def _json(value):
 
 def _digest(value):
     return hashlib.sha256(_json(value).encode("utf-8")).hexdigest()
+
+
+def _unique_dict(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate key in playlist state")
+        result[key] = value
+    return result
 
 
 def _read_state(path):
@@ -38,7 +50,9 @@ def _read_state(path):
         opened = _ordinary(os.fstat(stream.fileno()), directory=False)
         if _identity(opened) != _identity(before) or opened.st_nlink != 1:
             raise ValueError("Playlist state changed")
-        record = json.load(stream)
+        record = json.load(stream, object_pairs_hook=_unique_dict)
+        if not isinstance(record, dict):
+            raise ValueError("Invalid playlist state")
     after = _ordinary(path.lstat(), directory=False)
     if (_identity(before), before.st_size, before.st_mtime_ns) != (
             _identity(after), after.st_size, after.st_mtime_ns):
@@ -199,3 +213,57 @@ def load_playlist_scope(destination, playlist_url, state_dir, *, preset="auto",
     scope = PlaylistScope(destination, url, layout, folder, state_path, key, child, previous_paths)
     scope.check()
     return scope
+
+
+def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
+    """Export a complete, verified playlist in its own scope, without overwrite.
+
+    Call in a protected worker. Current order (including repeats) is supplied
+    by the caller; every track must have a reverified local association. No
+    download or implicit adoption happens here.
+    """
+    scope.check()
+    if scope.child is None:
+        raise ValueError("Playlist scope not confirmed")
+    target = _relative(filename, ".m3u8")
+    if len(target.parts) != 1:
+        raise ValueError("Choose a filename, not a path")
+    if any(_key(p.name) == _key(target.name) for p in scope.child.root.iterdir()):
+        raise FileExistsError("Playlist already exists")
+    entries = []
+    snapshots = {}
+    for track in tracks:
+        url = normalize_spotify_link(track.get("url") or "")
+        relative = scope.previous_paths.get(url)
+        if relative is None:
+            raise ValueError("Playlist contains unresolved tracks")
+        verified = inspect_existing_mp3(scope.destination.root, relative, track, ffmpeg)
+        if verified is None:
+            raise ValueError("Playlist contains unverified tracks")
+        actual, snapshot = verified
+        actual = actual.relative_to(scope.destination.root)
+        relative_to_scope = actual.relative_to(scope.folder)
+        previous = snapshots.get(actual)
+        if previous is not None and previous != snapshot:
+            raise ValueError("Playlist audio changed during verification")
+        snapshots[actual] = snapshot
+        entries.append(PlaylistEntry(url, relative_to_scope, "existing"))
+    if not entries:
+        raise ValueError("Playlist contains no tracks")
+    data = render_m3u8(entries)
+    scope.check()
+    job = create_child_directory(scope.child, "spotdesk-probe-" + uuid.uuid4().hex)
+    staged = job.root / "result.m3u8"
+    job.check()
+    with staged.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    scope.check()
+    job.check()
+    if not all(unchanged_existing_mp3(scope.destination.root, relative, snapshot)
+               for relative, snapshot in snapshots.items()):
+        raise ValueError("Playlist audio changed before export")
+    final, retained = publish_playlist(scope.child, target, job.root, staged)
+    scope.check()
+    return final, retained

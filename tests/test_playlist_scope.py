@@ -4,9 +4,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from mutagen.id3 import ID3, WOAS
-from spotdesk.playlist_scope import load_playlist_scope
+from spotdesk.playlist_scope import export_m3u8, load_playlist_scope
 from spotdesk.publication import Destination
 
 URL = "https://open.spotify.com/playlist/" + "A" * 22
@@ -101,3 +102,32 @@ class PlaylistScopeTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), original)
         self.assertEqual(self.load(URL[:-22] + "C" * 22).plan(
             [TRACK], ffmpeg, playlist_name="Mix")[0].state, "missing")
+        exported, retained = export_m3u8(loaded, [TRACK, TRACK], ffmpeg)
+        self.assertFalse(retained)
+        self.assertEqual(exported.parent, loaded.child.root)
+        line = "./" + path.relative_to(loaded.child.root).as_posix()
+        self.assertEqual(exported.read_text(encoding="utf-8").splitlines(),
+                         ["#EXTM3U", line, line])
+        with self.assertRaises(FileExistsError):
+            export_m3u8(loaded, [TRACK], ffmpeg)
+        self.assertEqual(exported.read_text(encoding="utf-8").splitlines(),
+                         ["#EXTM3U", line, line])
+        # A late conflict at commit must preserve the newly appearing file.
+        from spotdesk.publication import publish_playlist
+
+        def late_conflict(destination, relative, job, staged):
+            (destination.root / relative).write_bytes(b"sentinel")
+            return publish_playlist(destination, relative, job, staged)
+
+        with patch("spotdesk.playlist_scope.publish_playlist", side_effect=late_conflict):
+            with self.assertRaises(FileExistsError):
+                export_m3u8(loaded, [TRACK], ffmpeg, "Late.m3u8")
+        self.assertEqual((loaded.child.root / "Late.m3u8").read_bytes(), b"sentinel")
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_incomplete_export_creates_no_file_or_job(self):
+        scope = self.load().activate()
+        with self.assertRaises(ValueError):
+            export_m3u8(scope, [TRACK], None)
+        self.assertEqual(list(scope.child.root.iterdir()), [])
+

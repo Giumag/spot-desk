@@ -43,12 +43,12 @@ class Destination:
             raise ValueError("Destination changed after confirmation")
 
 
-def _relative(value):
+def _relative(value, suffix=".mp3"):
     from spotdesk.paths import _component
 
     path = Path(value)
     if (path.is_absolute() or path.anchor or PureWindowsPath(str(path)).anchor
-            or not path.parts or path.suffix != ".mp3"
+            or not path.parts or path.suffix != suffix
             or any(part in {".", ".."} or _component(part, "") != part
                    or len(part.encode("utf-8")) > 255 for part in path.parts)):
         raise ValueError("Invalid planned destination")
@@ -128,7 +128,7 @@ def _mac_rename(root_fd, source, target):
         raise OSError(error, os.strerror(error))
 
 
-def _unix_publish(destination, relative, job):
+def _unix_publish(destination, relative, job, source_name):
     # Hold the root, job and each destination directory open; never follow a
     # symlink in an individual component. A descriptor is not a Unix rename lock.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -147,7 +147,7 @@ def _unix_publish(destination, relative, job):
             raise ValueError("Destination changed after confirmation")
         job_fd = open_dir(job.name, root_fd)
         chain = [(root_fd, job.name, job_fd)]
-        source_info = os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)
+        source_info = os.stat(source_name, dir_fd=job_fd, follow_symlinks=False)
         _check_source(source_info, destination)
 
         def check_chain():
@@ -172,21 +172,21 @@ def _unix_publish(destination, relative, job):
         check_chain()
         if _matches(os.listdir(parent_fd), relative.name):
             raise FileExistsError("Destination already exists")
-        current = os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)
+        current = os.stat(source_name, dir_fd=job_fd, follow_symlinks=False)
         _check_source(current, destination)
         if _identity(current) != _identity(source_info):
             raise ValueError("Verified result changed")
         if sys.platform == "darwin":
             # Resolve both complete relative paths from the captured root in
             # the native no-follow rename, not from a possibly moved child fd.
-            _mac_rename(root_fd, Path(job.name, "result.mp3"),
+            _mac_rename(root_fd, Path(job.name, source_name),
                         (parent_path / relative.name).relative_to(destination.root))
             check_chain()
             if _identity(os.stat(relative.name, dir_fd=parent_fd, follow_symlinks=False)) != _identity(source_info):
                 raise ValueError("Published result changed")
             return parent_path / relative.name, False
         # Linux development tests only. Not a supported distribution target.
-        os.link("result.mp3", relative.name, src_dir_fd=job_fd, dst_dir_fd=parent_fd,
+        os.link(source_name, relative.name, src_dir_fd=job_fd, dst_dir_fd=parent_fd,
                 follow_symlinks=False)
         # Do not remove the job result if a directory or the source changed.
         # A renamed open directory may already contain the new link; report
@@ -196,15 +196,15 @@ def _unix_publish(destination, relative, job):
         if _identity(linked) != _identity(source_info):
             raise ValueError("Published result changed")
         try:
-            if _identity(os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)) != _identity(source_info):
+            if _identity(os.stat(source_name, dir_fd=job_fd, follow_symlinks=False)) != _identity(source_info):
                 return parent_path / relative.name, True
-            os.unlink("result.mp3", dir_fd=job_fd)
+            os.unlink(source_name, dir_fd=job_fd)
         except OSError:
             return parent_path / relative.name, True
         return parent_path / relative.name, False
 
 
-def _windows_publish(destination, relative, job):
+def _windows_publish(destination, relative, job, source_name):
     from spotdesk.windows_publication import hold_directory, rename_verified
 
     with ExitStack() as stack:
@@ -215,7 +215,7 @@ def _windows_publish(destination, relative, job):
         destination.check()
         _ordinary(job.lstat(), directory=True)
         stack.enter_context(hold_directory(job))
-        source = job / "result.mp3"
+        source = job / source_name
         source_info = source.lstat()
         _check_source(source_info, destination)
         parent = destination.root
@@ -243,7 +243,17 @@ def publish_verified(destination, relative, job, reported_path):
     The job must belong to this operation. The caller must not invoke this on a
     cancelled/failed worker. Unsupported filesystems fail without a copy fallback.
     """
-    relative = _relative(relative)
+    return _publish(destination, relative, job, reported_path, ".mp3")
+
+
+def publish_playlist(destination, relative, job, reported_path):
+    """Publish a complete staged M3U8, never replace an existing file."""
+    return _publish(destination, relative, job, reported_path, ".m3u8")
+
+
+def _publish(destination, relative, job, reported_path, suffix):
+    relative = _relative(relative, suffix)
+    source_name = "result" + suffix
     destination.check()
     root = destination.root
     full = root / relative
@@ -252,8 +262,8 @@ def publish_verified(destination, relative, job, reported_path):
     job = Path(job)
     if job.parent != root or not job.name.startswith("spotdesk-probe-"):
         raise ValueError("Unexpected job directory")
-    if Path(reported_path) != job / "result.mp3":
+    if Path(reported_path) != job / source_name:
         raise ValueError("Unexpected worker result")
     if os.name == "nt":
-        return _windows_publish(destination, relative, job)
-    return _unix_publish(destination, relative, job)
+        return _windows_publish(destination, relative, job, source_name)
+    return _unix_publish(destination, relative, job, source_name)
