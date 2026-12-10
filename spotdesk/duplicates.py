@@ -25,7 +25,15 @@ def _identity(info):
 
 
 def _file_snapshot(info):
-    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink)
+    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_nlink, info.st_ctime_ns)
+
+
+def _same_open_file(path_snapshot, handle_snapshot):
+    # Windows path and handle stat APIs may report different ctime values
+    # for the same newly tagged file. Compare ctime only within each API.
+    if os.name == "nt":
+        return path_snapshot[:-1] == handle_snapshot[:-1]
+    return path_snapshot == handle_snapshot
 
 
 def _nfc(name):
@@ -87,7 +95,9 @@ def verified_existing_mp3(root, relative, track, ffmpeg):
         snapshot = _file_snapshot(before)
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         with os.fdopen(os.open(path, flags), "rb", buffering=0) as stream:
-            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+            opened = os.fstat(stream.fileno())
+            handle_snapshot = _file_snapshot(opened)
+            if not _ordinary(opened, False) or not _same_open_file(snapshot, handle_snapshot):
                 return None
             audio = MP3(stream)
             tags = audio.tags.getall("WOAS") if audio.tags else []
@@ -97,7 +107,7 @@ def verified_existing_mp3(root, relative, track, ffmpeg):
             decoded = _decode_seconds(stream, ffmpeg)
             if decoded <= 0 or not abs(decoded - duration) <= tolerance:
                 return None
-            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+            if _file_snapshot(os.fstat(stream.fileno())) != handle_snapshot:
                 return None
         if root.resolve(strict=True) != root:
             return None

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from mutagen.id3 import ID3, WOAS
 
-from spotdesk.duplicates import verified_existing_mp3
+from spotdesk.duplicates import _same_open_file, verified_existing_mp3
 
 URL = "https://open.spotify.com/track/" + "A" * 22
 TRACK = {"url": URL, "duration": 2}
@@ -15,6 +15,18 @@ FFMPEG = shutil.which("ffmpeg")
 
 
 class DuplicateSafetyTests(unittest.TestCase):
+    def test_windows_path_and_handle_ctime_disagree(self):
+        path = (1, 2, 100, 30, 1, 40)
+        handle = (1, 2, 100, 30, 1, 50)
+        with patch("spotdesk.duplicates.os.name", "nt"):
+            self.assertTrue(_same_open_file(path, handle))
+            for i in range(5):
+                changed = list(handle)
+                changed[i] += 1
+                self.assertFalse(_same_open_file(path, tuple(changed)))
+        with patch("spotdesk.duplicates.os.name", "posix"):
+            self.assertFalse(_same_open_file(path, handle))
+
     def test_invalid_relative_and_missing_duration(self):
         with tempfile.TemporaryDirectory() as tmp:
             for relative in ("../outside.mp3", "C:/outside.mp3", "a\\b.mp3", "x.wav"):
