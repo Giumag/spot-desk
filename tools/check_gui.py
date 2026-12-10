@@ -508,11 +508,19 @@ def check_live_enqueue(app, url):
         source.write_bytes(b"fixture (worker verification mocked)")
         identity = list(Destination.capture(workspace).identity)
         active.event.emit({"event": "started", "job": str(workspace), "job_identity": identity})
+        # A finishes before another metadata preview: defer automatic dispatch
+        # until the preview has settled, and keep the terminal audio result.
+        begin_preview(third)
         active.finished.emit({"event": "completed", "job": str(workspace), "path": str(source),
                               "job_identity": identity, "snapshot": list(_file_snapshot(source.lstat()))})
         app.processEvents()
         assert (Path(first_root) / first.payload()["relative"]).read_bytes() == b"fixture (worker verification mocked)"
         assert not source.exists()
+        assert window._queue.active is None and window._queue.pending == (waiting,)
+        assert window._preview_pending and start.call_count == 1
+        assert window.status.text().startswith("Completed:")
+        finish_preview(third, "Unconfirmed preview")
+        app.processEvents()
         assert window._queue.active is waiting and start.call_count == 2
         assert start.call_args.args[1] == Destination.capture(second_root)
         assert start.call_args.kwargs["audio_format"] == "flac"
