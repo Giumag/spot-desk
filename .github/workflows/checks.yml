@@ -6,6 +6,7 @@ on:
       - 'spotdesk/**'
       - 'tests/**'
       - 'tools/process_tree_fixture.py'
+      - 'tools/check_gui.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
@@ -14,6 +15,7 @@ on:
       - 'spotdesk/**'
       - 'tests/**'
       - 'tools/process_tree_fixture.py'
+      - 'tools/check_gui.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
@@ -51,6 +53,8 @@ jobs:
         run: python -m pip freeze
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+      - name: GUI interaction checks
+        run: python -m tools.check_gui
       - name: Qt Widgets smoke test
         run: python -c "from PySide6.QtWidgets import QApplication, QWidget; app = QApplication([]); widget = QWidget(); widget.show(); app.processEvents(); widget.close()"
       - name: spotDL CLI smoke test

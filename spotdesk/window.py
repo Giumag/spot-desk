@@ -1,0 +1,284 @@
+"""Minimal development UI. One preview and one authorized MP3 job at a time."""
+from pathlib import Path
+import shutil
+
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QFileDialog, QHBoxLayout, QHeaderView,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from spotdesk.download_process import DownloadProcess
+from spotdesk.links import normalize_spotify_link
+from spotdesk.preview_process import PreviewProcess
+
+
+STAGES = {
+    "searching": "Searching for audio",
+    "audio_metadata": "Retrieving audio information",
+    "downloading": "Downloading",
+    "converting": "Converting audio",
+    "embedding_metadata": "Writing metadata",
+    "engine_error": "Audio engine reported an error",
+}
+ERRORS = {
+    "invalid_link": "Enter a public Spotify track, album, playlist or artist link.",
+    "metadata_failed": "Could not retrieve metadata. Check the link and connection.",
+    "no_tracks": "No usable tracks were returned.",
+    "ffmpeg_missing": "FFmpeg is missing in this development environment.",
+    "download_failed": "The audio operation failed. No successful result was confirmed.",
+    "protection_failed": "Could not start the protected audio process.",
+    "termination_failed": "Could not confirm process termination.",
+}
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("SpotDesk — development preview")
+        self.resize(800, 570)
+        self._tracks = []
+        self._mode = None
+        self._download = None
+        self._result = None
+        self._closing = False
+        self._preview = PreviewProcess(self)
+        self._preview.finished.connect(self._preview_finished)
+
+        central = QWidget(self)
+        layout = QVBoxLayout(central)
+        self.setCentralWidget(central)
+        intro = QLabel("Paste a public Spotify link (Share → Copy link).")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        row = QHBoxLayout()
+        self.link = QLineEdit()
+        self.link.setPlaceholderText("https://open.spotify.com/...")
+        self.link.setAccessibleName("Spotify link")
+        self.preview_button = QPushButton("Preview")
+        row.addWidget(self.link, 1)
+        row.addWidget(self.preview_button)
+        layout.addLayout(row)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Title", "Artists", "Album", "Duration"])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setAccessibleName("Previewed tracks")
+        layout.addWidget(self.table, 1)
+
+        layout.addWidget(QLabel("Format: MP3 · automatic bitrate (development probe)"))
+        row = QHBoxLayout()
+        self.destination = QLineEdit()
+        music = Path.home() / "Music"
+        self.destination.setText(str(music if music.is_dir() else Path.home()))
+        self.destination.setAccessibleName("Destination folder")
+        self.browse = QPushButton("Browse…")
+        row.addWidget(QLabel("Destination"))
+        row.addWidget(self.destination, 1)
+        row.addWidget(self.browse)
+        layout.addLayout(row)
+        note = QLabel("One selected track per operation. Audio is obtained from external "
+                      "sources, not Spotify. A new spotdesk-probe folder is created per attempt.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.authorized = QCheckBox("I have permission to download the matching audio source.")
+        layout.addWidget(self.authorized)
+        row = QHBoxLayout()
+        self.download_button = QPushButton("Download selected track")
+        self.cancel_button = QPushButton("Cancel")
+        self.open_button = QPushButton("Open result folder")
+        row.addWidget(self.download_button)
+        row.addWidget(self.cancel_button)
+        row.addStretch()
+        row.addWidget(self.open_button)
+        layout.addLayout(row)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.hide()
+        layout.addWidget(self.progress)
+        self.status = QLabel("Ready. This is a development preview, not a release.")
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status)
+        self.link.textChanged.connect(self._link_changed)
+        self.preview_button.clicked.connect(self._start_preview)
+        self.link.returnPressed.connect(self._start_preview)
+        self.table.itemSelectionChanged.connect(self._selection_changed)
+        self.authorized.toggled.connect(self._refresh)
+        self.destination.textChanged.connect(self._refresh)
+        self.browse.clicked.connect(self._browse)
+        self.download_button.clicked.connect(self._start_download)
+        self.cancel_button.clicked.connect(self._cancel)
+        self.open_button.clicked.connect(self._open_result)
+        self._refresh()
+
+    def _selected(self):
+        row = self.table.currentRow()
+        if 0 <= row < len(self._tracks) and self.table.selectionModel().hasSelection():
+            return self._tracks[row]
+        return None
+
+    def _refresh(self):
+        idle = self._mode is None and not self._closing
+        self.link.setEnabled(idle)
+        self.preview_button.setEnabled(idle and bool(self.link.text().strip()))
+        self.table.setEnabled(idle)
+        self.destination.setEnabled(idle)
+        self.browse.setEnabled(idle)
+        self.authorized.setEnabled(idle and self._selected() is not None)
+        self.download_button.setEnabled(
+            idle and self._selected() is not None and self.authorized.isChecked()
+            and bool(self.destination.text().strip())
+        )
+        self.cancel_button.setEnabled(not idle and not self._closing)
+        self.open_button.setEnabled(idle and self._result is not None)
+        self.progress.setVisible(self._mode is not None)
+
+    def _selection_changed(self):
+        self.authorized.setChecked(False)
+        self._refresh()
+
+    def _link_changed(self):
+        self._tracks = []
+        self.table.setRowCount(0)
+        self.authorized.setChecked(False)
+        self._refresh()
+
+    def _browse(self):
+        folder = QFileDialog.getExistingDirectory(self, "Choose destination", self.destination.text())
+        if folder:
+            self.destination.setText(folder)
+
+    def _start_preview(self):
+        if self._mode is not None or self._closing:
+            return
+        self._link_changed()
+        try:
+            url = normalize_spotify_link(self.link.text())
+        except ValueError:
+            self.status.setText(ERRORS["invalid_link"])
+            return
+        self._mode = "preview"
+        self.status.setText("Retrieving metadata…")
+        self._refresh()
+        self._preview.start(url)
+
+    def _preview_finished(self, result):
+        if result.get("event") == "preview":
+            self._tracks = result["tracks"]
+            self.table.setRowCount(len(self._tracks))
+            for row, track in enumerate(self._tracks):
+                artists = track.get("artists") or []
+                duration = track.get("duration")
+                values = [
+                    track.get("title") or "", ", ".join(artists),
+                    track.get("album") or "",
+                    f"{duration // 60}:{duration % 60:02d}" if isinstance(duration, int) else "",
+                ]
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(str(value))
+                    self.table.setItem(row, column, item)
+            if self._tracks:
+                self.table.selectRow(0)
+            missing = result.get("unavailable_returned", 0)
+            self.status.setText(
+                f"{len(self._tracks)} tracks returned; {missing} unusable returned entries. "
+                "The source may omit unavailable tracks."
+            )
+        else:
+            self._show_terminal(result)
+        self._idle()
+
+    def _start_download(self):
+        track = self._selected()
+        if self._mode is not None or self._closing or not track or not self.authorized.isChecked():
+            return
+        root = Path(self.destination.text()).expanduser()
+        if not root.is_dir():
+            self.status.setText("Choose an existing destination directory.")
+            return
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.status.setText(ERRORS["ffmpeg_missing"])
+            return
+        self._mode = "download"
+        self._result = None
+        self._download = DownloadProcess(self)
+        self._download.event.connect(self._download_event)
+        self._download.finished.connect(self._download_finished)
+        self.status.setText("Starting protected audio operation…")
+        self._refresh()
+        self._download.start(track["url"], str(root), ffmpeg, authorized=True)
+
+    def _download_event(self, item):
+        if item.get("event") == "stage":
+            self.status.setText(STAGES.get(item.get("stage"), "Processing audio"))
+
+    def _download_finished(self, result):
+        if result.get("event") == "completed":
+            path = Path(result["path"])
+            if path.is_file():
+                self._result = path.parent
+                self.status.setText(f"Completed: {path.name}")
+            else:
+                self.status.setText("The reported result file could not be found.")
+        else:
+            self._show_terminal(result)
+        self._download.deleteLater()
+        self._download = None
+        self.authorized.setChecked(False)
+        self._idle()
+
+    def _show_terminal(self, result):
+        if result.get("event") == "cancelled":
+            self.status.setText("Operation cancelled.")
+        else:
+            code = result.get("code", "unknown")
+            self.status.setText(ERRORS.get(code, f"Operation failed ({code})."))
+
+    def _idle(self):
+        self._mode = None
+        self._refresh()
+        if self._closing:
+            QTimer.singleShot(0, self.close)
+
+    def _cancel(self):
+        if self._mode == "preview":
+            self._preview.cancel()
+        elif self._mode == "download":
+            self._download.cancel()
+        if self._mode:
+            self.status.setText("Cancelling…")
+
+    def _open_result(self):
+        if self._result is not None and self._result.is_dir():
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._result))):
+                self.status.setText("Could not open the result directory.")
+
+    def closeEvent(self, event):
+        if self._mode is None:
+            event.accept()
+            return
+        event.ignore()
+        if not self._closing and QMessageBox.question(
+            self, "Cancel operation?", "Cancel the active operation and close SpotDesk?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) == QMessageBox.StandardButton.Yes:
+            self._closing = True
+            self._cancel()
+            self._refresh()
+
+
+def run():
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication([])
+    window = MainWindow()
+    window.show()
+    return app.exec()

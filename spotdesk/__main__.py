@@ -16,14 +16,19 @@ def main():
         return worker_main()
     if sys.argv[1:] == ["--smoke"]:
         return smoke()
-    print("SpotDesk development build; use --smoke for offline diagnostics.")
-    return 0
+    if len(sys.argv) != 1:
+        print("Unknown arguments", file=sys.stderr)
+        return 2
+    from spotdesk.window import run
+
+    return run()
 
 
 def smoke():
     import tempfile
     from PySide6.QtCore import QEventLoop, QTimer
-    from PySide6.QtWidgets import QApplication, QLabel
+    from PySide6.QtWidgets import QApplication
+    from spotdesk.window import MainWindow
     from spotdl._version import __version__
     from spotdl.download.downloader import Downloader
     from spotdl.utils.search import get_simple_songs
@@ -31,10 +36,12 @@ def smoke():
     from spotdesk.download_process import DownloadProcess
 
     app = QApplication([])
-    label = QLabel("SpotDesk packaging smoke test")
-    label.show()
+    window = MainWindow()
+    window.show()
     app.processEvents()
-    label.close()
+    if window.download_button.isEnabled():
+        raise RuntimeError("Download must be disabled before preview and consent")
+    window.close()
     print(f"Qt Widgets and spotDL {__version__} imports OK", flush=True)
 
     def verify(controller, start, expected):
