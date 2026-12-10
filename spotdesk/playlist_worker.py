@@ -9,7 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
+from spotdesk.audio import audio_options, audio_suffix
+from spotdesk.duplicates import inspect_existing_audio, unchanged_existing_audio
 from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
                                      playlist_mutation_lock)
 from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
@@ -20,17 +21,19 @@ def entry_data(entry):
                 state=entry.state, conflict=entry.conflict)
 
 
-def _download_command(track, destination, ffmpeg):
+def _download_command(track, destination, ffmpeg, *, audio_format="mp3", bitrate=None):
+    audio_format, bitrate = audio_options(audio_format, bitrate)
     prefix = (["--download-worker"] if getattr(sys, "frozen", False)
               else ["-m", "spotdesk.download_probe"])
     return [sys.executable, *prefix, track["url"], str(destination.root),
-            "--ffmpeg", ffmpeg, "--authorized", "--root-identity",
+            "--ffmpeg", ffmpeg, "--format", audio_format, "--bitrate", bitrate,
+            "--authorized", "--root-identity",
             *(str(value) for value in destination.identity)]
 
 
-def download_one(track, destination, ffmpeg, emit):
+def download_one(track, destination, ffmpeg, emit, *, audio_format="mp3", bitrate=None):
     """Run a fresh child only after the parent has entered its guarded tree."""
-    command = _download_command(track, destination, ffmpeg)
+    command = _download_command(track, destination, ffmpeg, audio_format=audio_format, bitrate=bitrate)
     job = terminal = None
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as child:
@@ -80,6 +83,8 @@ def run_playlist(payload, output):
             raise ValueError("Invalid root")
         scope = load_playlist_scope(destination, payload["playlist_url"],
                                     payload["state_dir"], **payload["layout"])
+        audio_format, bitrate = audio_options(scope.audio_format, payload.get("bitrate"))
+        suffix = audio_suffix(audio_format)
         tracks = payload["tracks"]
         ffmpeg = payload["ffmpeg"]
         if not isinstance(tracks, list) or not tracks:
@@ -135,10 +140,12 @@ def run_playlist(payload, output):
             scope.check()
             emit("playlist_progress", index=index, completed=completed, skipped=skipped)
             if entry.state == "existing":
-                verified = inspect_existing_mp3(destination.root, entry.relative, track, ffmpeg)
+                verified = inspect_existing_audio(destination.root, entry.relative, track, ffmpeg,
+                                                  audio_format=audio_format)
                 scope.check()
-                if verified is None or not unchanged_existing_mp3(
-                        destination.root, verified[0].relative_to(destination.root), verified[1]):
+                if verified is None or not unchanged_existing_audio(
+                        destination.root, verified[0].relative_to(destination.root), verified[1],
+                        audio_format=audio_format):
                     raise ValueError("Existing audio changed")
                 skipped += 1
                 continue
@@ -149,23 +156,26 @@ def run_playlist(payload, output):
             # on native no-clobber publication for a late conflicting entry.
             from spotdesk.playlist_update import _previous_absent
 
-            if not _previous_absent(destination.root, entry.relative):
+            if not _previous_absent(destination.root, entry.relative, audio_format=audio_format):
                 raise FileExistsError("Destination appeared")
-            job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit)
+            job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit,
+                                                    audio_format=audio_format, bitrate=bitrate)
             scope.check()
             job.check()
             source = Path(reported)
             if (job.root.parent != scope.child.root or not job.root.name.startswith("spotdesk-probe-")
-                    or source != job.root / "result.mp3"):
+                    or source != job.root / ("result" + suffix)):
                 raise ValueError("Unexpected job path")
-            verified = inspect_existing_mp3(scope.child.root, source.relative_to(scope.child.root),
-                                            track, ffmpeg)
+            verified = inspect_existing_audio(scope.child.root, source.relative_to(scope.child.root),
+                                              track, ffmpeg, audio_format=audio_format)
             scope.check()
-            if (verified is None or verified[1] != snapshot or not unchanged_existing_mp3(
-                    scope.child.root, verified[0].relative_to(scope.child.root), verified[1])):
+            if (verified is None or verified[1] != snapshot or not unchanged_existing_audio(
+                    scope.child.root, verified[0].relative_to(scope.child.root), verified[1],
+                    audio_format=audio_format)):
                 raise ValueError("New audio could not be verified")
             relative = entry.relative.relative_to(scope.folder)
-            path, retained = publish_verified(scope.child, relative, job, source, snapshot=snapshot)
+            path, retained = publish_verified(scope.child, relative, job, source, snapshot=snapshot,
+                                              audio_format=audio_format)
             try:
                 scope = scope.record_published(path.relative_to(destination.root), track, ffmpeg)
             except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,

@@ -124,9 +124,13 @@ def inspect_existing_mp3(root, relative, track, ffmpeg):
     return inspect_existing_audio(root, relative, track, ffmpeg, audio_format="mp3")
 
 
-def verified_existing_mp3(root, relative, track, ffmpeg):
-    result = inspect_existing_mp3(root, relative, track, ffmpeg)
+def verified_existing_audio(root, relative, track, ffmpeg, *, audio_format):
+    result = inspect_existing_audio(root, relative, track, ffmpeg, audio_format=audio_format)
     return result[0] if result is not None else None
+
+
+def verified_existing_mp3(root, relative, track, ffmpeg):
+    return verified_existing_audio(root, relative, track, ffmpeg, audio_format="mp3")
 
 
 def unchanged_existing_audio(root, relative, snapshot, *, audio_format):

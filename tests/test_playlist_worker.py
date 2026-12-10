@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from mutagen.id3 import ID3, WOAS
+from mutagen.flac import FLAC
 from spotdesk.playlist_scope import PlaylistBusy, playlist_mutation_lock
 from spotdesk.playlist_worker import run_playlist
 from spotdesk.publication import Destination, _file_snapshot, create_child_directory
@@ -87,7 +88,7 @@ class PlaylistWorkerTests(unittest.TestCase):
         self.assertIsNotNone(self.payload["ffmpeg"])
         calls = []
 
-        def fixture(track, destination, ffmpeg, emit):
+        def fixture(track, destination, ffmpeg, emit, **options):
             calls.append(track["url"])
             job = create_child_directory(destination, "spotdesk-probe-fixture-" + str(len(calls)))
             path = job.root / "result.mp3"
@@ -132,7 +133,7 @@ class PlaylistWorkerTests(unittest.TestCase):
         plan = self.plan()
         target = self.root / plan["entries"][0]["relative"]
 
-        def fixture(track, destination, ffmpeg, emit):
+        def fixture(track, destination, ffmpeg, emit, **options):
             job = create_child_directory(destination, "spotdesk-probe-late")
             path = job.root / "result.mp3"
             subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
@@ -158,7 +159,7 @@ class PlaylistWorkerTests(unittest.TestCase):
         plan = self.plan()
         calls = []
 
-        def fixture(track, destination, ffmpeg, emit):
+        def fixture(track, destination, ffmpeg, emit, **options):
             calls.append(track["url"])
             job = create_child_directory(destination, "spotdesk-probe-recovery-" + str(len(calls)))
             path = job.root / "result.mp3"
@@ -255,3 +256,58 @@ class PlaylistWorkerTests(unittest.TestCase):
             with playlist_mutation_lock(self.state):
                 self.fail("Unexpected lock accepted")
         self.assertEqual(lock.read_bytes(), b"sentinel")
+
+    def test_invalid_rate_fails_before_mutation(self):
+        with patch("spotdesk.playlist_worker.download_one") as download:
+            status, events = self.invoke(layout={"audio_format": "flac"}, bitrate="320k")
+            self.assertNotEqual(status, 0)
+            self.assertEqual(events[-1]["event"], "error")
+            download.assert_not_called()
+        self.assertFalse(self.state.exists())
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_flac_update_reorder_export_preserves_mp3_scope(self):
+        ffmpeg = self.payload["ffmpeg"]
+        self.assertIsNotNone(ffmpeg)
+        old_plan = self.plan()
+        calls = []
+
+        def fixture(track, destination, ffmpeg, emit, *, audio_format, bitrate):
+            self.assertEqual((audio_format, bitrate), ("flac", "disable"))
+            calls.append(track["url"])
+            job = create_child_directory(destination, "spotdesk-probe-flac-" + str(len(calls)))
+            path = job.root / "result.flac"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=440:duration=2", "-c:a", "flac", str(path)], check=True)
+            tags = FLAC(path)
+            tags["woas"] = track["url"]
+            tags.save()
+            return job, str(path), _file_snapshot(path.lstat())
+
+        layout = {"audio_format": "flac"}
+        with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
+            plan = self.plan(layout=layout)
+            self.assertNotEqual(plan["folder"], old_plan["folder"])
+            status, events = self.invoke(operation="update", layout=layout, selected=[0, 1, 2],
+                                         authorized=True, **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(events[-1]["completed"], 2)
+            paths = [self.root / entry["relative"] for entry in plan["entries"]]
+            original = [path.read_bytes() for path in paths]
+            reordered = [self.tracks[1], self.tracks[0], self.tracks[1]]
+            plan = self.plan(layout=layout, tracks=reordered)
+            self.assertEqual([entry["state"] for entry in plan["entries"]], ["existing"] * 3)
+            status, events = self.invoke(operation="update", layout=layout, tracks=reordered,
+                                         selected=[0, 1, 2], authorized=True, **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(events[-1]["skipped"], 2)
+            status, events = self.invoke(operation="export", layout=layout, tracks=reordered,
+                                         filename="FLAC.m3u8", **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(Path(events[-1]["path"]).read_text(encoding="utf-8").splitlines(),
+                             ["#EXTM3U"] + ["./" + Path(e["relative"]).relative_to(plan["folder"]).as_posix()
+                                           for e in plan["entries"]])
+            self.assertEqual([path.read_bytes() for path in paths], original)
+            self.assertEqual(len(calls), 2)
+        self.assertEqual(self.plan(), old_plan)

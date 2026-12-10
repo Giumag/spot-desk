@@ -34,7 +34,7 @@ class PlaylistUpdateTests(unittest.TestCase):
     def test_reorder_add_remove_and_repeat(self):
         a, b = track("A", 2), track("B", 1)
         previous = {a["url"]: self.old.relative_to(self.root)}
-        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=self.old) as verify:
+        with patch("spotdesk.playlist_update.verified_existing_audio", return_value=self.old) as verify:
             entries = self.plan([b, a, track("A", 3)], previous)
         self.assertEqual([e.state for e in entries], ["missing", "existing", "existing"])
         self.assertEqual(entries[0].relative.as_posix(), "Mix/01 - Fixture - B.mp3")
@@ -48,20 +48,20 @@ class PlaylistUpdateTests(unittest.TestCase):
 
     def test_existing_unverified_is_conflict(self):
         a = track("A", 1)
-        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=None):
+        with patch("spotdesk.playlist_update.verified_existing_audio", return_value=None):
             entry = self.plan([a])[0]
         self.assertEqual((entry.state, entry.conflict), ("conflict", "existing_path"))
         self.assertEqual(self.old.read_bytes(), b"old A")
 
     def test_existing_verified_at_current_path(self):
-        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=self.old):
+        with patch("spotdesk.playlist_update.verified_existing_audio", return_value=self.old):
             entry = self.plan([track("A", 1)])[0]
         self.assertEqual(entry.state, "existing")
         self.assertEqual(entry.relative, self.old.relative_to(self.root))
 
     def test_missing_previous_and_collision(self):
         a, b = track("A", 1, "Same"), track("B", 2, "Same")
-        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=None):
+        with patch("spotdesk.playlist_update.verified_existing_audio", return_value=None):
             entries = self.plan([a, b], {a["url"]: Path("missing.mp3")}, numbering="none")
         self.assertEqual([e.state for e in entries], ["missing", "conflict"])
         self.assertEqual(entries[1].conflict, "planned_collision")
@@ -99,7 +99,7 @@ class PlaylistUpdateTests(unittest.TestCase):
 
     def test_previous_corrupt_file_does_not_fall_back_to_new_path(self):
         a = track("A", 9)
-        with patch("spotdesk.playlist_update.verified_existing_mp3", return_value=None):
+        with patch("spotdesk.playlist_update.verified_existing_audio", return_value=None):
             entry = self.plan([a], {a["url"]: self.old.relative_to(self.root)})[0]
         self.assertEqual((entry.state, entry.conflict), ("conflict", "previous_unverified"))
         self.assertEqual(entry.relative, self.old.relative_to(self.root))
@@ -107,7 +107,7 @@ class PlaylistUpdateTests(unittest.TestCase):
 
     def test_scoped_preview_never_adopts_unknown_file(self):
         a = track("A", 1)
-        with patch("spotdesk.playlist_update.verified_existing_mp3") as verify:
+        with patch("spotdesk.playlist_update.verified_existing_audio") as verify:
             entries = self.plan([a], scope_prefix="Scope")
             self.assertEqual(entries[0].state, "missing")
             self.assertFalse((self.root / "Scope").exists())
@@ -131,3 +131,13 @@ class PlaylistUpdateTests(unittest.TestCase):
         a = track("A", 1)
         with self.assertRaises(ValueError):
             self.plan([a], {a["url"]: self.old.relative_to(self.root)}, scope_prefix="Scope")
+
+    def test_export_rejects_mixed_format_and_unsafe_paths(self):
+        a = PlaylistEntry(track("A", 1)["url"], Path("A.flac"), "existing")
+        self.assertEqual(render_m3u8([a, a], audio_format="flac"),
+                         b"#EXTM3U\n./A.flac\n./A.flac\n")
+        with self.assertRaises(ValueError):
+            render_m3u8([a])
+        for raw in ("../A.flac", "A.mp3", "C:/A.flac"):
+            with self.assertRaises(ValueError):
+                render_m3u8([PlaylistEntry(a.url, Path(raw), "existing")], audio_format="flac")

@@ -1,9 +1,11 @@
-"""Read-only planning of portable MP3 destinations; never publishes files."""
+"""Read-only planning of portable audio destinations; never publishes files."""
 from dataclasses import dataclass
 from pathlib import Path
 import re
 import stat
 import unicodedata
+
+from spotdesk.audio import audio_suffix
 
 
 # (folder components, default filename)
@@ -46,7 +48,8 @@ def _positive(value):
 
 
 def relative_path(track, source_kind, preset="auto", *, playlist_name=None,
-                  all_artists=False, split_compilations=False, filename="auto", numbering="auto"):
+                  all_artists=False, split_compilations=False, filename="auto", numbering="auto",
+                  audio_format="mp3"):
     """Use preview metadata; fallback folder labels do not change audio tags."""
     if preset not in available_presets(source_kind):
         raise ValueError("Preset requires playlist context or is unknown")
@@ -83,7 +86,7 @@ def relative_path(track, source_kind, preset="auto", *, playlist_name=None,
             multi = not use_playlist and disc is not None and (disc > 1 or (_positive(track.get("disc_count")) or 1) > 1)
             prefix = f"{disc:02d}-{number:02d}" if multi else f"{number:02d}"
             name = f"{prefix} - {name}"
-    result = Path(*(parts[key] for key in folders), name + ".mp3")
+    result = Path(*(parts[key] for key in folders), name + audio_suffix(audio_format))
     if any(len(part.encode("utf-8")) > 255 for part in result.parts):
         raise ValueError("Path component is too long")
     return result

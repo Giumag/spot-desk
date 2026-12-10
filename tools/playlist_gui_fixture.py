@@ -46,8 +46,8 @@ def main():
 
     original_command = playlist_worker._download_command
 
-    def fixture_command(track, destination, ffmpeg):
-        command = original_command(track, destination, ffmpeg)
+    def fixture_command(track, destination, ffmpeg, **options):
+        command = original_command(track, destination, ffmpeg, **options)
         assert command[1:3] == ["-m", "spotdesk.download_probe"]
         return [sys.executable, "-m", "tools.playlist_gui_fixture", "--child", source, *command[3:]]
 

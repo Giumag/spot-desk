@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -134,3 +135,35 @@ class PlaylistScopeTests(unittest.TestCase):
             export_m3u8(scope, [TRACK], None)
         self.assertEqual(list(scope.child.root.iterdir()), [])
 
+
+    def test_legacy_mp3_hash_and_format_scopes(self):
+        old_layout = dict(preset="auto", filename="auto", numbering="auto",
+                          all_artists=False, split_compilations=False)
+
+        def digest(value):
+            return hashlib.sha256(json.dumps(value, ensure_ascii=True, sort_keys=True,
+                                             separators=(",", ":")).encode("utf-8")).hexdigest()
+
+        legacy = self.load().activate()
+        self.assertEqual(legacy.folder, "SpotDesk-" + URL.rsplit("/", 1)[1] + "-"
+                         + digest([URL, old_layout])[:12])
+        self.assertEqual(legacy.key, digest([str(self.destination.root),
+                                             list(self.destination.identity), URL, old_layout]))
+        self.assertEqual(self.load(audio_format="mp3"), legacy)
+        folders = {legacy.folder}
+        for fmt in ("flac", "m4a", "wav", "ogg", "opus"):
+            scope = self.load(audio_format=fmt)
+            self.assertNotIn(scope.folder, folders)
+            folders.add(scope.folder)
+            path = scope.plan([TRACK], None, playlist_name="Mix")[0].relative
+            self.assertEqual(path.suffix, "." + fmt)
+            self.assertFalse(scope.state_path.exists())
+        self.assertEqual(self.load(), legacy)
+
+    def test_wrong_extension_in_scope_record_is_rejected(self):
+        scope = self.load(audio_format="flac").activate()
+        record = json.loads(scope.state_path.read_text(encoding="utf-8"))
+        record["paths"][TRACK["url"]] = scope.folder + "/wrong.mp3"
+        scope.state_path.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.load(audio_format="flac")

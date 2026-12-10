@@ -8,6 +8,13 @@ on:
       - 'tools/check_download.py'
       - 'tools/playlist_gui_fixture.py'
       - 'tests/test_download_probe.py'
+      - 'spotdesk/paths.py'
+      - 'spotdesk/playlist_update.py'
+      - 'spotdesk/playlist_scope.py'
+      - 'spotdesk/playlist_worker.py'
+      - 'tests/test_playlist_update.py'
+      - 'tests/test_playlist_scope.py'
+      - 'tests/test_playlist_worker.py'
       - '.github/workflows/download-integration.yml'
   push:
     branches: [main]
