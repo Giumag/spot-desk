@@ -7,6 +7,15 @@ on:
     paths:
       - 'tools/check_download.py'
       - 'spotdesk/download_probe.py'
+      - 'spotdesk/download_process.py'
+      - 'spotdesk/duplicate_worker.py'
+      - 'spotdesk/duplicates.py'
+      - 'spotdesk/playlist_update.py'
+      - 'tests/test_download_process.py'
+      - 'tests/test_duplicate_worker.py'
+      - 'tests/test_duplicates.py'
+      - 'tests/test_playlist_update.py'
+      - '.github/workflows/download-integration.yml'
       - 'requirements.txt'
       - 'constraints.txt'
 
@@ -61,5 +70,17 @@ jobs:
         run: python -m unittest discover -s tests -p test_duplicates.py -v
       - name: Verify non-destructive playlist planning with synthetic audio
         run: python -m unittest discover -s tests -p test_playlist_update.py -v
+      - name: Verify guarded local audio operations
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
+        run: python -m unittest discover -s tests -p test_download_process.py -v
+      - name: Verify native macOS organized publication
+        if: runner.os == 'macOS'
+        run: python -m unittest discover -s tests -p test_publication.py -v
+      - name: Verify macOS GUI interactions
+        if: runner.os == 'macOS'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m tools.check_gui
       - name: Download generated audio over loopback and validate MP3
         run: python -m tools.check_download

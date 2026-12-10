@@ -67,6 +67,38 @@ class DownloadProcessTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"sentinel")
             self.assertEqual(list(Path(root).iterdir()), [path])
 
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"),
+        "FFmpeg integration test runs in controlled download CI",
+    )
+    def test_real_guarded_verification_accepts_audio(self):
+        from mutagen.id3 import ID3, WOAS
+        from spotdesk.duplicates import unchanged_existing_mp3
+        from spotdesk.publication import Destination
+
+        ffmpeg = shutil.which("ffmpeg")
+        self.assertIsNotNone(ffmpeg)
+        url = "https://open.spotify.com/track/" + "A" * 22
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Destination.capture(tmp)
+            path = destination.root / "Existing.mp3"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=440:duration=2", "-c:a", "libmp3lame",
+                            str(path)], check=True, timeout=15)
+            tags = ID3(path)
+            tags.add(WOAS(url=url))
+            tags.save(path)
+            original = path.read_bytes()
+            controller = DownloadProcess()
+            result = self.run_controller(controller, tmp, start=lambda: controller.start_verification(
+                destination, Path(path.name), {"url": url, "duration": 2}, ffmpeg))
+            self.assertEqual(result["event"], "verified")
+            self.assertEqual(result["path"], path.name)
+            self.assertNotIn("job", result)
+            self.assertTrue(unchanged_existing_mp3(destination.root, result["path"], result["snapshot"]))
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(destination.root.iterdir()), [path])
+
     def test_authorization_required(self):
         with tempfile.TemporaryDirectory() as root:
             controller = DownloadProcess()

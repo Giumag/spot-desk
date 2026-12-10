@@ -54,3 +54,9 @@ unassigned macOS job (attempts 2 and 3), with no redundant Windows build.
 The retry limit was respected. An application failure in Windows
 Foundation run 48596826074 was not retried; a targeted fix on a new SHA
 passed run 48597262970.
+
+Controlled download integration now also checks the protected local MP3
+verification worker and controller, with real generated audio and FFmpeg.
+Relevant worker, planner and test changes trigger this existing workflow on
+main. macOS additionally runs organized-publication unit tests and the offline
+GUI interaction checks; this does not build or publish a distributable bundle.
