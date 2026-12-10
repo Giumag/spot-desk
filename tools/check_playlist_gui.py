@@ -1,7 +1,7 @@
 """Native GUI through guarded batch worker and real upstream loopback audio.
 
 Only metadata retrieval and source matching are fixtures. All GUI actions,
-IPC, native publication, MP3 verification, association and export are real.
+IPC, native publication, audio verification, association and export are real.
 """
 import functools
 from http.server import ThreadingHTTPServer
@@ -41,13 +41,18 @@ def check(root, source):
         def _playlist_command(self):
             return sys.executable, ["-m", "tools.playlist_gui_fixture", source]
 
+        def _command(self, url, destination, ffmpeg, audio_format, bitrate):
+            program, args = super()._command(url, destination, ffmpeg, audio_format, bitrate)
+            assert args[:2] == ["-m", "spotdesk.download_probe"]
+            return program, ["-m", "tools.playlist_gui_fixture", "--child", source, *args[2:]]
+
     def preview(tracks):
         window.link.setText(PLAYLIST)
         with patch.object(window._preview, "start"):
             window.preview_button.click()
             window._preview.finished.emit(dict(event="preview", tracks=tracks, unavailable_returned=0))
 
-    def action(button, expected):
+    def action(button, expected, *, event="playlist_done"):
         assert button.isEnabled(), (button.text(), window.status.text())
         button.click()
         controller = window._download
@@ -65,8 +70,9 @@ def check(root, source):
             controller.cancel()
             controller._process.waitForFinished(10000)
             raise RuntimeError("Playlist GUI operation timed out")
-        assert results[0]["event"] == "playlist_done", (results, window.status.text())
-        assert results[0]["operation"] == expected
+        assert results[0]["event"] == event, (results, window.status.text())
+        if event == "playlist_done":
+            assert results[0]["operation"] == expected
         assert window._mode is None
         return results[0]
 
@@ -131,6 +137,33 @@ def check(root, source):
             assert [e["state"] for e in window._playlist_entries] == ["existing"] * 3
             assert a_path.read_bytes() == original
             print("PASS: GUI format selection, real FLAC download and independent legacy MP3 scope.", flush=True)
+
+            # A single track exercises the other guarded command, actual native
+            # publication in the window, and the protected duplicate worker.
+            single = track("C", 1)
+            window.link.setText(single["url"])
+            with patch.object(window._preview, "start"):
+                window.preview_button.click()
+                window._preview.finished.emit(dict(event="preview", tracks=[single],
+                                                    unavailable_returned=0))
+            window.audio_format.setCurrentIndex(window.audio_format.findData("m4a"))
+            window.bitrate.setCurrentIndex(window.bitrate.findData("192k"))
+            plan = window._update_path_preview()
+            assert plan is not None and plan[1].conflict is None
+            final = plan[0] / plan[1].relative
+            assert final.suffix == ".m4a" and not final.exists()
+            window.authorized.setChecked(True)
+            action(window.download_button, None, event="completed")
+            assert final.is_file() and window.status.text().startswith("Completed:")
+            assert window.open_button.isEnabled()
+            with final.open("rb") as stream:
+                audio = read_audio(stream, "m4a")
+                assert source_url(audio, "m4a") == single["url"]
+            original_single = final.read_bytes()
+            action(window.verify_button, None, event="verified")
+            assert window.status.text().startswith("Skipped:")
+            assert final.read_bytes() == original_single
+            print("PASS: GUI single-track M4A download, native publication and protected duplicate verification.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()
