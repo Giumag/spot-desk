@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from spotdesk.window import MainWindow
 from spotdesk.duplicates import _file_snapshot
 
@@ -154,10 +154,10 @@ def check():
             assert window.status.text() == "Operation cancelled."
             assert not window.authorized.isChecked()
 
-        def mock_completed_job(name):
+        def mock_completed_job(name, audio_format="mp3"):
             job = Path(root).resolve() / ("spotdesk-probe-" + name)
             job.mkdir()
-            source = job / "result.mp3"
+            source = job / ("result." + audio_format)
             source.write_bytes(b"fixture (worker verification mocked)")
             from spotdesk.publication import Destination
 
@@ -177,15 +177,6 @@ def check():
             window._download.finished.emit(result)
             assert "cancelled" in window.status.text()
             assert source.is_file() and not expected.exists()
-
-            # Termination failure is not reported as a successful cancellation.
-            window.authorized.setChecked(True)
-            window.download_button.click()
-            with patch.object(window._download, "cancel"):
-                window.cancel_button.click()
-            window._download.finished.emit({"event": "error", "code": "termination_failed"})
-            assert "Could not confirm process termination" in window.status.text()
-            assert not expected.exists()
 
             # Publish only on successful terminal completion.
             window.authorized.setChecked(True)
@@ -339,6 +330,115 @@ def check():
         window.link.setText(url)
         assert window.numbering.findData("playlist") == -1
         assert window.numbering.currentData() == "auto"
+    # Queue confirmations must survive a different preview and format.
+    from spotdesk.publication import Destination
+    with tempfile.TemporaryDirectory() as root:
+        window.destination.setText(root)
+        def preview_track(link, title):
+            window.link.setText(link)
+            with patch.object(window._preview, "start"):
+                window.preview_button.click()
+                window._preview.finished.emit({"event": "preview", "tracks": [
+                    {"url": link, "title": title, "artists": ["Fixture"], "duration": 2}
+                ], "unavailable_returned": 0})
+        second_url = url.replace("0123456789ABCDEFGHIJKL", "ABCDEFGHIJKLMNOPQRSTUV")
+        with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+                patch("spotdesk.window.DownloadProcess.start") as start:
+            preview_track(url, "Queue A")
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            assert not window.authorized.isChecked() and not start.called
+            first = window._queue.pending[0]
+            preview_track(second_url, "Queue B")
+            window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            assert len(window._queue.pending) == 2 and not start.called
+            assert not window.download_button.isEnabled()
+            window.queue_start_button.click()
+            assert window._queue.active is first
+            start.assert_called_once_with(url, Destination.capture(root), "ffmpeg",
+                                          authorized=True, audio_format="mp3", bitrate="auto")
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit({"event": "cancelled"})
+            app.processEvents()
+            assert start.call_count == 1 and window._queue.paused
+            assert len(window._queue.pending) == 1
+            window.queue_start_button.click()
+            assert start.call_count == 2
+            assert start.call_args.args[0] == second_url
+            assert start.call_args.kwargs["audio_format"] == "flac"
+            window._download.finished.emit({"event": "error", "code": "download_failed"})
+            assert window._queue.paused and not window._queue.pending
+            assert window.queue_retry_button.isEnabled()
+            retry_path = Path(root) / window._retry_job.payload()["relative"]
+            # Another job can be staged, but retrying B must not run it.
+            preview_track(url, "Queue waiting")
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            waiting = window._queue.pending[0]
+            with patch("spotdesk.window.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.No):
+                window.queue_retry_button.click()
+            assert start.call_count == 2
+            with patch("spotdesk.window.QMessageBox.question",
+                       return_value=QMessageBox.StandardButton.Yes):
+                window.queue_retry_button.click()
+            assert start.call_count == 3
+            assert start.call_args.args[0] == second_url
+            assert start.call_args.kwargs["audio_format"] == "flac"
+            source, result = mock_completed_job("retry", "flac")
+            window._download.finished.emit(result)
+            app.processEvents()
+            assert retry_path.read_bytes() == b"fixture (worker verification mocked)"
+            assert not source.exists()
+            assert not window.queue_retry_button.isEnabled()
+            assert start.call_count == 3 and window._queue.paused
+            assert window._queue.pending == (waiting,)
+            window.queue_clear_button.click()
+            # A path that appeared after confirmation must never start.
+            preview_track(url, "Queue collision")
+            window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            job = window._queue.pending[0]
+            target = Path(root) / job.payload()["relative"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"keep")
+            window.queue_start_button.click()
+            assert start.call_count == 3 and window._queue.paused
+            assert target.read_bytes() == b"keep"
+            assert "changed" in window.status.text()
+
+            # An uncertain termination permanently blocks protected operations
+            # in this window. Run last; do not reset the production safety latch.
+            preview_track(url, "Queue termination")
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            preview_track(second_url, "Queue remaining")
+            window.authorized.setChecked(True)
+            window.enqueue_button.click()
+            window.queue_start_button.click()
+            assert start.call_count == 4
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit({"event": "error", "code": "termination_failed"})
+            app.processEvents()
+            assert "Could not confirm process termination" in window.status.text()
+            assert window._queue_blocked and window._queue.paused
+            assert len(window._queue.pending) == 1
+            assert not window.queue_start_button.isEnabled()
+            assert not window.queue_retry_button.isEnabled()
+            window.authorized.setChecked(True)
+            assert not window.download_button.isEnabled()
+            assert not window.enqueue_button.isEnabled()
+            window._resume_queue()
+            window._start_download()
+            assert start.call_count == 4 and window._download is None
+            window.queue_clear_button.click()
+            assert not window._queue.pending
+            assert target.read_bytes() == b"keep"
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
