@@ -153,6 +153,72 @@ class PlaylistWorkerTests(unittest.TestCase):
         self.assertFalse((self.root / plan["entries"][1]["relative"]).exists())
 
 
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_interrupted_association_preserves_audio_and_requires_reanalysis(self):
+        plan = self.plan()
+        calls = []
+
+        def fixture(track, destination, ffmpeg, emit):
+            calls.append(track["url"])
+            job = create_child_directory(destination, "spotdesk-probe-recovery-" + str(len(calls)))
+            path = job.root / "result.mp3"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(path)], check=True)
+            tags = ID3(path)
+            tags.add(WOAS(url=track["url"]))
+            tags.save(path)
+            return job, str(path), _file_snapshot(path.lstat())
+
+        replace = os.replace
+
+        def fail_second_association(source, target):
+            record = json.loads(Path(source).read_text(encoding="utf-8"))
+            if self.tracks[1]["url"] in record["paths"]:
+                raise OSError("Simulated interruption before record replacement")
+            return replace(source, target)
+
+        with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
+            with patch("spotdesk.playlist_scope.os.replace", side_effect=fail_second_association):
+                status, events = self.invoke(operation="update", selected=[0, 1, 2],
+                                             authorized=True, **plan)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(events[-1]["code"], "playlist_record_failed")
+            self.assertEqual(events[-1]["completed"], 1)
+            first = self.root / plan["entries"][0]["relative"]
+            second = self.root / plan["entries"][1]["relative"]
+            first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+            self.assertEqual(calls, [self.tracks[0]["url"], self.tracks[1]["url"]])
+            temporary_records = list(self.state.glob(".spotdesk-state-*.tmp"))
+            self.assertEqual(len(temporary_records), 1)
+            self.assertIn(self.tracks[1]["url"], json.loads(
+                temporary_records[0].read_text(encoding="utf-8"))["paths"])
+
+            plan = self.plan()
+            self.assertEqual([e["state"] for e in plan["entries"]],
+                             ["existing", "conflict", "existing"])
+            status, events = self.invoke(operation="export", filename="Mix.m3u8", **plan)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(second.read_bytes(), second_bytes)
+            status, events = self.invoke(operation="update", selected=[1], authorized=True, **plan)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(events[-1]["code"], "playlist_conflict")
+            self.assertEqual(len(calls), 2)
+
+            # Simulate the user's explicit, non-destructive conflict resolution.
+            preserved = self.root / "preserved-B.mp3"
+            second.rename(preserved)
+            plan = self.plan()
+            self.assertEqual([e["state"] for e in plan["entries"]],
+                             ["existing", "missing", "existing"])
+            status, events = self.invoke(operation="update", selected=[1], authorized=True, **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(events[-1]["completed"], 1)
+            self.assertEqual(calls, [self.tracks[0]["url"], self.tracks[1]["url"], self.tracks[1]["url"]])
+            self.assertEqual(first.read_bytes(), first_bytes)
+            self.assertEqual(preserved.read_bytes(), second_bytes)
+            self.assertTrue(temporary_records[0].exists())
+            self.assertEqual([e["state"] for e in self.plan()["entries"]], ["existing"] * 3)
+
     def test_competing_process_blocks_mutation_and_death_releases_lock(self):
         plan = self.plan()
         script = ("import sys; from spotdesk.playlist_scope import playlist_mutation_lock\n"

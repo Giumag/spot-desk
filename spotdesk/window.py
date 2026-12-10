@@ -57,6 +57,7 @@ ERRORS = {
     "playlist_busy": "Another SpotDesk playlist operation is active. Analyze again after it finishes.",
     "playlist_conflict": "Playlist destination conflict. Existing files were not replaced.",
     "playlist_failed": "Could not confirm the playlist operation. Check the destination and analyze again.",
+    "playlist_record_failed": "Audio was published, but its playlist association could not be confirmed. Files were preserved. Analyze again before changing anything.",
 }
 
 

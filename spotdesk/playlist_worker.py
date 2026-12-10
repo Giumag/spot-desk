@@ -166,7 +166,14 @@ def run_playlist(payload, output):
                 raise ValueError("New audio could not be verified")
             relative = entry.relative.relative_to(scope.folder)
             path, retained = publish_verified(scope.child, relative, job, source, snapshot=snapshot)
-            scope = scope.record_published(path.relative_to(destination.root), track, ffmpeg)
+            try:
+                scope = scope.record_published(path.relative_to(destination.root), track, ffmpeg)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
+                    subprocess.SubprocessError):
+                # Publication has committed. The association may or may not have
+                # committed; never remove or adopt the audio to repair it.
+                emit("error", code="playlist_record_failed", completed=completed, skipped=skipped)
+                return 1
             completed += 1
             emit("playlist_progress", workspace=None)
             emit("playlist_progress", index=index, completed=completed, skipped=skipped)

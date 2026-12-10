@@ -76,8 +76,15 @@ class DownloadProbeTests(unittest.TestCase):
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
     @patch("spotdesk.download_probe.download_track")
     def test_failed_download_does_not_publish_partial_file(self, download, which):
+        previous_cwd = Path.cwd()
+        previous_tempdir = tempfile.tempdir
+        previous_env = {key: os.environ.get(key) for key in
+                        ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                         "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR", "TMP", "TEMP")}
+
         def fake(*args):
             Path("audio.mp3").write_bytes(b"partial")
+            (Path(tempfile.gettempdir()) / "partial.tmp").write_bytes(b"temporary")
             return None
 
         download.side_effect = fake
@@ -85,7 +92,11 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual(status, 1)
         job = Path(events[-1]["job"])
         self.assertFalse((job / "result.mp3").exists())
-        self.assertTrue((job / "work" / "audio.mp3").exists())
+        self.assertEqual((job / "work" / "audio.mp3").read_bytes(), b"partial")
+        self.assertEqual((job / "temp" / "partial.tmp").read_bytes(), b"temporary")
+        self.assertEqual(Path.cwd(), previous_cwd)
+        self.assertEqual(tempfile.tempdir, previous_tempdir)
+        self.assertEqual({key: os.environ.get(key) for key in previous_env}, previous_env)
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
     @patch("spotdesk.download_probe.download_track")
