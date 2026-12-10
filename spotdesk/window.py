@@ -2,19 +2,21 @@
 from pathlib import Path
 import shutil
 import sys
+from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QStandardPaths, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
+    QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
 from spotdesk.duplicates import unchanged_existing_audio
+from spotdesk.job_queue import JobQueue
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
@@ -67,6 +69,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("SpotDesk — development preview")
         self.resize(800, 570)
+        self._queue = JobQueue()
+        self._queue_blocked = False
+        self._active_playlist_payload = None
         self._tracks = []
         self._source_kind = None
         self._mode = None
@@ -84,6 +89,9 @@ class MainWindow(QMainWindow):
         self._playlist_scope = None
         self._playlist_invalid = False
         self._playlist_operation = None
+        self._playlist_total = None
+        self._playlist_counts = (0, 0)
+        self._activity_started = None
         self._unavailable_returned = 0
         self._preview = PreviewProcess(self)
         self._preview.finished.connect(self._preview_finished)
@@ -207,6 +215,30 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 0)
         self.progress.hide()
         layout.addWidget(self.progress)
+        self.elapsed = QLabel()
+        self.elapsed.setAccessibleName("Elapsed time")
+        self.elapsed.hide()
+        layout.addWidget(self.elapsed)
+        queue_row = QHBoxLayout()
+        self.enqueue_button = QPushButton("Add to queue")
+        self.queue_start_button = QPushButton("Start / resume queue")
+        self.queue_clear_button = QPushButton("Clear waiting jobs")
+        for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button):
+            queue_row.addWidget(button)
+        layout.addLayout(queue_row)
+        self.queue_status = QLabel()
+        self.queue_status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.queue_status)
+        self.queue_list = QListWidget()
+        self.queue_list.setAccessibleName("Confirmed download jobs")
+        self.queue_list.setMaximumHeight(84)
+        layout.addWidget(self.queue_list)
+        self.enqueue_button.clicked.connect(self._enqueue_selection)
+        self.queue_start_button.clicked.connect(self._resume_queue)
+        self.queue_clear_button.clicked.connect(self._clear_queue)
+        self._elapsed_timer = QTimer(self)
+        self._elapsed_timer.setInterval(1000)
+        self._elapsed_timer.timeout.connect(self._update_elapsed)
         self.status = QLabel("Ready. This is a development preview, not a release.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -282,10 +314,121 @@ class MainWindow(QMainWindow):
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify)
         self.authorized.setEnabled(idle and has_tracks)
-        self.download_button.setEnabled(idle and ready and self.authorized.isChecked())
+        confirmed = idle and ready and self.authorized.isChecked() and not self._queue_blocked
+        self.download_button.setEnabled(confirmed and not self._queue.pending)
+        self.enqueue_button.setEnabled(confirmed)
+        self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
+                                           and not self._queue_blocked)
+        self.queue_clear_button.setEnabled(bool(self._queue.pending) and not self._closing)
+        self._refresh_queue()
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
+        if self._mode is not None and self._activity_started is None:
+            self._activity_started = monotonic()
+            if self._mode == "playlist" and self._playlist_operation == "update":
+                self.progress.setRange(0, self._playlist_total)
+                self.progress.setFormat("%v / %m unique tracks processed")
+                self.progress.setValue(0)
+            else:
+                self.progress.setRange(0, 0)
+            self.elapsed.show()
+            self._update_elapsed()
+            self._elapsed_timer.start()
+        elif self._mode is None and self._activity_started is not None:
+            self._update_elapsed()
+            self._elapsed_timer.stop()
+            self._activity_started = None
+
+    def _refresh_queue(self):
+        active = self._queue.active
+        pending = self._queue.pending
+        state = (" · process termination uncertain; restart and inspect before continuing"
+                 if self._queue_blocked else " · paused" if pending and self._queue.paused else "")
+        self.queue_status.setText(f"Queue: {int(active is not None)} active, {len(pending)} waiting{state}")
+        labels = []
+        for job in ((active,) if active else ()) + pending:
+            payload = job.payload()
+            name = (payload["playlist_name"] if job.kind == "playlist"
+                    else payload["track"].get("title") or payload["track"]["url"])
+            audio_format = payload["layout"]["audio_format"]
+            labels.append(f"{'Active' if job is active else 'Waiting'} · {name} · {audio_format.upper()}")
+        if labels != [self.queue_list.item(i).text() for i in range(self.queue_list.count())]:
+            self.queue_list.clear()
+            self.queue_list.addItems(labels)
+        self.queue_list.setVisible(bool(labels))
+
+    def _enqueue_selection(self):
+        if not self.enqueue_button.isEnabled():
+            return
+        kind = "playlist" if self._source_kind == "playlist" else "download"
+        payload = self._playlist_update_payload() if kind == "playlist" else self._single_payload()
+        if payload is None:
+            return
+        try:
+            self._queue.enqueue(kind, payload)
+        except (TypeError, ValueError):
+            self.status.setText("Could not save the confirmed job.")
+            return
+        self._queue.pause()
+        self.authorized.setChecked(False)
+        self.status.setText("Added confirmed job. Start the queue when ready.")
+        self._refresh()
+
+    def _resume_queue(self):
+        if self._mode is not None or self._closing or self._queue_blocked:
+            return
+        self._queue.resume()
+        self._dispatch_next()
+
+    def _clear_queue(self):
+        self._queue.discard_pending()
+        self._refresh()
+
+    def _dispatch_next(self):
+        if self._mode is not None or self._closing or self._queue_blocked:
+            return
+        job = self._queue.start_next()
+        if job is None:
+            return
+        payload = job.payload()
+        try:
+            if payload["authorized"] is not True:
+                raise ValueError("Missing confirmation")
+            destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
+            destination.check()
+            if shutil.which("ffmpeg") != payload["ffmpeg"]:
+                raise ValueError("FFmpeg changed")
+            if job.kind == "download":
+                plan = plan_paths(destination.root, [payload["track"]],
+                                  payload["source_kind"], **payload["layout"])[0]
+                if plan.conflict or plan.relative != Path(payload["relative"]):
+                    raise ValueError("Confirmed path changed")
+        except (ValueError, OSError, RuntimeError, TypeError, KeyError):
+            self._queue.finish(job, "stale")
+            self.status.setText("Queued destination or plan changed. Preview and confirm again.")
+            self._refresh()
+            return
+        if job.kind == "playlist":
+            # The protected worker rechecks scope, entries, selection and consent
+            # before any mutation, including after another job changes the scope.
+            self._run_playlist(payload)
+        else:
+            self._run_single(payload, destination)
+
+    def _finish_queued(self, outcome, result):
+        job = self._queue.active
+        if job is not None:
+            self._queue.finish(job, outcome)
+            if result.get("code") == "termination_failed":
+                self._queue_blocked = True
+
+    def _update_elapsed(self):
+        if self._activity_started is not None:
+            seconds = int(max(0, monotonic() - self._activity_started))
+            hours, remainder = divmod(seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            self.elapsed.setText(f"Elapsed: {hours:d}:{minutes:02d}:{seconds:02d}")
 
     def _set_bitrates(self):
         self.bitrate.blockSignals(True)
@@ -445,9 +588,17 @@ class MainWindow(QMainWindow):
         self._idle()
 
     def _start_download(self):
+        if self._queue.pending or self._queue_blocked:
+            return
         if self._source_kind == "playlist":
             self._start_playlist_update()
             return
+        payload = self._single_payload()
+        if payload is not None:
+            destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
+            self._run_single(payload, destination)
+
+    def _single_payload(self):
         track = self._selected()
         if self._mode is not None or self._closing or not track or not self.authorized.isChecked():
             return
@@ -460,7 +611,6 @@ class MainWindow(QMainWindow):
             self._refresh()
             return
         root, plan = planned
-        relative = plan.relative
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
@@ -471,8 +621,19 @@ class MainWindow(QMainWindow):
         if not ffmpeg:
             self.status.setText(ERRORS["ffmpeg_missing"])
             return
+        audio_format, bitrate = self._audio_options()
+        return dict(authorized=True, root=str(destination.root), identity=list(destination.identity),
+                    relative=str(plan.relative), track=track, source_kind=self._source_kind,
+                    ffmpeg=ffmpeg, bitrate=bitrate,
+                    layout=dict(preset=self.preset.currentData(), playlist_name=track.get("list_name"),
+                                filename=self.filename.currentData(), numbering=self.numbering.currentData(),
+                                all_artists=self.all_artists.isChecked(),
+                                split_compilations=self.split_compilations.isChecked(),
+                                audio_format=audio_format))
+
+    def _run_single(self, payload, destination):
         self._mode = "download"
-        self._active_plan = (destination, relative)
+        self._active_plan = (destination, Path(payload["relative"]))
         self._job = None
         self._job_identity = None
         self._cancel_requested = False
@@ -482,9 +643,9 @@ class MainWindow(QMainWindow):
         self._download.finished.connect(self._download_finished)
         self.status.setText("Starting protected audio operation…")
         self._refresh()
-        audio_format, bitrate = self._audio_options()
-        self._download.start(track["url"], destination, ffmpeg, authorized=True,
-                             audio_format=audio_format, bitrate=bitrate)
+        self._download.start(payload["track"]["url"], destination, payload["ffmpeg"],
+                             authorized=payload["authorized"],
+                             audio_format=payload["layout"]["audio_format"], bitrate=payload["bitrate"])
 
     def _start_verification(self):
         if self._source_kind == "playlist":
@@ -560,6 +721,7 @@ class MainWindow(QMainWindow):
             self.status.setText(STAGES.get(item.get("stage"), "Processing audio"))
 
     def _download_finished(self, result):
+        outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "completed" and (self._cancel_requested or self._closing):
             self.status.setText("Operation cancelled. No organized result was published.")
         elif result.get("event") == "completed":
@@ -580,6 +742,7 @@ class MainWindow(QMainWindow):
                 if retained:
                     message += " (temporary result retained)"
                 self.status.setText(message)
+                outcome = "completed"
             except FileExistsError:
                 self.status.setText(f"Destination conflict. Check the isolated job: {self._job}")
             except (ValueError, OSError, RuntimeError):
@@ -593,6 +756,7 @@ class MainWindow(QMainWindow):
         self._active_plan = None
         self._job = None
         self._job_identity = None
+        self._finish_queued(outcome, result)
         self.authorized.setChecked(False)
         self._idle()
 
@@ -634,15 +798,19 @@ class MainWindow(QMainWindow):
         self._run_playlist(payload)
 
     def _start_playlist_update(self):
+        payload = self._playlist_update_payload()
+        if payload is not None:
+            self._run_playlist(payload)
+
+    def _playlist_update_payload(self):
         if (self._mode is not None or self._closing or self._playlist_payload is None
                 or self._playlist_scope is None or not self.authorized.isChecked()):
             return
         selected = self._selected_rows()
         if not selected or any(self._playlist_entries[index]["state"] == "conflict" for index in selected):
             return
-        payload = dict(self._playlist_payload, operation="update", selected=selected,
-                       entries=self._playlist_entries, authorized=True, **self._playlist_scope)
-        self._run_playlist(payload)
+        return dict(self._playlist_payload, operation="update", selected=selected,
+                    entries=self._playlist_entries, authorized=True, **self._playlist_scope)
 
     def _start_playlist_export(self):
         if (self._mode is not None or self._closing or not self.playlist_export_button.isEnabled()
@@ -660,6 +828,10 @@ class MainWindow(QMainWindow):
     def _run_playlist(self, payload):
         self._mode = "playlist"
         self._playlist_operation = payload["operation"]
+        self._active_playlist_payload = payload
+        self._playlist_counts = (0, 0)
+        self._playlist_total = (len({payload["entries"][index]["url"] for index in payload["selected"]})
+                                if self._playlist_operation == "update" else None)
         self._playlist_invalid = False
         self._cancel_requested = False
         self._job = None
@@ -712,14 +884,22 @@ class MainWindow(QMainWindow):
                         if not isinstance(raw, str):
                             raise ValueError("Invalid workspace")
                         path = Path(raw)
-                        expected = Path(self._playlist_payload["root"]) / self._playlist_scope["folder"]
+                        expected = Path(self._active_playlist_payload["root"]) / self._active_playlist_payload["folder"]
                         if path.parent != expected or not path.name.startswith("spotdesk-probe-"):
                             raise ValueError("Unexpected workspace")
                     self._job = raw
                 elif "stage" in item:
                     self.status.setText(STAGES.get(item["stage"], "Processing audio"))
                 else:
-                    self.status.setText(f'{item["completed"]} downloaded; {item["skipped"]} verified and skipped.')
+                    completed, skipped = item["completed"], item["skipped"]
+                    previous_completed, previous_skipped = self._playlist_counts
+                    if (type(completed) is not int or type(skipped) is not int
+                            or completed < previous_completed or skipped < previous_skipped
+                            or completed + skipped > self._playlist_total):
+                        raise ValueError("Invalid progress counts")
+                    self._playlist_counts = (completed, skipped)
+                    self.progress.setValue(completed + skipped)
+                    self.status.setText(f"{completed} downloaded; {skipped} verified and skipped.")
             else:
                 raise ValueError("Unexpected playlist event")
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -730,6 +910,7 @@ class MainWindow(QMainWindow):
         operation = self._playlist_operation
         cancelled = self._cancel_requested or self._closing or result.get("event") == "cancelled"
         keep_plan = False
+        outcome = "cancelled" if cancelled else "failed"
         if result.get("code") == "termination_failed":
             self._show_terminal(result)
         elif self._playlist_invalid:
@@ -750,10 +931,11 @@ class MainWindow(QMainWindow):
                     self.status.setText("Playlist analyzed. No files changed.")
                     keep_plan = True
                 else:
-                    root = Path(self._playlist_payload["root"])
-                    destination = Destination(root, tuple(self._playlist_payload["identity"]))
+                    payload = self._active_playlist_payload
+                    root = Path(payload["root"])
+                    destination = Destination(root, tuple(payload["identity"]))
                     destination.check()
-                    folder = root / self._playlist_scope["folder"]
+                    folder = root / payload["folder"]
                     path = Path(result["path"])
                     if (operation == "export" and (path.parent != folder or path.suffix != ".m3u8")
                             or operation == "update" and path != folder):
@@ -762,9 +944,15 @@ class MainWindow(QMainWindow):
                         self.status.setText(f"Exported: {path}")
                         keep_plan = True
                     else:
+                        completed, skipped = result["completed"], result["skipped"]
+                        if (type(completed) is not int or type(skipped) is not int
+                                or (completed, skipped) != self._playlist_counts
+                                or completed + skipped != self._playlist_total):
+                            raise ValueError("Incomplete playlist result")
                         self.status.setText(f'Update completed: {result["completed"]} downloaded; '
                                             f'{result["skipped"]} verified and skipped. Analyze again to refresh.')
                     self._result = folder
+                    outcome = "completed"
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
                 self.status.setText(ERRORS["playlist_failed"])
         else:
@@ -780,6 +968,8 @@ class MainWindow(QMainWindow):
         self._download.deleteLater()
         self._download = None
         self._playlist_operation = None
+        self._active_playlist_payload = None
+        self._finish_queued(outcome, result)
         self.authorized.setChecked(False)
         self._idle()
 
@@ -795,8 +985,12 @@ class MainWindow(QMainWindow):
         self._refresh()
         if self._closing:
             QTimer.singleShot(0, self.close)
+        elif self._queue.pending and not self._queue.paused:
+            QTimer.singleShot(0, self._dispatch_next)
 
     def _cancel(self):
+        if self._queue.active is not None:
+            self._queue.pause()
         if self._mode == "preview":
             self._preview.cancel()
         elif self._mode in ("download", "verify", "playlist"):
@@ -812,15 +1006,25 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self._mode is None:
+            if self._queue.pending and QMessageBox.question(
+                self, "Discard waiting jobs?", "Close SpotDesk and discard the waiting jobs?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._queue.pause()
+            self._queue.discard_pending()
             event.accept()
             return
         event.ignore()
         if not self._closing and QMessageBox.question(
-            self, "Cancel operation?", "Cancel the active operation and close SpotDesk?",
+            self, "Cancel operation?", "Cancel the active operation, discard waiting jobs and close SpotDesk?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes:
             self._closing = True
+            self._queue.discard_pending()
             self._cancel()
             self._refresh()
 
