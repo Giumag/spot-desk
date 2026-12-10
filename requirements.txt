@@ -1,0 +1,3 @@
+# Initial compatibility probe; transitive lock pending.
+spotdl==4.6.0
+PySide6-Essentials==6.12.1

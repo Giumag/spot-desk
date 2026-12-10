@@ -1,0 +1,23 @@
+"""Validate and normalize public Spotify resource URLs."""
+import re
+from urllib.parse import urlsplit
+
+_RESOURCE = re.compile(r"/(track|album|playlist|artist)/([A-Za-z0-9]{22})/?", re.ASCII)
+
+
+def normalize_spotify_link(value: str) -> str:
+    """Return a canonical public resource URL, without sharing parameters."""
+    value = value.strip()
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("Invalid Spotify URL")
+    try:
+        parts = urlsplit(value)
+    except ValueError as exc:
+        raise ValueError("Invalid Spotify URL") from exc
+    if parts.scheme != "https" or parts.netloc.lower() != "open.spotify.com":
+        raise ValueError("Expected an https://open.spotify.com link")
+    match = _RESOURCE.fullmatch(parts.path)
+    if not match:
+        raise ValueError("Expected a track, album, playlist or artist link")
+    kind, resource_id = match.groups()
+    return f"https://open.spotify.com/{kind}/{resource_id}"

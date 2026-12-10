@@ -1,0 +1,1 @@
+"""SpotDesk desktop application."""
