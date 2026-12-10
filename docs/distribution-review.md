@@ -110,7 +110,8 @@ Qt base includes Core, Gui, Widgets, Network and DBus.
 The workflow is a one-time diagnostic using an expiring evidence artifact,
 not part of the production build. It publishes only a report and candidate
 root-level license texts, not source archives or application binaries.
-If rerunning after expiration, regenerate license evidence and use its run ID.
+If rerunning after expiration, regenerate license evidence and update the
+run-id in the diagnostic workflow to the new compatible run.
 
 Archive availability and integrity do not establish that the source is
 complete or corresponds to every native binary. Qt publishes SBOM guidance
@@ -125,6 +126,32 @@ Official archive references:
 - https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/
 - https://dev.freshports.org/devel/pyside6-tools/
 - https://dev.freshports.org/graphics/qt6-svg/
+
+## Verified source availability result
+
+Run 48579358298, job 149268499483 (commit e12e63d), completed
+successfully: all 70 archives passed SHA-256 and archive-read checks
+(286,369,300 total downloaded bytes). Artifact 16420173475 was downloaded
+and inspected. It contains source-availability.json and
+native-notice-candidates.txt, including the missing GPLv3 and LGPLv3
+license texts from PySide/Qt source archives. See
+https://github.com/Giumag/spot-desk/actions/runs/48579358298/artifacts/16420173475
+(expiration 17 December 2026).
+Its ZIP SHA-256 is
+b292833df388bcfa87681583a4f14dbf933fa738c0c4154985c59f7ce51791c0.
+
+The unmodified GPLv3 and LGPLv3 reference texts in docs/licenses/ come
+from Qt Base v6.12.1. They are for preparing notices for the eventual
+combined distribution, not a change to the original MIT source license.
+The source evidence is not a binary release or a complete corresponding-source
+package. Remaining release gates are the actual Qt wheel build/SBOM, native
+library versions and build provenance (including vendored code), notices for
+those exact files, and equivalent durable source access. Freeze the reviewed
+wheel hashes and Python runtime when producing a distributable build; a
+previous build's hashes cannot be inferred. Retest the full frozen downloader
+on authorized controlled audio, verify archive layout and checksums, and
+review platform signing limitations before upload. FFmpeg and Deno are still
+outside the package.
 
 ## Known licensing questions
 
