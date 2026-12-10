@@ -32,9 +32,10 @@ ARTIST = "SpotDesk test fixture"
 
 def generate_audio(path):
     with wave.open(str(path), "wb") as audio:
-        audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        audio.setparams((2, 2, 44100, 0, "NONE", "not compressed"))
         audio.writeframes(b"".join(
-            struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * i / 44100)))
+            struct.pack("<hh", int(12000 * math.sin(2 * math.pi * 440 * i / 44100)),
+                        int(10000 * math.sin(2 * math.pi * 660 * i / 44100)))
             for i in range(88200)
         ))
 
@@ -66,7 +67,7 @@ def check_dependencies():
 
 def check_download(root, server, audio_format, bitrate):
     suffix = "." + audio_format
-    source_url = f"http://127.0.0.1:{server.server_port}/tone.wav"
+    fixture_url = f"http://127.0.0.1:{server.server_port}/tone.wav"
     destination = root / "destination"
     destination.mkdir()
     existing = destination / ("result" + suffix)
@@ -90,7 +91,7 @@ def check_download(root, server, audio_format, bitrate):
             explicit=False, publisher="", url=URL,
             isrc=None if audio_format == "mp3" else "USAAA2600001",
             cover_url=None, copyright_text=None, album_id="fixture",
-            download_url=source_url,
+            download_url=fixture_url,
         )
         with patch.object(download_probe, "initialize_spotify"), \
                 patch.object(Song, "from_url", return_value=song) as metadata:
