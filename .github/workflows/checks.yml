@@ -46,7 +46,9 @@ jobs:
       - name: Check native architecture
         run: python -c "import platform; print(platform.machine()); assert platform.machine().lower() == '${{ matrix.architecture }}'.lower()"
       - name: Install pinned dependencies
-        run: python -m pip install --only-binary=:all: --report pip-candidate.json -r requirements.txt
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple
+          --only-binary=:all: --report pip-candidate.json -r requirements.txt
       - name: Check dependencies
         run: python -m pip check
       - name: Verify native curl security floor
