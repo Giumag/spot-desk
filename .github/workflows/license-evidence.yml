@@ -2,12 +2,10 @@ name: Distribution license evidence
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'tools/collect_license_evidence.py'
-      - 'docs/audited-distributions.json'
-      - '.github/workflows/license-evidence.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -9,7 +9,10 @@ on:
       - 'spotdesk/process_guard.py'
       - 'tools/process_tree_fixture.py'
       - 'tests/test_download_process.py'
-      - '.github/workflows/conversion.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -26,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
+          python-version: '3.13.17'
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
       - name: FFmpeg for Windows CI only

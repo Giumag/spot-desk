@@ -1,0 +1,44 @@
+name: CI maintenance
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ci-maintenance.yml'
+      - 'tools/ci_maintenance.py'
+      - 'tests/test_ci_maintenance.py'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Completed run ID to check for runner-only retry (empty cancels obsolete runs)
+        required: false
+        type: string
+  workflow_run:
+    workflows: [Foundation checks, Controlled download integration, Audio conversion probe, Native packaging probe, Distribution license evidence]
+    branches: [main, 'probe/native-security']
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+  checks: read
+
+concurrency:
+  group: ci-maintenance-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_ci_maintenance.py -v
+      - name: Maintain eligible runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_maintenance.py

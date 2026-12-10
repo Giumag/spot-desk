@@ -2,11 +2,10 @@ name: Source availability evidence
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'tools/check_source_availability.py'
-      - '.github/workflows/source-evidence.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -1,0 +1,43 @@
+# CI policy
+
+Routine main pushes and pull requests run Foundation checks on Windows x64.
+For native macOS checks use Foundation checks > Run workflow > macos (or all
+for both). Relevant main download/worker dependency changes still trigger
+native controlled integration on both targets. Conversion probes are
+triggered by conversion/cancellation changes. Packaging, license evidence,
+source evidence and public metadata are manual to avoid unrelated builds.
+The source evidence workflow is historical and depends on a specific
+expiring artifact; do not run it after expiry without updating its inputs.
+
+Workflows use concurrency per workflow/ref, so new runs supersede old ones.
+Do not start a manual Foundation run on the same ref while an automatic
+run is still needed. The separate CI maintenance workflow can cancel older
+active runs only if a newer run of the same workflow and branch exists at
+the current branch head. It never cancels a current-head run or a different
+workflow. Initial execution cleans up eligible historical duplicates.
+
+Only cancelled, unassigned macos-15 jobs with zero steps and an exact GitHub
+failure annotation for hosted-runner acquisition are eligible for retry.
+A completed current-head run can be retried at most twice (three total
+attempts). Code/test failures, missing annotations, other failure
+annotations, stale commits and manual cancellations are not retried.
+A retry requests just the affected job, not successful Windows jobs.
+The workflow uses repository GITHUB_TOKEN, no extra credentials or paid
+runners. If GitHub suppresses follow-up events for token-triggered reruns,
+use CI maintenance > Run workflow on main with the completed run ID.
+Do not retry a merely queued job. No scheduled polling.
+
+## Before distributing
+
+Native ARM64 validation is mandatory, not a routine development blocker.
+Run Foundation checks, Controlled download integration, Audio conversion
+probe and Native packaging probe on both Windows x64 and macOS ARM64 for
+the final candidate SHA and review actual outcomes and logs. A skipped,
+queued, cancelled or nonexecuted job is not a pass. Review the license,
+source, security and frozen integration gates in distribution-review.md.
+No binary upload or release is enabled by these workflows.
+
+References:
+- https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+- https://docs.github.com/en/rest/actions/workflow-runs
+- https://docs.github.com/en/rest/checks/runs
