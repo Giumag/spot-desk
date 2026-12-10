@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
-from mutagen.mp3 import MP3
+from spotdesk.audio import read_audio, source_url
 
 from spotdesk.download_process import DownloadProcess
 from spotdesk.window import MainWindow
@@ -93,8 +93,9 @@ def check(root, source):
             result = action(window.download_button, "update")
             assert (result["completed"], result["skipped"]) == (1, 1)
             assert a_path.read_bytes() == original
-            assert MP3(a_path).tags["WOAS"].url == a["url"]
-            assert MP3(b_path).tags["WOAS"].url == b["url"]
+            for path, item in ((a_path, a), (b_path, b)):
+                with path.open("rb") as stream:
+                    assert source_url(read_audio(stream, "mp3"), "mp3") == item["url"]
             # Reorder and repeat, without moving or replacing any audio.
             preview([track("B", 1), track("A", 2), track("B", 3)])
             action(window.playlist_plan_button, "plan")
@@ -109,6 +110,27 @@ def check(root, source):
             assert a_path.read_bytes() == original
             print("PASS: real guarded GUI playlist selection, missing-only upstream loopback "
                   "download, verified skip, reorder/repeat and native M3U8 export.", flush=True)
+            window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+            assert not window.download_button.isEnabled()
+            assert not window.playlist_export_button.isEnabled()
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["missing"] * 3
+            flac_path = destination / window._playlist_entries[0]["relative"]
+            assert flac_path.suffix == ".flac" and flac_path.parent != b_path.parent
+            window.table.clearSelection()
+            window.table.selectRow(0)
+            window.authorized.setChecked(True)
+            result = action(window.download_button, "update")
+            assert result["completed"] == 1
+            with flac_path.open("rb") as stream:
+                assert source_url(read_audio(stream, "flac"), "flac") == b["url"]
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "existing"]
+            window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing"] * 3
+            assert a_path.read_bytes() == original
+            print("PASS: GUI format selection, real FLAC download and independent legacy MP3 scope.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()

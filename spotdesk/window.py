@@ -12,8 +12,9 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
-from spotdesk.duplicates import unchanged_existing_mp3
+from spotdesk.duplicates import unchanged_existing_audio
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
@@ -113,7 +114,20 @@ class MainWindow(QMainWindow):
         self.table.setAccessibleName("Previewed tracks")
         layout.addWidget(self.table, 1)
 
-        layout.addWidget(QLabel("Format: MP3 · automatic bitrate (development probe)"))
+        row = QHBoxLayout()
+        self.audio_format = QComboBox()
+        self.audio_format.setAccessibleName("Audio format")
+        for value in BITRATES:
+            self.audio_format.addItem(value.upper() if value != "opus" else "Opus", value)
+        self.bitrate = QComboBox()
+        self.bitrate.setAccessibleName("Conversion bitrate")
+        self.bitrate.setToolTip("Conversion setting only; does not increase source quality. Existing verified files are kept.")
+        self._set_bitrates()
+        row.addWidget(QLabel("Format"))
+        row.addWidget(self.audio_format, 1)
+        row.addWidget(QLabel("Bitrate"))
+        row.addWidget(self.bitrate, 1)
+        layout.addLayout(row)
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = Path.home() / "Music"
@@ -174,7 +188,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.authorized)
         row = QHBoxLayout()
         self.download_button = QPushButton("Download selected track")
-        self.verify_button = QPushButton("Verify existing MP3")
+        self.verify_button = QPushButton("Verify existing file")
         self.playlist_plan_button = QPushButton("Analyze playlist")
         self.playlist_export_button = QPushButton("Export M3U8")
         self.playlist_select_all = QPushButton("Select all")
@@ -203,6 +217,8 @@ class MainWindow(QMainWindow):
         self.link.returnPressed.connect(self._start_preview)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.authorized.toggled.connect(self._refresh)
+        self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
+        self.bitrate.currentIndexChanged.connect(self._audio_settings_changed)
         self.destination.textChanged.connect(self._settings_changed)
         self.preset.currentIndexChanged.connect(self._settings_changed)
         self.filename.currentIndexChanged.connect(self._settings_changed)
@@ -234,6 +250,8 @@ class MainWindow(QMainWindow):
         self.browse.setEnabled(idle)
         playlist = self._source_kind == "playlist"
         has_tracks = bool(self._tracks) if playlist else self._selected() is not None
+        self.audio_format.setEnabled(idle)
+        self.bitrate.setEnabled(idle and bool(BITRATES[self.audio_format.currentData()]))
         self.preset.setEnabled(idle and has_tracks)
         self.advanced_toggle.setEnabled(idle and has_tracks)
         self.advanced_options.setEnabled(idle and has_tracks)
@@ -268,6 +286,30 @@ class MainWindow(QMainWindow):
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
+
+    def _set_bitrates(self):
+        self.bitrate.blockSignals(True)
+        self.bitrate.clear()
+        rates = BITRATES[self.audio_format.currentData()]
+        if rates:
+            self.bitrate.addItem("Automatic", "auto")
+            for rate in rates:
+                self.bitrate.addItem(rate[:-1] + " kbps", rate)
+        else:
+            self.bitrate.addItem("Not applicable", "disable")
+        self.bitrate.blockSignals(False)
+
+    def _audio_format_changed(self):
+        self._set_bitrates()
+        self._audio_settings_changed()
+
+    def _audio_settings_changed(self):
+        if self._mode is None:
+            self.authorized.setChecked(False)
+        self._settings_changed()
+
+    def _audio_options(self):
+        return audio_options(self.audio_format.currentData(), self.bitrate.currentData())
 
     def _set_presets(self, source_kind):
         self._source_kind = source_kind
@@ -310,6 +352,7 @@ class MainWindow(QMainWindow):
                 playlist_name=track.get("list_name"), filename=self.filename.currentData(),
                 numbering=self.numbering.currentData(), all_artists=self.all_artists.isChecked(),
                 split_compilations=self.split_compilations.isChecked(),
+                audio_format=self.audio_format.currentData(),
             )[0]
             text = f"Planned destination: {root / plan.relative}"
             if plan.conflict:
@@ -439,7 +482,9 @@ class MainWindow(QMainWindow):
         self._download.finished.connect(self._download_finished)
         self.status.setText("Starting protected audio operation…")
         self._refresh()
-        self._download.start(track["url"], destination, ffmpeg, authorized=True)
+        audio_format, bitrate = self._audio_options()
+        self._download.start(track["url"], destination, ffmpeg, authorized=True,
+                             audio_format=audio_format, bitrate=bitrate)
 
     def _start_verification(self):
         if self._source_kind == "playlist":
@@ -474,9 +519,10 @@ class MainWindow(QMainWindow):
         self._result = None
         self._download = DownloadProcess(self)
         self._download.finished.connect(self._verification_finished)
-        self.status.setText("Verifying existing MP3…")
+        self.status.setText("Verifying existing audio…")
         self._refresh()
-        self._download.start_verification(destination, plan.relative, track, ffmpeg)
+        self._download.start_verification(destination, plan.relative, track, ffmpeg,
+                                          audio_format=plan.relative.suffix[1:])
 
     def _verification_finished(self, result):
         if result.get("event") == "verified" and (self._cancel_requested or self._closing):
@@ -489,12 +535,13 @@ class MainWindow(QMainWindow):
                         != tuple(expected.parts)):
                     raise ValueError("Unexpected verified path")
                 destination.check()
-                if not unchanged_existing_mp3(destination.root, actual, result["snapshot"]):
+                if not unchanged_existing_audio(destination.root, actual, result["snapshot"],
+                                                audio_format=expected.suffix[1:]):
                     raise ValueError("Verified path changed")
                 destination.check()
                 path = destination.root / actual
                 self._result = path.parent
-                self.status.setText(f"Skipped: existing MP3 verified at {path}. No download performed.")
+                self.status.setText(f"Skipped: existing audio verified at {path}. No download performed.")
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
                 self.status.setText(ERRORS["verification_failed"])
         else:
@@ -526,7 +573,8 @@ class MainWindow(QMainWindow):
                 destination, relative = self._active_plan
                 job = Destination(Path(self._job), tuple(self._job_identity))
                 path, retained = publish_verified(destination, relative, job, result["path"],
-                                                  snapshot=result["snapshot"])
+                                                  snapshot=result["snapshot"],
+                                                  audio_format=relative.suffix[1:])
                 self._result = path.parent
                 message = f"Completed: {path}"
                 if retained:
@@ -566,11 +614,13 @@ class MainWindow(QMainWindow):
             name = self._tracks[0].get("list_name")
             if not isinstance(name, str) or not name.strip():
                 raise ValueError("Missing playlist name")
+            audio_format, bitrate = self._audio_options()
             payload = dict(operation="plan", root=str(destination.root),
                            identity=list(destination.identity), playlist_url=url,
                            state_dir=str(self._playlist_state_dir), tracks=list(self._tracks),
                            playlist_name=name, unavailable_returned=self._unavailable_returned,
-                           ffmpeg=ffmpeg, layout=dict(preset=self.preset.currentData(),
+                           ffmpeg=ffmpeg, bitrate=bitrate,
+                           layout=dict(preset=self.preset.currentData(), audio_format=audio_format,
                                filename=self.filename.currentData(), numbering=self.numbering.currentData(),
                                all_artists=self.all_artists.isChecked(),
                                split_compilations=self.split_compilations.isChecked()))
@@ -645,7 +695,7 @@ class MainWindow(QMainWindow):
                         or self._playlist_entries[index] is not None
                         or item["url"] != normalize_spotify_link(self._tracks[index]["url"])
                         or item["state"] not in {"existing", "missing", "conflict"}
-                        or not _valid_path(item["relative"])
+                        or not _valid_path(item["relative"], audio_format=self._playlist_payload["layout"]["audio_format"])
                         or Path(item["relative"]).parts[0] != self._playlist_scope["folder"]):
                     raise ValueError("Invalid playlist entry")
                 entry = {key: item[key] for key in ("url", "relative", "state", "conflict")}
