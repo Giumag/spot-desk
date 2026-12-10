@@ -4,11 +4,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from mutagen.id3 import ID3, WOAS
+from spotdesk.playlist_scope import PlaylistBusy, playlist_mutation_lock
 from spotdesk.playlist_worker import run_playlist
 from spotdesk.publication import Destination, create_child_directory
 
@@ -149,3 +151,41 @@ class PlaylistWorkerTests(unittest.TestCase):
             download.assert_called_once()
         self.assertEqual(target.read_bytes(), b"sentinel")
         self.assertFalse((self.root / plan["entries"][1]["relative"]).exists())
+
+
+    def test_competing_process_blocks_mutation_and_death_releases_lock(self):
+        plan = self.plan()
+        script = ("import sys; from spotdesk.playlist_scope import playlist_mutation_lock\n"
+                  "with playlist_mutation_lock(sys.argv[1]):\n"
+                  " print('locked', flush=True)\n"
+                  " sys.stdin.read()\n")
+        process = subprocess.Popen([sys.executable, "-c", script, str(self.state)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        try:
+            self.assertEqual(process.stdout.readline().strip(), b"locked")
+            with patch("spotdesk.playlist_worker.download_one") as download:
+                status, events = self.invoke(operation="update", selected=[0],
+                                             authorized=True, ffmpeg="ffmpeg", **plan)
+                self.assertNotEqual(status, 0)
+                self.assertEqual(events[-1]["code"], "playlist_busy")
+                download.assert_not_called()
+            self.assertEqual(list(self.root.iterdir()), [])
+            with self.assertRaises(PlaylistBusy):
+                with playlist_mutation_lock(self.state):
+                    self.fail("Lock acquired twice across processes")
+        finally:
+            process.kill()
+            process.communicate(timeout=10)
+        with playlist_mutation_lock(self.state):
+            self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual((self.state / ".mutation.lock").read_bytes(), b"")
+
+    def test_invalid_lock_is_never_truncated(self):
+        self.state.mkdir()
+        lock = self.state / ".mutation.lock"
+        lock.write_bytes(b"sentinel")
+        with self.assertRaises(ValueError):
+            with playlist_mutation_lock(self.state):
+                self.fail("Unexpected lock accepted")
+        self.assertEqual(lock.read_bytes(), b"sentinel")

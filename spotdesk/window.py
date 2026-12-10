@@ -54,6 +54,7 @@ ERRORS = {
     "existing_unverified": "Existing file could not be verified. No file was changed.",
     "verification_failed": "Could not confirm the existing file or destination. No file was changed.",
     "playlist_changed": "Playlist paths or associations changed. Analyze again before updating.",
+    "playlist_busy": "Another SpotDesk playlist operation is active. Analyze again after it finishes.",
     "playlist_conflict": "Playlist destination conflict. Existing files were not replaced.",
     "playlist_failed": "Could not confirm the playlist operation. Check the destination and analyze again.",
 }

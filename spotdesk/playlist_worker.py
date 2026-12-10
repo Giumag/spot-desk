@@ -3,13 +3,15 @@
 Every download is a fresh upstream worker in the inherited native process
 tree. No shell, no global library scan, no replacement of user files.
 """
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
 import sys
 
 from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
-from spotdesk.playlist_scope import export_m3u8, load_playlist_scope
+from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
+                                     playlist_mutation_lock)
 from spotdesk.publication import Destination, publish_verified
 
 
@@ -62,6 +64,7 @@ def run_playlist(payload, output):
 
     completed = skipped = 0
     operation = None
+    locks = ExitStack()
     try:
         operation = payload["operation"]
         destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
@@ -90,6 +93,8 @@ def run_playlist(payload, output):
         if operation == "export":
             if payload.get("unavailable_returned") != 0:
                 raise ValueError("Playlist metadata incomplete")
+            locks.enter_context(playlist_mutation_lock(scope.state_path.parent))
+            scope.check()
             path, retained = export_m3u8(scope, tracks, ffmpeg, payload["filename"])
             emit("playlist_done", operation=operation, path=str(path), retained=retained)
             return 0
@@ -108,7 +113,10 @@ def run_playlist(payload, output):
         if any(entries[index].state == "conflict" for index in selected):
             emit("error", code="playlist_conflict")
             return 1
-        # Do not activate a new scope until the confirmed plan has been checked.
+        # No writes or lock files before checking consent and the confirmed plan.
+        # Another instance may have changed the association during planning.
+        locks.enter_context(playlist_mutation_lock(scope.state_path.parent))
+        scope.check()
         scope = scope.activate()
         seen = set()
         for index in sorted(selected):
@@ -158,6 +166,9 @@ def run_playlist(payload, output):
         emit("playlist_done", operation=operation, completed=completed, skipped=skipped,
              path=str(scope.child.root))
         return 0
+    except PlaylistBusy:
+        emit("error", code="playlist_busy", completed=completed, skipped=skipped)
+        return 1
     except FileExistsError:
         emit("error", code="playlist_conflict", completed=completed, skipped=skipped)
         return 1
@@ -165,6 +176,8 @@ def run_playlist(payload, output):
             subprocess.SubprocessError):
         emit("error", code="playlist_failed", completed=completed, skipped=skipped)
         return 1
+    finally:
+        locks.close()
 
 
 def main():

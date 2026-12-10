@@ -4,7 +4,9 @@ State files belong in the application's private local settings directory.
 Preview is read-only. Creating a scope and recording an audio file are explicit
 operations. Existing unowned directories and corrupt state fail closed.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass
+import errno
 import hashlib
 import json
 import os
@@ -19,6 +21,68 @@ from spotdesk.playlist_update import (PlaylistEntry, _previous_absent, _valid_pa
                                       plan_playlist_update, render_m3u8)
 from spotdesk.publication import (Destination, _identity, _ordinary, _relative,
                                   create_child_directory, publish_playlist)
+
+
+class PlaylistBusy(RuntimeError):
+    """Another SpotDesk worker owns the application-local mutation lock."""
+
+
+@contextmanager
+def playlist_mutation_lock(state_dir):
+    """Serialize updates and exports across GUI instances.
+
+    The zero-length lock file is never removed or truncated. The OS releases
+    the advisory lock when the worker dies, including forced cancellation.
+    State storage must be application-local, not a shared network directory.
+    This is not a security boundary against a hostile same-account process.
+    """
+    state_dir = Path(state_dir)
+    if not state_dir.is_absolute() or state_dir.resolve() != state_dir:
+        raise ValueError("Invalid local playlist state directory")
+    state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = Destination.capture(state_dir)
+    directory.check()
+    if directory.root != state_dir:
+        raise ValueError("Redirected state directory")
+    path = state_dir / ".mutation.lock"
+    try:
+        before = _ordinary(path.lstat(), directory=False)
+        if before.st_nlink != 1 or before.st_size != 0:
+            raise ValueError("Invalid playlist lock file")
+    except FileNotFoundError:
+        pass
+    flags = (os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+             | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    fd = os.open(path, flags, 0o600)
+    try:
+        opened = _ordinary(os.fstat(fd), directory=False)
+        current = _ordinary(path.lstat(), directory=False)
+        if (opened.st_nlink != 1 or current.st_nlink != 1
+                or opened.st_size != 0 or current.st_size != 0
+                or _identity(opened) != _identity(current)):
+            raise ValueError("Playlist lock file changed")
+        directory.check()
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                raise PlaylistBusy("Another playlist operation is active") from exc
+            raise
+        directory.check()
+        current = _ordinary(path.lstat(), directory=False)
+        if _identity(current) != _identity(opened) or current.st_nlink != 1:
+            raise ValueError("Playlist lock file changed")
+        yield
+    finally:
+        os.close(fd)
 
 
 def _json(value):
@@ -149,6 +213,8 @@ class PlaylistScope:
         # No overwrite. A failure leaves an unowned directory, which is not reused.
         with self.state_path.open("x", encoding="utf-8") as stream:
             stream.write(_json(scope._record({})))
+            stream.flush()
+            os.fsync(stream.fileno())
         scope.check()
         return scope
 
@@ -177,9 +243,12 @@ class PlaylistScope:
         # Atomic replacement of our own application-local record only.
         # Never replace audio, exported playlists or unrecognized state.
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
-                                         dir=self.state_path.parent, delete=False) as stream:
+                                         dir=self.state_path.parent, prefix=".spotdesk-state-",
+                                         suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(_json(self._record(paths)))
+            stream.flush()
+            os.fsync(stream.fileno())
         self.check()
         if not unchanged_existing_mp3(self.destination.root, paths[url], snapshot):
             raise ValueError("Published MP3 changed")

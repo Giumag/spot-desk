@@ -86,3 +86,37 @@ fast-forward; do not manually repeat conversion on the same code. The older
 
 https://github.com/Giumag/spot-desk/actions/runs/48607488009
 https://github.com/Giumag/spot-desk/actions/runs/48606931535
+
+
+## Branch lifecycle and main protection
+
+Use short-lived feature branches and pull requests for significant changes,
+and separate probe branches for technical experiments. Before deleting a
+feature branch, verify its tip is reachable from main and that no unfinished
+work depends on it. Delete the branch ref only, never rewrite history.
+Keep probe branches only while their validation or evidence is still useful.
+The three historical feature branches were verified to have zero commits
+outside main on 10 December 2026.
+
+Recommended zero-cost main ruleset: prevent force pushes and deletion,
+require pull requests for nontrivial changes and require the Windows
+Foundation check when it runs on the PR. Before enforcing a required check
+unconditionally, remove the PR paths filter (or provide an always-running
+gate) so documentation-only changes cannot be stuck pending. Keep the
+native controlled integration and conversion gates mandatory for relevant
+changes; do not make main-only workflows required PR checks until their
+triggers are adjusted. Repository settings require owner access. No rule
+has been activated by this change.
+
+## Native GUI batch evidence (10 December 2026)
+
+Main 1cf724e passed Foundation Windows (81 passed, 16 skipped),
+Controlled download integration 48610777173 on both targets, and Audio
+conversion 48610777160 on both targets. The native GUI loopback test uses
+real protected subprocesses, original spotDL, generated audio, native
+publication, and M3U8 export; metadata retrieval and source matching are
+fixtures. Live external providers and the frozen playlist dispatch remain
+unverified.
+
+https://github.com/Giumag/spot-desk/actions/runs/48610777173
+https://github.com/Giumag/spot-desk/actions/runs/48610777160
