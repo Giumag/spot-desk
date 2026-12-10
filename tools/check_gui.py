@@ -85,6 +85,7 @@ def check():
             window.verify_button.click()
             assert window._mode == "verify"
             assert verify.call_args.args[1] == Path("Fixture", "Other entry.mp3")
+            assert verify.call_args.kwargs == {"audio_format": "mp3"}
             assert not window.download_button.isEnabled()
             assert not window.advanced_options.isEnabled()
             window._download.finished.emit({"event": "error", "code": "existing_unverified"})
@@ -110,6 +111,27 @@ def check():
             assert not window.download_button.isEnabled()
         assert expected.read_bytes() == b"sentinel"
         expected.unlink()
+        assert window.audio_format.currentData() == "mp3"
+        assert window.bitrate.currentData() == "auto"
+        window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+        assert window.path_preview.text().endswith(".flac")
+        assert window.bitrate.currentData() == "disable"
+        assert not window.bitrate.isEnabled()
+        window.audio_format.setCurrentIndex(window.audio_format.findData("opus"))
+        assert window.bitrate.isEnabled()
+        assert window.bitrate.findData("320k") == -1
+        window.authorized.setChecked(True)
+        window.bitrate.setCurrentIndex(window.bitrate.findData("128k"))
+        assert not window.authorized.isChecked()
+        window.authorized.setChecked(True)
+        with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+                patch("spotdesk.window.DownloadProcess.start") as start:
+            window.download_button.click()
+            assert start.call_args.kwargs == {"authorized": True, "audio_format": "opus", "bitrate": "128k"}
+            assert not window.audio_format.isEnabled() and not window.bitrate.isEnabled()
+            window._download.finished.emit({"event": "cancelled"})
+        window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
+        assert window.bitrate.currentData() == "auto"
         window.authorized.setChecked(True)
         window.preset.setCurrentIndex(window.preset.findData("flat"))
         window.preset.setCurrentIndex(window.preset.findData("artist"))
@@ -121,7 +143,8 @@ def check():
                 patch("spotdesk.window.DownloadProcess.start") as start:
             window.download_button.click()
             from spotdesk.publication import Destination
-            start.assert_called_once_with(url, Destination.capture(root), "ffmpeg", authorized=True)
+            start.assert_called_once_with(url, Destination.capture(root), "ffmpeg", authorized=True,
+                                          audio_format="mp3", bitrate="auto")
             assert not window.preview_button.isEnabled()
             assert not window.advanced_toggle.isEnabled()
             assert not window.advanced_options.isEnabled()
@@ -218,6 +241,7 @@ def check():
             assert payload["operation"] == "plan"
             assert payload["layout"]["numbering"] == "playlist"
             assert payload["layout"]["filename"] == "number-title"
+            assert payload["layout"]["audio_format"] == "mp3" and payload["bitrate"] == "auto"
             folder = "SpotDesk-fixture"
             window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": None})
             window._download.event.emit({"event": "playlist_entry", "index": 0, "url": url,
@@ -264,9 +288,21 @@ def check():
                                          "state": "missing", "conflict": None})
             window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
             window.authorized.setChecked(True)
-            window.filename.setCurrentIndex(window.filename.findData("title"))
+            window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
             assert not window.authorized.isChecked()
             assert not window.download_button.isEnabled()
+            assert window._playlist_payload is None
+            window.playlist_plan_button.click()
+            assert start.call_args.args[0]["layout"]["audio_format"] == "flac"
+            assert start.call_args.args[0]["bitrate"] == "disable"
+            window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": None})
+            window._download.event.emit({"event": "playlist_entry", "index": 0, "url": url,
+                                         "relative": folder + "/07 - Synthetic track.flac",
+                                         "state": "missing", "conflict": None})
+            window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
+            assert window._playlist_entries[0]["relative"].endswith(".flac")
+            window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
+            assert window._playlist_payload is None
         window.link.setText(url)
         assert window.numbering.findData("playlist") == -1
         assert window.numbering.currentData() == "auto"

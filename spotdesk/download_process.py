@@ -4,6 +4,7 @@ import sys
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
+from spotdesk.audio import audio_options
 from spotdesk.process_guard import ProcessGuard
 from spotdesk.publication import Destination, _valid_stat_tuple
 
@@ -39,35 +40,39 @@ class DownloadProcess(QObject):
     def busy(self):
         return self._active
 
-    def _command(self, url, destination, ffmpeg):
+    def _command(self, url, destination, ffmpeg, audio_format, bitrate):
         prefix = (["--download-worker"] if getattr(sys, "frozen", False)
                   else ["-m", "spotdesk.download_probe"])
         return sys.executable, [
             *prefix, url, str(destination.root),
-            "--ffmpeg", ffmpeg, "--authorized", "--guarded",
+            "--ffmpeg", ffmpeg, "--format", audio_format, "--bitrate", bitrate,
+            "--authorized", "--guarded",
             "--root-identity", *(str(value) for value in destination.identity),
         ]
 
-    def start(self, url, destination, ffmpeg="ffmpeg", *, authorized=False):
+    def start(self, url, destination, ffmpeg="ffmpeg", *, authorized=False,
+              audio_format="mp3", bitrate=None):
         if not authorized:
             raise ValueError("Confirm permission to download the matching audio source")
         if self._used:
             raise RuntimeError("DownloadProcess is single-use")
         if not isinstance(destination, Destination):
             destination = Destination.capture(destination)
-        program, args = self._command(url, destination, ffmpeg)
+        audio_format, bitrate = audio_options(audio_format, bitrate)
+        program, args = self._command(url, destination, ffmpeg, audio_format, bitrate)
         self._used = self._active = True
         self._process.start(program, args)
 
-    def start_verification(self, destination, relative, track, ffmpeg):
-        """Check an existing local MP3 without creating a download job."""
+    def start_verification(self, destination, relative, track, ffmpeg, *, audio_format="mp3"):
+        """Check existing local audio without creating a download job."""
+        audio_options(audio_format)
         if self._used:
             raise RuntimeError("DownloadProcess is single-use")
         prefix = (["--verify-worker"] if getattr(sys, "frozen", False)
                   else ["-m", "spotdesk.duplicate_worker"])
         payload = json.dumps({
             "root": str(destination.root), "identity": destination.identity,
-            "relative": str(relative),
+            "relative": str(relative), "audio_format": audio_format,
             "track": {"url": track.get("url"), "duration": track.get("duration")},
         })
         self._verification = True

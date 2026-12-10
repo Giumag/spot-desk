@@ -21,7 +21,7 @@ class VerificationWorkerTests(unittest.TestCase):
                        "relative": path.name, "track": {"url": "invalid"}}
             snapshot = _file_snapshot(path.lstat())
             for verified, code, event in ((None, 1, "error"), ((path, snapshot), 0, "verified")):
-                with patch("spotdesk.duplicate_worker.inspect_existing_mp3", return_value=verified):
+                with patch("spotdesk.duplicate_worker.inspect_existing_audio", return_value=verified):
                     output = io.StringIO()
                     self.assertEqual(run_verification(payload, "ffmpeg", output), code)
                     result = json.loads(output.getvalue())
@@ -29,7 +29,7 @@ class VerificationWorkerTests(unittest.TestCase):
                     if verified:
                         self.assertEqual(result["path"], path.name)
                         self.assertEqual(result["snapshot"], list(snapshot))
-            with patch("spotdesk.duplicate_worker.inspect_existing_mp3") as verify:
+            with patch("spotdesk.duplicate_worker.inspect_existing_audio") as verify:
                 output = io.StringIO()
                 invalid = dict(payload, identity=(0, 0))
                 self.assertEqual(run_verification(invalid, "ffmpeg", output), 1)

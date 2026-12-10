@@ -212,3 +212,38 @@ class DownloadProcessTests(unittest.TestCase):
             finally:
                 if "wait" in state:
                     state["context"].__exit__(None, None, None)
+
+    def test_invalid_audio_options_do_not_start_process(self):
+        with tempfile.TemporaryDirectory() as root:
+            controller = DownloadProcess()
+            with self.assertRaises(ValueError):
+                controller.start("invalid", root, authorized=True, audio_format="flac", bitrate="320k")
+            self.assertFalse(controller.busy)
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_guarded_flac_verification(self):
+        from mutagen.flac import FLAC
+        from spotdesk.duplicates import unchanged_existing_audio
+
+        ffmpeg = shutil.which("ffmpeg")
+        self.assertIsNotNone(ffmpeg)
+        url = "https://open.spotify.com/track/" + "B" * 22
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Destination.capture(tmp)
+            path = destination.root / "Existing.flac"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=440:duration=2", "-c:a", "flac",
+                            str(path)], check=True, timeout=15)
+            audio = FLAC(path)
+            audio["woas"] = url
+            audio.save()
+            original = path.read_bytes()
+            controller = DownloadProcess()
+            result = self.run_controller(controller, tmp, start=lambda: controller.start_verification(
+                destination, Path(path.name), {"url": url, "duration": 2}, ffmpeg,
+                audio_format="flac"))
+            self.assertEqual(result["event"], "verified")
+            self.assertTrue(unchanged_existing_audio(destination.root, result["path"], result["snapshot"],
+                                                      audio_format="flac"))
+            self.assertEqual(path.read_bytes(), original)

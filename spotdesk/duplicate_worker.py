@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import sys
 
-from spotdesk.duplicates import inspect_existing_mp3
+from spotdesk.audio import audio_options
+from spotdesk.duplicates import inspect_existing_audio
 from spotdesk.publication import Destination
 
 
@@ -20,7 +21,9 @@ def run_verification(payload, ffmpeg, output):
             raise ValueError("Invalid destination")
         destination = Destination(root, tuple(identity))
         destination.check()
-        result = inspect_existing_mp3(root, payload["relative"], payload["track"], ffmpeg)
+        audio_format, _ = audio_options(payload.get("audio_format", "mp3"))
+        result = inspect_existing_audio(root, payload["relative"], payload["track"], ffmpeg,
+                                        audio_format=audio_format)
         destination.check()
         if result is None:
             emit("error", code="existing_unverified")
