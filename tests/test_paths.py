@@ -114,3 +114,19 @@ class PathTests(unittest.TestCase):
                 plan_paths(tmp, [dict(TRACK, title="x" * 230)], "track")
         with self.assertRaises(ValueError):
             relative_path(TRACK, "track", filename="../bad")
+
+    def test_formats_keep_names_and_collisions_separate(self):
+        for fmt in ("mp3", "m4a", "flac", "wav", "ogg", "opus"):
+            with self.subTest(format=fmt), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                expected = "Singer - Song." + fmt
+                self.assertEqual(relative_path(TRACK, "track", audio_format=fmt).name, expected)
+                path = root / expected
+                path.write_bytes(b"existing")
+                self.assertEqual(plan_paths(root, [TRACK], "track", audio_format=fmt)[0].conflict,
+                                 "existing_path")
+                other = "flac" if fmt == "mp3" else "mp3"
+                self.assertIsNone(plan_paths(root, [TRACK], "track", audio_format=other)[0].conflict)
+                self.assertEqual(path.read_bytes(), b"existing")
+        with self.assertRaises(ValueError):
+            relative_path(TRACK, "track", audio_format="../mp3")

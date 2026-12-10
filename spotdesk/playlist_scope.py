@@ -14,7 +14,8 @@ from pathlib import Path
 import tempfile
 import uuid
 
-from spotdesk.duplicates import inspect_existing_mp3, unchanged_existing_mp3
+from spotdesk.audio import audio_options
+from spotdesk.duplicates import inspect_existing_audio, unchanged_existing_audio
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import _key, available_presets
 from spotdesk.playlist_update import (PlaylistEntry, _previous_absent, _valid_path,
@@ -124,24 +125,29 @@ def _read_state(path):
     return record
 
 
-def _layout(preset, filename, numbering, all_artists, split_compilations):
+def _layout(preset, filename, numbering, all_artists, split_compilations, audio_format):
+    audio_options(audio_format)
     if (preset not in available_presets("playlist")
             or filename not in {"auto", "title", "artist-title", "number-title", "number-artist-title"}
             or numbering not in {"auto", "album", "playlist", "none"}
             or type(all_artists) is not bool or type(split_compilations) is not bool):
         raise ValueError("Invalid playlist layout")
-    return dict(preset=preset, filename=filename, numbering=numbering,
-                all_artists=all_artists, split_compilations=split_compilations)
+    layout = dict(preset=preset, filename=filename, numbering=numbering,
+                  all_artists=all_artists, split_compilations=split_compilations)
+    # Omit the default to preserve the exact legacy MP3 scope hash and record.
+    if audio_format != "mp3":
+        layout["audio_format"] = audio_format
+    return layout
 
 
-def _paths(record, folder):
+def _paths(record, folder, *, audio_format="mp3"):
     if not isinstance(record, dict):
         raise ValueError("Invalid playlist paths")
     result = {}
     seen = set()
     for url, raw in record.items():
         if (not isinstance(url, str) or normalize_spotify_link(url) != url or "/track/" not in url
-                or not isinstance(raw, str) or not _valid_path(raw)):
+                or not isinstance(raw, str) or not _valid_path(raw, audio_format=audio_format)):
             raise ValueError("Invalid playlist association")
         path = Path(raw)
         if len(path.parts) < 2 or path.parts[0] != folder:
@@ -164,6 +170,10 @@ class PlaylistScope:
     key: str
     child: Destination | None
     previous_paths: dict
+
+    @property
+    def audio_format(self):
+        return self.layout.get("audio_format", "mp3")
 
     def _record(self, paths):
         return {"version": 1, "key": self.key, "folder": self.folder,
@@ -192,7 +202,7 @@ class PlaylistScope:
                 raise ValueError("Playlist association changed; reload before proceeding")
 
     def plan(self, tracks, ffmpeg, *, playlist_name):
-        """Read-only; call from a protected worker because MP3s are decoded."""
+        """Read-only; call from a protected worker because audio is decoded."""
         self.check()
         entries = plan_playlist_update(self.destination.root, tracks, ffmpeg,
                                        playlist_name=playlist_name,
@@ -230,16 +240,20 @@ class PlaylistScope:
         url = normalize_spotify_link(track.get("url") or "")
         candidate = Path(relative)
         paths = {**self.previous_paths, url: candidate}
-        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder)
+        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder,
+               audio_format=self.audio_format)
         previous = self.previous_paths.get(url)
-        if previous is not None and previous != candidate and not _previous_absent(self.destination.root, previous):
+        if (previous is not None and previous != candidate
+                and not _previous_absent(self.destination.root, previous, audio_format=self.audio_format)):
             raise ValueError("Previous association still exists")
-        verified = inspect_existing_mp3(self.destination.root, candidate, track, ffmpeg)
+        verified = inspect_existing_audio(self.destination.root, candidate, track, ffmpeg,
+                                          audio_format=self.audio_format)
         if verified is None:
-            raise ValueError("Published MP3 could not be verified")
+            raise ValueError("Published audio could not be verified")
         actual, snapshot = verified
         paths[url] = actual.relative_to(self.destination.root)
-        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder)
+        _paths({key: value.as_posix() for key, value in paths.items()}, self.folder,
+               audio_format=self.audio_format)
         # Atomic replacement of our own application-local record only.
         # Never replace audio, exported playlists or unrecognized state.
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
@@ -250,8 +264,9 @@ class PlaylistScope:
             stream.flush()
             os.fsync(stream.fileno())
         self.check()
-        if not unchanged_existing_mp3(self.destination.root, paths[url], snapshot):
-            raise ValueError("Published MP3 changed")
+        if not unchanged_existing_audio(self.destination.root, paths[url], snapshot,
+                                        audio_format=self.audio_format):
+            raise ValueError("Published audio changed")
         os.replace(temporary, self.state_path)
         updated = PlaylistScope(self.destination, self.playlist_url, self.layout, self.folder,
                                 self.state_path, self.key, self.child, paths)
@@ -261,7 +276,7 @@ class PlaylistScope:
 
 def load_playlist_scope(destination, playlist_url, state_dir, *, preset="auto",
                         filename="auto", numbering="auto", all_artists=False,
-                        split_compilations=False):
+                        split_compilations=False, audio_format="mp3"):
     """Reconcile a canonical playlist ID, captured root, and exact layout.
 
     The dedicated folder is stable across playlist renames. No state or folder
@@ -271,7 +286,7 @@ def load_playlist_scope(destination, playlist_url, state_dir, *, preset="auto",
     url = normalize_spotify_link(playlist_url)
     if "/playlist/" not in url:
         raise ValueError("Expected playlist URL")
-    layout = _layout(preset, filename, numbering, all_artists, split_compilations)
+    layout = _layout(preset, filename, numbering, all_artists, split_compilations, audio_format)
     folder = "SpotDesk-" + url.rsplit("/", 1)[1] + "-" + _digest([url, layout])[:12]
     key = _digest([str(destination.root), list(destination.identity), url, layout])
     state_path = Path(state_dir) / (key + ".json")
@@ -286,7 +301,7 @@ def load_playlist_scope(destination, playlist_url, state_dir, *, preset="auto",
                 or any(type(value) is not int for value in record["identity"])):
             raise ValueError("Invalid playlist scope record")
         child = Destination(destination.root / folder, tuple(record["identity"]))
-        previous_paths = _paths(record["paths"], folder)
+        previous_paths = _paths(record["paths"], folder, audio_format=audio_format)
     scope = PlaylistScope(destination, url, layout, folder, state_path, key, child, previous_paths)
     scope.check()
     return scope
@@ -314,7 +329,8 @@ def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
         relative = scope.previous_paths.get(url)
         if relative is None:
             raise ValueError("Playlist contains unresolved tracks")
-        verified = inspect_existing_mp3(scope.destination.root, relative, track, ffmpeg)
+        verified = inspect_existing_audio(scope.destination.root, relative, track, ffmpeg,
+                                          audio_format=scope.audio_format)
         if verified is None:
             raise ValueError("Playlist contains unverified tracks")
         actual, snapshot = verified
@@ -327,7 +343,7 @@ def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
         entries.append(PlaylistEntry(url, relative_to_scope, "existing"))
     if not entries:
         raise ValueError("Playlist contains no tracks")
-    data = render_m3u8(entries)
+    data = render_m3u8(entries, audio_format=scope.audio_format)
     scope.check()
     job = create_child_directory(scope.child, "spotdesk-probe-" + uuid.uuid4().hex)
     staged = job.root / "result.m3u8"
@@ -338,7 +354,8 @@ def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
         os.fsync(stream.fileno())
     scope.check()
     job.check()
-    if not all(unchanged_existing_mp3(scope.destination.root, relative, snapshot)
+    if not all(unchanged_existing_audio(scope.destination.root, relative, snapshot,
+                                        audio_format=scope.audio_format)
                for relative, snapshot in snapshots.items()):
         raise ValueError("Playlist audio changed before export")
     snapshot = _file_snapshot(_ordinary(staged.lstat(), directory=False))
