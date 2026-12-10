@@ -287,3 +287,63 @@ https://github.com/python-pillow/Pillow/releases
 Pillow is a release blocker until the exact bundled native decoder is shown
 to be fixed or absent. No public application artifact is authorized. This is
 in addition to the existing license and corresponding-source gate.
+
+## Windows wheel provenance: candidate a1d0f0c
+
+Run 48586004034, job 149292514972 passed Windows foundation checks (24
+executed, one skipped) and the native curl version check. Actual libcurl
+reported 8.23.0-IMPERSONATE, Brotli 1.2.1, curl-impersonate 2.3.1,
+BoringSSL, zlib 1.3.1, zstd 1.5.7, c-ares 1.34.9, WinIDN, nghttp2 1.63.0,
+ngtcp2 1.20.0 and nghttp3 1.15.0. Run 48586003844 passed controlled
+integration on both architectures. This does not establish live SoundCloud
+compatibility or frozen download behavior. The macOS foundation job is
+not yet a pass.
+
+Artifact 16422639638 was downloaded, opened and independently SHA-256
+verified: 33132c088392d18a051a48f4ebe6c8220321cc91ea993aba61cb4488861eabc8.
+https://github.com/Giumag/spot-desk/actions/runs/48586004034/artifacts/16422639638
+It expires on 17 December 2026. pip-candidate.json records the actual
+Windows installation, not the earlier frozen build. Selected wheel hashes:
+
+- PySide6 Essentials 6.12.1 win_amd64: b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea
+- Shiboken6 6.12.1 win_amd64: 2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff
+- curl_cffi 0.17.0 win_amd64: 4c3993c7df155d622869b82a56adb018440587fd3faffeaf8d01cc016d2e1357
+- soundcloud-v2 1.6.2: d2f6928d7d2a4c439e64daae3cdb8b45d50bd41b12fa7a8b290c07dad04add18
+- Pillow 13.0.0 win_amd64: 9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42
+
+PySide6's Windows CycloneDX SBOM describes a Release build (MSVC 19.44.35227.0,
+CMake 4.3.2, build timestamp 27 November 2026), including Qt 6.12.1 bindings
+with GPL-3.0-only among their licensing options. Its SPDX external document
+references identify exact Qt native builds. GitHub upstream commit lookups
+confirmed both the abbreviated commits and the matching v6.12.1 tags:
+- qtbase 5af1a37e31a869cd6eb8a73d82e2c71a450e6634
+  https://github.com/qt/qtbase/tree/5af1a37e31a869cd6eb8a73d82e2c71a450e6634
+- qtsvg ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00
+  https://github.com/qt/qtsvg/tree/ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00
+
+This strengthens source-version matching for these Windows Qt modules.
+The external qtbase SPDX document identifier carries SHA1
+8c005e709e0bdb92e1bb0f0d78c1859853b1a342, and qtsvg carries SHA1
+3592234ab66664c49b22a4747e745bea7dbb2a1f. Retrieve matching native SBOMs
+or equivalent exact build records; PySide6's own SBOM does not enumerate
+all Qt native third-party libraries. The qtbase SPDX identifier could not
+be retrieved during this review. Qt imageformats plugin provenance and
+macOS must still be resolved separately.
+
+Pillow's Windows CycloneDX SBOM names PIL._imagingft as the optional
+FreeType rendering extension, with dependencies FreeType 2.14.3 (FTL),
+FriBiDi 1.0.17 (LGPL-2.1-or-later), HarfBuzz 14.5.0 (MIT), and raqm.
+Runtime feature reporting confirms FreeType 2.14.3. The SBOM does not
+mention Brotli, which does not establish its absence. Upstream issue
+10337 connects the bundled Brotli decoder to FreeType/WOFF2; PR 10340
+updates Brotli to 1.2.1 but is not yet a stable release.
+https://github.com/python-pillow/Pillow/issues/10337
+https://github.com/python-pillow/Pillow/pull/10340
+A targeted option to investigate is excluding the optional Pillow font
+extension and its exclusively associated native code from the frozen
+diagnostic bundle, only if actual import/dependency tracing and tests
+prove that SpotDesk's cover-art/metadata functions work and no vulnerable
+decoder remains. This is not approved or implemented yet. Do not remove
+Qt font rendering or downgrade Pillow merely to shrink the inventory.
+Otherwise use a verified upstream fixed wheel or a reproducible patched
+upstream build. No distribution clearance has been established.
