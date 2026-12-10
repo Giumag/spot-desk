@@ -38,6 +38,8 @@ jobs:
         run: python -c "import platform; assert platform.machine().lower() == '${{ matrix.architecture }}'.lower()"
       - run: python -m pip install -r requirements.txt
       - run: python -m pip check
+      - name: Verify native curl security floor
+        run: python tools/check_curl_runtime.py
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.6.0
@@ -55,5 +57,7 @@ jobs:
           if ! command -v ffmpeg || ! command -v ffprobe; then
             brew install ffmpeg
           fi
+      - name: Verify existing MP3 classification with synthetic audio
+        run: python -m unittest discover -s tests -p test_duplicates.py -v
       - name: Download generated audio over loopback and validate MP3
         run: python -m tools.check_download

@@ -1,5 +1,7 @@
 # Version snapshot from Foundation checks run 48553153399 (Windows x64 and macOS ARM64).
 # Both environments returned identical pip freeze output. Not a hash-verified lock.
+# curl_cffi and soundcloud-v2 updated to the pair exercised by candidate a1d0f0c;
+# live SoundCloud compatibility remains unverified.
 Deprecated==3.0.1
 Jinja2==3.1.6
 MarkupSafe==3.0.4
@@ -18,7 +20,7 @@ cffi==2.1.1
 charset-normalizer==3.5.3
 click==8.5.1
 colorama==0.4.6
-curl_cffi==0.15.0
+curl_cffi==0.17.0
 dacite==1.9.3
 datastar-py==1.0.3
 dnspython==2.9.2
@@ -46,7 +48,7 @@ redis==8.2.0
 requests==2.34.2
 rich==13.9.4
 shiboken6==6.12.1
-soundcloud-v2==1.7.0
+soundcloud-v2==1.6.2
 soupsieve==4.1.4
 spotapi==1.2.8
 spotdl==4.6.0

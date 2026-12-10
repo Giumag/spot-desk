@@ -471,3 +471,17 @@ https://github.com/Giumag/spot-desk/actions/runs/48590624690/job/149332485828
 This result is for the isolated frozen fixture, not the current main GUI
 organized-publication implementation or a release. Candidate dependency
 pins and fixture changes are not merged. No public binary is authorized.
+
+## Candidate dependency pair adopted for development
+
+The development constraints now use curl_cffi 0.17.0 and soundcloud-v2 1.6.2,
+matching candidate a1d0f0c. Both native Foundation and controlled integration
+jobs passed on that branch (48586004034 and 48586003844); frozen fixture checks
+also passed on Windows and macOS ARM64. Main now runs the existing native curl
+Brotli regression check in Foundation and controlled integration. The latter
+also exercises existing-MP3 classification using synthetic audio and FFmpeg.
+These checks on main remain pending until its own CI completes. No temporary
+trigger, frozen fixture entry point, or packaging exclusion is merged. This
+is not distribution clearance: live SoundCloud matching is unverified, the
+Pillow/Qt/MSVC/native provenance and corresponding-source gates remain open,
+and the actual release configuration must be validated on both platforms.
