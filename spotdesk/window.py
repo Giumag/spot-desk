@@ -836,7 +836,6 @@ class MainWindow(QMainWindow):
         self._job = None
         self._job_identity = None
         self._finish_queued(outcome, result)
-        self.authorized.setChecked(False)
         self._idle()
 
     def _start_playlist_plan(self):
@@ -911,9 +910,6 @@ class MainWindow(QMainWindow):
         self._mode = "playlist"
         self._playlist_operation = payload["operation"]
         self._active_playlist_payload = payload
-        if self._playlist_operation == "update":
-            self._clear_playlist_plan()
-            self.authorized.setChecked(False)
         self._playlist_counts = (0, 0)
         self._playlist_total = (len({payload["entries"][index]["url"] for index in payload["selected"]})
                                 if self._playlist_operation == "update" else None)
@@ -927,6 +923,9 @@ class MainWindow(QMainWindow):
         self.status.setText({"plan": "Analyzing local playlist files…",
                              "update": "Rechecking selected tracks…",
                              "export": "Verifying playlist for export…"}[self._playlist_operation])
+        if self._playlist_operation == "update":
+            self._clear_playlist_plan()
+            self.authorized.setChecked(False)
         self._refresh()
         self._download.start_playlist(payload)
 
@@ -1055,7 +1054,8 @@ class MainWindow(QMainWindow):
         self._playlist_operation = None
         self._active_playlist_payload = None
         self._finish_queued(outcome, result)
-        self.authorized.setChecked(False)
+        if operation != "update":
+            self.authorized.setChecked(False)
         self._idle()
 
     def _show_terminal(self, result):
