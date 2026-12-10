@@ -1,0 +1,71 @@
+"""Entry point for the development packaging probe and worker dispatch."""
+import multiprocessing
+import sys
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--preview-worker":
+        del sys.argv[1]
+        from spotdesk.worker import main as worker_main
+
+        return worker_main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--download-worker":
+        del sys.argv[1]
+        from spotdesk.download_probe import main as worker_main
+
+        return worker_main()
+    if sys.argv[1:] == ["--smoke"]:
+        return smoke()
+    print("SpotDesk development build; use --smoke for offline diagnostics.")
+    return 0
+
+
+def smoke():
+    import tempfile
+    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication, QLabel
+    from spotdl._version import __version__
+    from spotdl.download.downloader import Downloader
+    from spotdl.utils.search import get_simple_songs
+    from spotdesk.preview_process import PreviewProcess
+    from spotdesk.download_process import DownloadProcess
+
+    app = QApplication([])
+    label = QLabel("SpotDesk packaging smoke test")
+    label.show()
+    app.processEvents()
+    label.close()
+    print(f"Qt Widgets and spotDL {__version__} imports OK", flush=True)
+
+    def verify(controller, start, expected):
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        results = []
+        controller.finished.connect(lambda result: (results.append(result), loop.quit()))
+        start()
+        if not results:
+            timer.start(20000)
+            loop.exec()
+        timer.stop()
+        if controller.busy:
+            controller.cancel()
+            controller._process.waitForFinished(5000)
+        if len(results) != 1 or results[0].get("code") != expected:
+            raise RuntimeError(f"Worker dispatch failed: {results}")
+
+    preview = PreviewProcess()
+    verify(preview, lambda: preview.start("invalid"), "invalid_link")
+    print("Preview worker dispatch OK", flush=True)
+    with tempfile.TemporaryDirectory() as root:
+        download = DownloadProcess()
+        verify(download, lambda: download.start("invalid", root, authorized=True),
+               "invalid_input")
+    print("Protected download worker dispatch OK", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    raise SystemExit(main())

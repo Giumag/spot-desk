@@ -48,6 +48,10 @@ Run `python tools/check_conversion.py` in the development virtual environment wi
 
 The native process guard uses an isolated process session on macOS and a parent-owned kill-on-close Windows Job Object with explicit termination. A startup handshake prevents the worker from spawning children before the parent authorizes it. The offline unit test launches a protected Qt worker that spawns a real listening child on loopback; it checks that cancelling the worker also stops the child. On Windows, the test verifies the exact child's Job Object membership and waits for its native process handle to signal termination; on macOS, it checks that the listening child stops accepting connections. The development-only DownloadProcess controller now starts the download probe using the startup handshake and exposes stage and terminal events. An additional conversion CI test runs real FFmpeg on a synthetic signal and cancels it through this controller. Unexpected worker exits on macOS, application shutdown, final publication races and temporary-file cleanup remain to be addressed before production use.
 
+## Native packaging probe (not a release)
+
+Use `python -m pip install -r requirements-build.txt` and `python tools/build_probe.py` from the repository root in the development virtual environment. The pinned PyInstaller candidate builds a native console onedir executable in dist/SpotDeskProbe. Run that executable with `--smoke` to check Qt Widgets, spotDL imports, frozen preview worker dispatch and protected download worker dispatch without external audio access. The CI runs the binary outside the source directory. No installer, external-binary provisioning, signing or distribution artifacts are provided by this probe. Native package size and build-dependency resolution are recorded in CI.
+
 ## License
 
 SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries.

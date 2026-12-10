@@ -36,8 +36,10 @@ class DownloadProcess(QObject):
         return self._active
 
     def _command(self, url, destination, ffmpeg):
+        prefix = (["--download-worker"] if getattr(sys, "frozen", False)
+                  else ["-m", "spotdesk.download_probe"])
         return sys.executable, [
-            "-m", "spotdesk.download_probe", url, destination,
+            *prefix, url, destination,
             "--ffmpeg", ffmpeg, "--authorized", "--guarded",
         ]
 

@@ -33,6 +33,8 @@ class PreviewProcess(QObject):
         return self._active
 
     def _command(self, url):
+        if getattr(sys, "frozen", False):
+            return sys.executable, ["--preview-worker", "preview", url]
         return sys.executable, ["-m", "spotdesk.worker", "preview", url]
 
     def start(self, url):

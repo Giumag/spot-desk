@@ -1,0 +1,45 @@
+name: Native packaging probe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'requirements-build.txt'
+      - 'tools/build_probe.py'
+      - 'spotdesk/__main__.py'
+      - '.github/workflows/package-probe.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            executable: SpotDeskProbe.exe
+          - os: macos-15
+            executable: SpotDeskProbe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m pip check
+      - run: python -m pip freeze
+      - run: python tools/build_probe.py
+      - name: Run frozen probe from outside source directory
+        shell: bash
+        run: |
+          binary="$PWD/dist/SpotDeskProbe/${{ matrix.executable }}"
+          cd "$RUNNER_TEMP"
+          "$binary" --smoke
+      - name: Record onedir size
+        run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"
