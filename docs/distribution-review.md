@@ -347,3 +347,40 @@ decoder remains. This is not approved or implemented yet. Do not remove
 Qt font rendering or downgrade Pillow merely to shrink the inventory.
 Otherwise use a verified upstream fixed wheel or a reproducible patched
 upstream build. No distribution clearance has been established.
+
+## Native ARM64 candidate result and frozen follow-up
+
+Foundation run 48586004034, attempt 2, macOS job 149304221283 passed
+(24 tests executed, one skipped), GUI and CLI smoke tests and native curl
+Brotli 1.2.1 / curl-impersonate 2.3.1. CI maintenance run 48589207334
+confirmed a runner-acquisition cancellation and requested only the
+macOS retry. Both platforms have now passed foundation and controlled
+integration on candidate a1d0f0c. Live SoundCloud compatibility remains
+unverified; these are not frozen or distribution tests.
+
+ARM64 artifact 16425873281 was downloaded, opened, CRC checked and SHA-256
+verified: 9b149337e0b13ed9787385730d3fffb246fe67fa5d8efc9abc6242fc83b3ae97.
+https://github.com/Giumag/spot-desk/actions/runs/48586004034/artifacts/16425873281
+The installed Pillow 13.0.0 wheel explicitly lists
+PIL/.dylibs/libbrotlicommon.1.2.0.dylib,
+PIL/.dylibs/libbrotlidec.1.2.0.dylib and
+PIL/.dylibs/libfreetype.6.dylib. The vulnerable version is therefore not
+merely inferred from an upstream recipe on macOS. Qt SBOM external
+references identify qtbase 5af1a37e and qtsvg ce2d978 on macOS too;
+their respective external document SHA1 values are
+65290f9dfa9c6970efb2a47e7ee84d54615d499b and
+5656724a4de17501735c7385759721435edc57f6. Native external SBOMs and
+redistribution review remain incomplete.
+
+An isolated follow-up branch probe/frozen-download at b4f40a6 starts from
+main ce953da and uses the candidate pins. It tests a CI-only executable
+with PIL._imagingft excluded, generated audio and JPEG served over loopback,
+real MP3/ID3/cover byte checks, existing-file preservation and native curl
+version inside the executable. Windows-only push run 48589675093 avoids
+an extra macOS runner until the initial result is known. No app binaries
+are uploaded. The regular entry point is not changed. Physical exclusion
+is not proof of absence of statically linked decoders. Qt's bundled
+FreeType recipe at v6.12.1 omits Brotli linkage and ftoption.h leaves
+FT_CONFIG_OPTION_USE_BROTLI disabled; exact Qt build configuration still
+needs verification. Pillow stable is still 13.0.0 as checked via upstream
+releases on 10 December 2026.
