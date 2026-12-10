@@ -5,6 +5,7 @@ on:
     paths:
       - 'spotdesk/**'
       - 'tests/**'
+      - 'tools/process_tree_fixture.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
@@ -12,6 +13,7 @@ on:
     paths:
       - 'spotdesk/**'
       - 'tests/**'
+      - 'tools/process_tree_fixture.py'
       - 'requirements.txt'
       - 'constraints.txt'
       - '.github/workflows/checks.yml'

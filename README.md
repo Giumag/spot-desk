@@ -44,6 +44,10 @@ The probe accepts a single authorized Spotify track and an existing destination 
 
 Run `python tools/check_conversion.py` in the development virtual environment with FFmpeg and FFprobe on PATH. It generates a two-second WAV tone and exercises upstream spotDL conversion for MP3, M4A, FLAC, WAV, Ogg Vorbis and Opus. It checks codecs, duration, decodability and conversion callbacks; no external audio is retrieved. The dedicated CI workflow installs FFmpeg via the runner's package manager and logs the actual version. On macOS, the regular Homebrew FFmpeg 9.1 build failed Ogg Vorbis conversion because libvorbis was absent (run 48561910512); the workflow now selects ffmpeg-full explicitly. On Windows, the Gyan 9.1 essentials build passed all six conversions. These CI binaries are not release dependencies or a pinned installer design.
 
+## Process-tree cancellation probe
+
+The native process guard uses an isolated process session on macOS and a kill-on-close Windows Job Object. The offline unit test launches a protected Qt worker that spawns a real listening child on loopback; it checks that cancelling the worker also stops the child. This is a development probe, not yet connected to the download workflow. Startup races, unexpected exits, cleanup and cancellation while FFmpeg is active require separate verification.
+
 ## License
 
 SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries.
