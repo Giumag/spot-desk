@@ -37,7 +37,34 @@ metadata declare LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only, but the
 audit found only the commercial license reference among their candidate
 license files. Obtain the actual applicable open-source texts and source
 provenance before distribution. spotapi and spotipyFree also require
-review of their actual license texts. The macOS inventory was still queued.
+review of their actual license texts. Both architectures were subsequently audited successfully in run 48576743970 (commit e13d808).
+
+## Corrected native build evidence
+
+Run 48576743970 (e13d808), Python 3.13.17, PyInstaller 6.22.3:
+- Windows job 149259205682: smoke and audit pass, 3,623 PYZ modules,
+  67 attributed distributions, 335 unattributed entries (including Python
+  stdlib), 165,739,781 bytes. No unmatched native files outside approved roots.
+  MySQL and Temurin DLLs are absent; Python's own OpenSSL, SQLite, libffi and
+  MSVC runtime files still need exact license/provenance review.
+- macOS job 149259206208: smoke and audit pass, 3,603 PYZ modules,
+  66 attributed distributions, 374 unattributed entries, 224,210,886 bytes.
+  Unattributed native libraries originate in the Python framework, including
+  OpenSSL and ncurses. Qt Core, Gui, Network, Svg and Widgets are present on
+  both targets, with QtDBus additionally present on macOS; inspect plugins too.
+- No missing TOC entries on either platform; no artifacts were uploaded.
+- Foundation checks at 377f122: Windows pass (24 executed, 1 skip);
+  macOS job cancelled, not a test failure or pass.
+
+The audited Python distribution names and versions are retained in
+audited-distributions.json. The separate license-evidence workflow collects
+notice candidates and PyPI release source links with hashes without rebuilding
+or uploading the app. It records new installation wheel origins; these hashes
+cannot retroactively prove the prior binary's wheel hashes. Source links are
+candidates, not legal clearance. Inspect the exact Qt and native components
+separately. Upstream PySide 6.12.1 source is listed at
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/
+and must be matched to the actual wheel and Qt module builds.
 
 ## Known licensing questions
 

@@ -1,0 +1,540 @@
+{
+  "commit": "e13d80834ebae91bb86780b304c0508d4195a21f",
+  "run": 48576743970,
+  "windows": [
+    {
+      "requirement": "annotated-doc==0.0.7",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "annotated-types==0.8.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "anyio==4.16.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "beautifulsoup4==4.15.0",
+      "declared_license": "MIT License"
+    },
+    {
+      "requirement": "brotli==1.2.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "certifi==2026.11.20",
+      "declared_license": "MPL-2.0"
+    },
+    {
+      "requirement": "cffi==2.1.1",
+      "declared_license": "MIT-0"
+    },
+    {
+      "requirement": "charset-normalizer==3.5.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "click==8.5.1",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "colorama==0.4.6",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "curl_cffi==0.15.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "dacite==1.9.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "datastar-py==1.0.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "Deprecated==3.0.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "dnspython==2.9.2",
+      "declared_license": "ISC"
+    },
+    {
+      "requirement": "fastapi==0.166.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "h11==0.16.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "idna==3.21",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "jaconv==0.5.0",
+      "declared_license": "MIT License"
+    },
+    {
+      "requirement": "Jinja2==3.1.6",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "markdown-it-py==4.3.0",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "MarkupSafe==3.0.4",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "mdurl==0.1.2",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "mutagen==1.48.1",
+      "declared_license": "GPL-2.0-or-later"
+    },
+    {
+      "requirement": "opentelemetry-api==1.46.1",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "packaging==26.4",
+      "declared_license": "Apache-2.0 OR BSD-2-Clause"
+    },
+    {
+      "requirement": "pillow==13.0.0",
+      "declared_license": "MIT-CMU"
+    },
+    {
+      "requirement": "pycparser==3.12",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "pycryptodomex==3.24.2",
+      "declared_license": "BSD, Public Domain"
+    },
+    {
+      "requirement": "pydantic==2.14.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "pydantic_core==2.50.5",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "Pygments==2.21.0",
+      "declared_license": "BSD-2-Clause"
+    },
+    {
+      "requirement": "pyinstaller==6.22.3",
+      "declared_license": "GPLv2-or-later with a special exception which allows to use PyInstaller to build and distribute non-free programs (including commercial ones)"
+    },
+    {
+      "requirement": "pykakasi==2.3.0",
+      "declared_license": "GPL-3.0-or-later"
+    },
+    {
+      "requirement": "pymongo==4.20.2",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "PyOTP==2.12.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "PySide6_Essentials==6.12.1",
+      "declared_license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+    },
+    {
+      "requirement": "python-dateutil==4.0.0",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "python-multipart==0.0.34",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "python-slugify==8.0.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "RapidFuzz==3.14.7",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "readerwriterlock==1.0.10",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "redis==8.2.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "requests==2.34.2",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "rich==13.9.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "setuptools==84.2.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "shiboken6==6.12.1",
+      "declared_license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+    },
+    {
+      "requirement": "soundcloud-v2==1.7.0",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "soupsieve==4.1.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotapi==1.2.8",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "spotdl==4.6.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotipy==2.26.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotipyFree==1.9.15",
+      "declared_license": "(long License field; inspect installed metadata)"
+    },
+    {
+      "requirement": "starlette==1.10.0",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "syncedlyrics==1.0.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "text-unidecode==1.3",
+      "declared_license": "Artistic License"
+    },
+    {
+      "requirement": "typing-inspection==0.4.5",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "typing_extensions==4.16.0",
+      "declared_license": "PSF-2.0"
+    },
+    {
+      "requirement": "tzdata==2026.6",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "Unidecode==1.4.0",
+      "declared_license": "GPL"
+    },
+    {
+      "requirement": "urllib3==2.8.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "uvicorn==0.23.2",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "websockets==14.2",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "wrapt==2.5.2",
+      "declared_license": "BSD-2-Clause"
+    },
+    {
+      "requirement": "yt-dlp==2026.12.06",
+      "declared_license": "Unlicense"
+    },
+    {
+      "requirement": "yt-dlp-ejs==0.9.0",
+      "declared_license": "Unlicense AND MIT AND ISC"
+    },
+    {
+      "requirement": "ytmusicapi==1.12.4",
+      "declared_license": "MIT"
+    }
+  ],
+  "macos": [
+    {
+      "requirement": "annotated-doc==0.0.7",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "annotated-types==0.8.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "anyio==4.16.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "beautifulsoup4==4.15.0",
+      "declared_license": "MIT License"
+    },
+    {
+      "requirement": "brotli==1.2.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "certifi==2026.11.20",
+      "declared_license": "MPL-2.0"
+    },
+    {
+      "requirement": "cffi==2.1.1",
+      "declared_license": "MIT-0"
+    },
+    {
+      "requirement": "charset-normalizer==3.5.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "click==8.5.1",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "colorama==0.4.6",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "curl_cffi==0.15.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "dacite==1.9.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "datastar-py==1.0.3",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "Deprecated==3.0.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "dnspython==2.9.2",
+      "declared_license": "ISC"
+    },
+    {
+      "requirement": "fastapi==0.166.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "h11==0.16.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "idna==3.21",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "jaconv==0.5.0",
+      "declared_license": "MIT License"
+    },
+    {
+      "requirement": "Jinja2==3.1.6",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "markdown-it-py==4.3.0",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "MarkupSafe==3.0.4",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "mdurl==0.1.2",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "mutagen==1.48.1",
+      "declared_license": "GPL-2.0-or-later"
+    },
+    {
+      "requirement": "opentelemetry-api==1.46.1",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "packaging==26.4",
+      "declared_license": "Apache-2.0 OR BSD-2-Clause"
+    },
+    {
+      "requirement": "pillow==13.0.0",
+      "declared_license": "MIT-CMU"
+    },
+    {
+      "requirement": "pycparser==3.12",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "pycryptodomex==3.24.2",
+      "declared_license": "BSD, Public Domain"
+    },
+    {
+      "requirement": "pydantic==2.14.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "pydantic_core==2.50.5",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "Pygments==2.21.0",
+      "declared_license": "BSD-2-Clause"
+    },
+    {
+      "requirement": "pyinstaller==6.22.3",
+      "declared_license": "GPLv2-or-later with a special exception which allows to use PyInstaller to build and distribute non-free programs (including commercial ones)"
+    },
+    {
+      "requirement": "pykakasi==2.3.0",
+      "declared_license": "GPL-3.0-or-later"
+    },
+    {
+      "requirement": "pymongo==4.20.2",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "PyOTP==2.12.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "PySide6_Essentials==6.12.1",
+      "declared_license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+    },
+    {
+      "requirement": "python-dateutil==4.0.0",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "python-multipart==0.0.34",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "python-slugify==8.0.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "RapidFuzz==3.14.7",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "readerwriterlock==1.0.10",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "redis==8.2.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "requests==2.34.2",
+      "declared_license": "Apache-2.0"
+    },
+    {
+      "requirement": "rich==13.9.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "setuptools==84.2.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "shiboken6==6.12.1",
+      "declared_license": "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+    },
+    {
+      "requirement": "soundcloud-v2==1.7.0",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "soupsieve==4.1.4",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotapi==1.2.8",
+      "declared_license": "NOT DECLARED"
+    },
+    {
+      "requirement": "spotdl==4.6.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotipy==2.26.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "spotipyFree==1.9.15",
+      "declared_license": "(long License field; inspect installed metadata)"
+    },
+    {
+      "requirement": "starlette==1.10.0",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "syncedlyrics==1.0.1",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "text-unidecode==1.3",
+      "declared_license": "Artistic License"
+    },
+    {
+      "requirement": "typing-inspection==0.4.5",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "typing_extensions==4.16.0",
+      "declared_license": "PSF-2.0"
+    },
+    {
+      "requirement": "Unidecode==1.4.0",
+      "declared_license": "GPL"
+    },
+    {
+      "requirement": "urllib3==2.8.0",
+      "declared_license": "MIT"
+    },
+    {
+      "requirement": "uvicorn==0.23.2",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "websockets==14.2",
+      "declared_license": "BSD-3-Clause"
+    },
+    {
+      "requirement": "wrapt==2.5.2",
+      "declared_license": "BSD-2-Clause"
+    },
+    {
+      "requirement": "yt-dlp==2026.12.06",
+      "declared_license": "Unlicense"
+    },
+    {
+      "requirement": "yt-dlp-ejs==0.9.0",
+      "declared_license": "Unlicense AND MIT AND ISC"
+    },
+    {
+      "requirement": "ytmusicapi==1.12.4",
+      "declared_license": "MIT"
+    }
+  ]
+}
