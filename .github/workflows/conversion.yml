@@ -33,11 +33,14 @@ jobs:
             choco install ffmpeg --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: FFmpeg for macOS CI only
+      - name: FFmpeg with Vorbis for macOS CI only
         if: runner.os == 'macOS'
         run: |
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            brew install ffmpeg
+          if ! brew list --versions ffmpeg-full; then
+            brew install ffmpeg-full
           fi
+          bin="$(brew --prefix ffmpeg-full)/bin"
+          "$bin/ffmpeg" -hide_banner -encoders | grep -w libvorbis
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Convert and decode generated audio
         run: python tools/check_conversion.py
