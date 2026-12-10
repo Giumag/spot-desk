@@ -485,3 +485,24 @@ trigger, frozen fixture entry point, or packaging exclusion is merged. This
 is not distribution clearance: live SoundCloud matching is unverified, the
 Pillow/Qt/MSVC/native provenance and corresponding-source gates remain open,
 and the actual release configuration must be validated on both platforms.
+
+## Current development validation (10 December 2026)
+
+On main b629fc6f30134e38dec36993c48b005e6e4f6edd, Foundation run
+48603616362 (Windows job 149356344873) passed 65 tests with 13 skips,
+GUI interactions, CLI smoke and the native curl check. Controlled integration
+run 48603616583 passed on Windows job 149356345852 and ARM64 job
+149356346537: 11 duplicate tests, 6 playlist tests, 5 guarded-controller
+tests including a real verified local MP3, and real upstream loopback audio.
+Both native libcurl builds reported Brotli 1.2.1 / curl-impersonate 2.3.1.
+ARM64 additionally passed 15 native organized-publication tests (2
+platform-specific skips), including the symlink-swap test, and mocked-worker
+GUI checks. The Windows false-missing regression was traced to differing
+path-stat/handle-stat ctime values and corrected; the isolated diagnostic
+run 48602368596 passed before the fix was integrated. These tests are not
+full GUI download or live provider tests. No new frozen build or release
+artifact was produced. All distribution gates above remain open.
+
+https://github.com/Giumag/spot-desk/actions/runs/48603616362
+https://github.com/Giumag/spot-desk/actions/runs/48603616583
+https://github.com/Giumag/spot-desk/actions/runs/48602368596

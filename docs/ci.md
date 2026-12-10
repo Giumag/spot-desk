@@ -60,3 +60,10 @@ verification worker and controller, with real generated audio and FFmpeg.
 Relevant worker, planner and test changes trigger this existing workflow on
 main. macOS additionally runs organized-publication unit tests and the offline
 GUI interaction checks; this does not build or publish a distributable bundle.
+
+On b629fc6, Windows Foundation 48603616362 and both native Controlled
+download integration jobs 48603616583 passed. The Windows-only diagnostic
+48602368596 verified the ctime regression fix without rebuilding frozen
+binaries. Its temporary branch workflow is not part of main. Changing
+protected-controller tests also triggers the existing audio conversion
+probe; do not start an additional manual conversion run for that SHA.
