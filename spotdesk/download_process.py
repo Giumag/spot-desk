@@ -73,16 +73,20 @@ class DownloadProcess(QObject):
         self._used = self._active = True
         self._process.start(sys.executable, [*prefix, payload, "--ffmpeg", str(ffmpeg)])
 
+    def _playlist_command(self):
+        prefix = (["--playlist-worker"] if getattr(sys, "frozen", False)
+                  else ["-m", "spotdesk.playlist_worker"])
+        return sys.executable, prefix
+
     def start_playlist(self, payload):
         """Pass large playlist data over the guarded stdin, not command-line args."""
         if self._used:
             raise RuntimeError("DownloadProcess is single-use")
-        prefix = (["--playlist-worker"] if getattr(sys, "frozen", False)
-                  else ["-m", "spotdesk.playlist_worker"])
+        program, args = self._playlist_command()
         self._payload = json.dumps(payload, ensure_ascii=True).encode("utf-8")
         self._playlist = True
         self._used = self._active = True
-        self._process.start(sys.executable, prefix)
+        self._process.start(program, args)
 
     def _stop(self):
         try:

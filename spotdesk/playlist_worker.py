@@ -18,13 +18,17 @@ def entry_data(entry):
                 state=entry.state, conflict=entry.conflict)
 
 
-def download_one(track, destination, ffmpeg, emit):
-    """Run a fresh child only after the parent has entered its guarded tree."""
+def _download_command(track, destination, ffmpeg):
     prefix = (["--download-worker"] if getattr(sys, "frozen", False)
               else ["-m", "spotdesk.download_probe"])
-    command = [sys.executable, *prefix, track["url"], str(destination.root),
-               "--ffmpeg", ffmpeg, "--authorized", "--root-identity",
-               *(str(value) for value in destination.identity)]
+    return [sys.executable, *prefix, track["url"], str(destination.root),
+            "--ffmpeg", ffmpeg, "--authorized", "--root-identity",
+            *(str(value) for value in destination.identity)]
+
+
+def download_one(track, destination, ffmpeg, emit):
+    """Run a fresh child only after the parent has entered its guarded tree."""
+    command = _download_command(track, destination, ffmpeg)
     job = terminal = None
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as child:

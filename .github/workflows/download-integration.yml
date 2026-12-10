@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - 'tools/check_download.py'
+      - 'tools/check_playlist_gui.py'
+      - 'tools/playlist_gui_fixture.py'
       - 'spotdesk/download_probe.py'
       - 'spotdesk/download_process.py'
       - 'spotdesk/duplicate_worker.py'
@@ -101,3 +103,7 @@ jobs:
         run: python -m tools.check_gui
       - name: Download generated audio over loopback and validate MP3
         run: python -m tools.check_download
+      - name: Verify native GUI batch with real upstream loopback audio
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m tools.check_playlist_gui

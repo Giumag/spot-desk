@@ -1,0 +1,138 @@
+"""Native GUI through guarded batch worker and real upstream loopback audio.
+
+Only metadata retrieval and source matching are fixtures. All GUI actions,
+IPC, native publication, MP3 verification, association and export are real.
+"""
+import functools
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import sys
+import tempfile
+import threading
+from unittest.mock import patch
+
+from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtWidgets import QApplication
+from mutagen.mp3 import MP3
+
+from spotdesk.download_process import DownloadProcess
+from spotdesk.window import MainWindow
+from tools.check_download import FixtureHandler, generate_audio
+
+PLAYLIST = "https://open.spotify.com/playlist/" + "P" * 22
+
+
+def track(letter, position):
+    return {"url": "https://open.spotify.com/track/" + letter * 22, "title": letter,
+            "artists": ["Fixture"], "album": "Diagnostic", "album_artist": "Fixture",
+            "duration": 2, "list_name": "Mix", "list_position": position}
+
+
+def check(root, source):
+    app = QApplication([])
+    window = MainWindow()
+    window._playlist_state_dir = root / "state"
+    destination = root / "music"
+    destination.mkdir()
+    window.destination.setText(str(destination))
+    window.show()
+
+    class FixtureProcess(DownloadProcess):
+        def _playlist_command(self):
+            return sys.executable, ["-m", "tools.playlist_gui_fixture", source]
+
+    def preview(tracks):
+        window.link.setText(PLAYLIST)
+        with patch.object(window._preview, "start"):
+            window.preview_button.click()
+            window._preview.finished.emit(dict(event="preview", tracks=tracks, unavailable_returned=0))
+
+    def action(button, expected):
+        assert button.isEnabled(), (button.text(), window.status.text())
+        button.click()
+        controller = window._download
+        assert controller is not None, window.status.text()
+        loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        results = []
+        controller.finished.connect(lambda result: (results.append(result), loop.quit()))
+        timer.start(120000)
+        loop.exec()
+        timer.stop()
+        if not results:
+            controller.cancel()
+            controller._process.waitForFinished(10000)
+            raise RuntimeError("Playlist GUI operation timed out")
+        assert results[0]["event"] == "playlist_done", (results, window.status.text())
+        assert results[0]["operation"] == expected
+        assert window._mode is None
+        return results[0]
+
+    try:
+        with patch("spotdesk.window.DownloadProcess", FixtureProcess):
+            a, b = track("A", 1), track("B", 2)
+            preview([a, b, track("A", 3)])
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["missing"] * 3
+            assert not list(destination.iterdir())
+            a_path = destination / window._playlist_entries[0]["relative"]
+            b_path = destination / window._playlist_entries[1]["relative"]
+            window.table.clearSelection()
+            window.table.selectRow(0)
+            window.authorized.setChecked(True)
+            result = action(window.download_button, "update")
+            assert result["completed"] == 1 and result["skipped"] == 0
+            assert a_path.is_file() and not b_path.exists()
+            original = a_path.read_bytes()
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "existing"]
+            window.table.selectAll()
+            window.authorized.setChecked(True)
+            result = action(window.download_button, "update")
+            assert (result["completed"], result["skipped"]) == (1, 1)
+            assert a_path.read_bytes() == original
+            assert MP3(a_path).tags["WOAS"].url == a["url"]
+            assert MP3(b_path).tags["WOAS"].url == b["url"]
+            # Reorder and repeat, without moving or replacing any audio.
+            preview([track("B", 1), track("A", 2), track("B", 3)])
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing"] * 3
+            with patch("spotdesk.window.QInputDialog.getText", return_value=("Mix.m3u8", True)):
+                result = action(window.playlist_export_button, "export")
+            playlist = Path(result["path"])
+            assert playlist.read_text(encoding="utf-8").splitlines() == [
+                "#EXTM3U", "./" + b_path.relative_to(playlist.parent).as_posix(),
+                "./" + a_path.relative_to(playlist.parent).as_posix(),
+                "./" + b_path.relative_to(playlist.parent).as_posix()]
+            assert a_path.read_bytes() == original
+            print("PASS: real guarded GUI playlist selection, missing-only upstream loopback "
+                  "download, verified skip, reorder/repeat and native M3U8 export.", flush=True)
+    finally:
+        if window._mode is not None:
+            window._cancel()
+            if window._download is not None:
+                window._download._process.waitForFinished(10000)
+        window.close()
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="spotdesk-playlist-gui-") as directory:
+        root = Path(directory).resolve()
+        generate_audio(root / "tone.wav")
+        handler = functools.partial(FixtureHandler, directory=str(root))
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.audio_requested = False
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                check(root, f"http://127.0.0.1:{server.server_port}/tone.wav")
+                assert server.audio_requested
+            finally:
+                server.shutdown()
+                thread.join(timeout=10)
+
+
+if __name__ == "__main__":
+    main()
