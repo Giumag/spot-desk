@@ -1,0 +1,56 @@
+name: Controlled download integration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/check_download.py'
+      - 'spotdesk/download_probe.py'
+      - 'requirements.txt'
+      - 'constraints.txt'
+      - '.github/workflows/download-integration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            architecture: AMD64
+          - os: macos-15
+            architecture: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check native architecture
+        run: python -c "import platform; assert platform.machine().lower() == '${{ matrix.architecture }}'.lower()"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.6.0
+      - name: FFmpeg for Windows CI only
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: FFmpeg for macOS CI only
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            brew install ffmpeg
+          fi
+      - name: Download generated audio over loopback and validate MP3
+        run: python -m tools.check_download
