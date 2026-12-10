@@ -1,4 +1,5 @@
 """Build a native onedir diagnostic executable, not an installer."""
+import argparse
 import os
 from pathlib import Path
 import sys
@@ -7,6 +8,9 @@ import yt_dlp
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--controlled-fixture", action="store_true")
+    args = parser.parse_args()
     # Do not let dependency analysis pick arbitrary DLLs from unrelated
     # software on a Windows build machine (e.g. MySQL or a JDK).
     if sys.platform == "win32":
@@ -18,8 +22,10 @@ if __name__ == "__main__":
         print("Restricted Windows build PATH:", os.environ["PATH"], flush=True)
     root = Path(__file__).resolve().parents[1]
     hooks = Path(yt_dlp.__file__).parent / "__pyinstaller"
+    entry = root / ("tools/frozen_m7_entry.py" if args.controlled_fixture else "spotdesk/__main__.py")
+    options = ["--exclude-module", "PIL._imagingft"] if args.controlled_fixture else []
     PyInstaller.__main__.run([
-        str(root / "spotdesk" / "__main__.py"),
+        str(entry),
         "--paths", str(root),
         "--name", "SpotDeskProbe",
         "--onedir", "--console", "--noconfirm",
@@ -32,4 +38,5 @@ if __name__ == "__main__":
         "--collect-all", "yt_dlp_ejs",
         "--copy-metadata", "spotdl",
         "--copy-metadata", "yt-dlp",
+        *options,
     ])
