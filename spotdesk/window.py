@@ -1,14 +1,14 @@
-"""Minimal development UI. One preview and one authorized MP3 job at a time."""
+"""Development UI: one active protected operation, including playlist updates."""
 from pathlib import Path
 import shutil
 import sys
 import unicodedata
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QStandardPaths, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
+    QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -17,6 +17,7 @@ from spotdesk.duplicates import unchanged_existing_mp3
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
+from spotdesk.playlist_update import _valid_path
 from spotdesk.publication import Destination, publish_verified
 
 
@@ -52,6 +53,9 @@ ERRORS = {
     "termination_failed": "Could not confirm process termination.",
     "existing_unverified": "Existing file could not be verified. No file was changed.",
     "verification_failed": "Could not confirm the existing file or destination. No file was changed.",
+    "playlist_changed": "Playlist paths or associations changed. Analyze again before updating.",
+    "playlist_conflict": "Playlist destination conflict. Existing files were not replaced.",
+    "playlist_failed": "Could not confirm the playlist operation. Check the destination and analyze again.",
 }
 
 
@@ -69,6 +73,14 @@ class MainWindow(QMainWindow):
         self._cancel_requested = False
         self._result = None
         self._closing = False
+        self._playlist_state_dir = Path(QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.GenericDataLocation)) / "SpotDesk" / "playlists"
+        self._playlist_payload = None
+        self._playlist_entries = []
+        self._playlist_scope = None
+        self._playlist_invalid = False
+        self._playlist_operation = None
+        self._unavailable_returned = 0
         self._preview = PreviewProcess(self)
         self._preview.finished.connect(self._preview_finished)
 
@@ -86,8 +98,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self.link, 1)
         row.addWidget(self.preview_button)
         layout.addLayout(row)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Title", "Artists", "Album", "Duration"])
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Title", "Artists", "Album", "Duration", "Status", "Destination"])
+        self.table.setColumnHidden(4, True)
+        self.table.setColumnHidden(5, True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -149,9 +163,8 @@ class MainWindow(QMainWindow):
         self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_preview.setWordWrap(True)
         layout.addWidget(self.path_preview)
-        note = QLabel("Development only: one selected track per operation. Audio comes from "
-                      "external sources, not Spotify. The result is organized only after successful "
-                      "worker exit; existing files are never replaced.")
+        note = QLabel("Audio comes from external sources, not Spotify. Playlist updates use a separate "
+                      "destination scope and never remove or replace existing audio.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.authorized = QCheckBox("I have permission to download the matching audio source.")
@@ -159,10 +172,16 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.download_button = QPushButton("Download selected track")
         self.verify_button = QPushButton("Verify existing MP3")
+        self.playlist_plan_button = QPushButton("Analyze playlist")
+        self.playlist_export_button = QPushButton("Export M3U8")
+        self.playlist_select_all = QPushButton("Select all")
         self.cancel_button = QPushButton("Cancel")
         self.open_button = QPushButton("Open result folder")
         row.addWidget(self.download_button)
         row.addWidget(self.verify_button)
+        row.addWidget(self.playlist_plan_button)
+        row.addWidget(self.playlist_export_button)
+        row.addWidget(self.playlist_select_all)
         row.addWidget(self.cancel_button)
         row.addStretch()
         row.addWidget(self.open_button)
@@ -180,15 +199,18 @@ class MainWindow(QMainWindow):
         self.link.returnPressed.connect(self._start_preview)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.authorized.toggled.connect(self._refresh)
-        self.destination.textChanged.connect(self._refresh)
-        self.preset.currentIndexChanged.connect(self._refresh)
-        self.filename.currentIndexChanged.connect(self._refresh)
-        self.numbering.currentIndexChanged.connect(self._refresh)
-        self.all_artists.toggled.connect(self._refresh)
-        self.split_compilations.toggled.connect(self._refresh)
+        self.destination.textChanged.connect(self._settings_changed)
+        self.preset.currentIndexChanged.connect(self._settings_changed)
+        self.filename.currentIndexChanged.connect(self._settings_changed)
+        self.numbering.currentIndexChanged.connect(self._settings_changed)
+        self.all_artists.toggled.connect(self._settings_changed)
+        self.split_compilations.toggled.connect(self._settings_changed)
         self.browse.clicked.connect(self._browse)
         self.download_button.clicked.connect(self._start_download)
         self.verify_button.clicked.connect(self._start_verification)
+        self.playlist_plan_button.clicked.connect(self._start_playlist_plan)
+        self.playlist_export_button.clicked.connect(self._start_playlist_export)
+        self.playlist_select_all.clicked.connect(self.table.selectAll)
         self.cancel_button.clicked.connect(self._cancel)
         self.open_button.clicked.connect(self._open_result)
         self._refresh()
@@ -206,24 +228,50 @@ class MainWindow(QMainWindow):
         self.table.setEnabled(idle)
         self.destination.setEnabled(idle)
         self.browse.setEnabled(idle)
-        self.preset.setEnabled(idle and self._selected() is not None)
-        self.advanced_toggle.setEnabled(idle and self._selected() is not None)
-        self.advanced_options.setEnabled(idle and self._selected() is not None)
-        planned = self._update_path_preview() if idle else None
-        ready = planned is not None and not planned[1].conflict
-        can_verify = planned is not None and planned[1].conflict == "existing_path"
+        playlist = self._source_kind == "playlist"
+        has_tracks = bool(self._tracks) if playlist else self._selected() is not None
+        self.preset.setEnabled(idle and has_tracks)
+        self.advanced_toggle.setEnabled(idle and has_tracks)
+        self.advanced_options.setEnabled(idle and has_tracks)
+        self.playlist_plan_button.setVisible(playlist)
+        self.playlist_export_button.setVisible(playlist)
+        self.playlist_select_all.setVisible(playlist)
+        self.playlist_plan_button.setEnabled(idle and playlist and has_tracks)
+        self.playlist_select_all.setEnabled(idle and playlist and has_tracks)
+        self.download_button.setText("Update selected tracks" if playlist else "Download selected track")
+        if playlist:
+            selected = self._selected_rows()
+            planned = (self._playlist_payload is not None and self._playlist_scope is not None
+                       and len(self._playlist_entries) == len(self._tracks)
+                       and all(entry is not None for entry in self._playlist_entries))
+            ready = bool(planned and selected and all(
+                self._playlist_entries[index]["state"] != "conflict" for index in selected))
+            can_verify = False
+            self.playlist_export_button.setEnabled(idle and bool(planned and self._tracks
+                and self._unavailable_returned == 0
+                and all(entry["state"] == "existing" for entry in self._playlist_entries)))
+            if idle and not planned:
+                self.path_preview.setText("Analyze playlist to see verified files, missing tracks and conflicts.")
+        else:
+            planned = self._update_path_preview() if idle else None
+            ready = planned is not None and not planned[1].conflict
+            can_verify = planned is not None and planned[1].conflict == "existing_path"
+            self.playlist_export_button.setEnabled(False)
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify)
-        self.authorized.setEnabled(idle and self._selected() is not None)
-        self.download_button.setEnabled(
-            idle and ready and self.authorized.isChecked()
-        )
+        self.authorized.setEnabled(idle and has_tracks)
+        self.download_button.setEnabled(idle and ready and self.authorized.isChecked())
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
         self.progress.setVisible(self._mode is not None)
 
     def _set_presets(self, source_kind):
         self._source_kind = source_kind
+        playlist = source_kind == "playlist"
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection if playlist
+                                    else QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setColumnHidden(4, not playlist)
+        self.table.setColumnHidden(5, not playlist)
         self.preset.blockSignals(True)
         self.preset.clear()
         for value in available_presets(source_kind) if source_kind else ("auto",):
@@ -269,12 +317,31 @@ class MainWindow(QMainWindow):
         except (OSError, RuntimeError):
             self.path_preview.setText("Cannot inspect destination directory.")
 
+    def _selected_rows(self):
+        return sorted(index.row() for index in self.table.selectionModel().selectedRows())
+
+    def _clear_playlist_plan(self):
+        self._playlist_payload = None
+        self._playlist_entries = []
+        self._playlist_scope = None
+        for row in range(self.table.rowCount()):
+            for column in (4, 5):
+                self.table.takeItem(row, column)
+
+    def _settings_changed(self):
+        if self._source_kind == "playlist" and self._mode is None:
+            self._clear_playlist_plan()
+            self.authorized.setChecked(False)
+        self._refresh()
+
     def _selection_changed(self):
         self.authorized.setChecked(False)
         self._refresh()
 
     def _link_changed(self):
         self._tracks = []
+        self._clear_playlist_plan()
+        self._unavailable_returned = 0
         self._set_presets(None)
         self.table.setRowCount(0)
         self.authorized.setChecked(False)
@@ -316,8 +383,12 @@ class MainWindow(QMainWindow):
                     item = QTableWidgetItem(str(value))
                     self.table.setItem(row, column, item)
             if self._tracks:
-                self.table.selectRow(0)
+                if self._source_kind == "playlist":
+                    self.table.selectAll()
+                else:
+                    self.table.selectRow(0)
             missing = result.get("unavailable_returned", 0)
+            self._unavailable_returned = missing
             self.status.setText(
                 f"{len(self._tracks)} tracks returned; {missing} unusable returned entries. "
                 "The source may omit unavailable tracks."
@@ -327,6 +398,9 @@ class MainWindow(QMainWindow):
         self._idle()
 
     def _start_download(self):
+        if self._source_kind == "playlist":
+            self._start_playlist_update()
+            return
         track = self._selected()
         if self._mode is not None or self._closing or not track or not self.authorized.isChecked():
             return
@@ -363,6 +437,8 @@ class MainWindow(QMainWindow):
         self._download.start(track["url"], destination, ffmpeg, authorized=True)
 
     def _start_verification(self):
+        if self._source_kind == "playlist":
+            return
         track = self._selected()
         if self._mode is not None or self._closing or not track:
             return
@@ -458,6 +534,174 @@ class MainWindow(QMainWindow):
         self.authorized.setChecked(False)
         self._idle()
 
+    def _start_playlist_plan(self):
+        if self._mode is not None or self._closing or not self._tracks or self._source_kind != "playlist":
+            return
+        if sys.platform not in ("win32", "darwin"):
+            self.status.setText("Playlist operations require a supported development target.")
+            return
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            self.status.setText(ERRORS["ffmpeg_missing"])
+            return
+        try:
+            if not self.destination.text().strip():
+                raise ValueError("Empty destination")
+            destination = Destination.capture(Path(self.destination.text()).expanduser())
+            url = normalize_spotify_link(self.link.text())
+            name = self._tracks[0].get("list_name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Missing playlist name")
+            payload = dict(operation="plan", root=str(destination.root),
+                           identity=list(destination.identity), playlist_url=url,
+                           state_dir=str(self._playlist_state_dir), tracks=list(self._tracks),
+                           playlist_name=name, unavailable_returned=self._unavailable_returned,
+                           ffmpeg=ffmpeg, layout=dict(preset=self.preset.currentData(),
+                               filename=self.filename.currentData(), numbering=self.numbering.currentData(),
+                               all_artists=self.all_artists.isChecked(),
+                               split_compilations=self.split_compilations.isChecked()))
+        except (ValueError, OSError, RuntimeError):
+            self.status.setText("Could not confirm the playlist or destination.")
+            return
+        self._clear_playlist_plan()
+        self.authorized.setChecked(False)
+        self._playlist_payload = payload
+        self._playlist_entries = [None] * len(self._tracks)
+        self._run_playlist(payload)
+
+    def _start_playlist_update(self):
+        if (self._mode is not None or self._closing or self._playlist_payload is None
+                or self._playlist_scope is None or not self.authorized.isChecked()):
+            return
+        selected = self._selected_rows()
+        if not selected or any(self._playlist_entries[index]["state"] == "conflict" for index in selected):
+            return
+        payload = dict(self._playlist_payload, operation="update", selected=selected,
+                       entries=self._playlist_entries, authorized=True, **self._playlist_scope)
+        self._run_playlist(payload)
+
+    def _start_playlist_export(self):
+        if (self._mode is not None or self._closing or not self.playlist_export_button.isEnabled()
+                or self._playlist_payload is None or self._playlist_scope is None):
+            return
+        filename, accepted = QInputDialog.getText(self, "Export M3U8",
+                                                 "New playlist filename (existing files are preserved):",
+                                                 text="Playlist.m3u8")
+        if not accepted:
+            return
+        payload = dict(self._playlist_payload, operation="export", filename=filename,
+                       **self._playlist_scope)
+        self._run_playlist(payload)
+
+    def _run_playlist(self, payload):
+        self._mode = "playlist"
+        self._playlist_operation = payload["operation"]
+        self._playlist_invalid = False
+        self._cancel_requested = False
+        self._result = None
+        self._download = DownloadProcess(self)
+        self._download.event.connect(self._playlist_event)
+        self._download.finished.connect(self._playlist_finished)
+        self.status.setText({"plan": "Analyzing local playlist files…",
+                             "update": "Rechecking selected tracks…",
+                             "export": "Verifying playlist for export…"}[self._playlist_operation])
+        self._refresh()
+        self._download.start_playlist(payload)
+
+    def _playlist_event(self, item):
+        if self._cancel_requested or self._playlist_invalid:
+            return
+        try:
+            kind = item["event"]
+            if self._playlist_operation == "plan" and kind == "playlist_scope":
+                folder = item["folder"]
+                identity = item["identity"]
+                if (self._playlist_scope is not None or not isinstance(folder, str)
+                        or not folder.startswith("SpotDesk-") or len(Path(folder).parts) != 1
+                        or Path(folder).name != folder
+                        or (identity is not None and (not isinstance(identity, list)
+                            or len(identity) != 2 or any(type(value) is not int for value in identity)))):
+                    raise ValueError("Invalid scope")
+                self._playlist_scope = {"folder": folder, "scope_identity": identity}
+            elif self._playlist_operation == "plan" and kind == "playlist_entry":
+                index = item["index"]
+                if (self._playlist_scope is None or type(index) is not int
+                        or not 0 <= index < len(self._tracks)
+                        or self._playlist_entries[index] is not None
+                        or item["url"] != normalize_spotify_link(self._tracks[index]["url"])
+                        or item["state"] not in {"existing", "missing", "conflict"}
+                        or not _valid_path(item["relative"])
+                        or Path(item["relative"]).parts[0] != self._playlist_scope["folder"]):
+                    raise ValueError("Invalid playlist entry")
+                entry = {key: item[key] for key in ("url", "relative", "state", "conflict")}
+                self._playlist_entries[index] = entry
+                label = {"existing": "Verified", "missing": "Missing", "conflict": "Conflict"}[entry["state"]]
+                if entry["conflict"]:
+                    label += ": " + entry["conflict"]
+                self.table.setItem(index, 4, QTableWidgetItem(label))
+                self.table.setItem(index, 5, QTableWidgetItem(str(Path(entry["relative"]))))
+            elif self._playlist_operation == "update" and kind == "playlist_progress":
+                if "stage" in item:
+                    self.status.setText(STAGES.get(item["stage"], "Processing audio"))
+                else:
+                    self.status.setText(f'{item["completed"]} downloaded; {item["skipped"]} verified and skipped.')
+            else:
+                raise ValueError("Unexpected playlist event")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            self._playlist_invalid = True
+            self._download.cancel()
+
+    def _playlist_finished(self, result):
+        operation = self._playlist_operation
+        cancelled = self._cancel_requested or self._closing or result.get("event") == "cancelled"
+        keep_plan = False
+        if result.get("code") == "termination_failed":
+            self._show_terminal(result)
+        elif self._playlist_invalid:
+            self.status.setText("Invalid playlist response. Analyze again.")
+        elif cancelled:
+            self.status.setText("Operation cancelled. Previously published files are preserved; analyze again.")
+        elif result.get("event") == "playlist_done" and result.get("operation") == operation:
+            try:
+                if operation == "plan":
+                    if (self._playlist_scope is None or result.get("count") != len(self._tracks)
+                            or any(entry is None for entry in self._playlist_entries)):
+                        raise ValueError("Incomplete plan")
+                    counts = {state: sum(e["state"] == state for e in self._playlist_entries)
+                              for state in ("existing", "missing", "conflict")}
+                    self.path_preview.setText(
+                        f'{counts["existing"]} verified · {counts["missing"]} missing · {counts["conflict"]} conflicts '
+                        "(rows, including repeats). Select tracks to update.")
+                    self.status.setText("Playlist analyzed. No files changed.")
+                    keep_plan = True
+                else:
+                    root = Path(self._playlist_payload["root"])
+                    destination = Destination(root, tuple(self._playlist_payload["identity"]))
+                    destination.check()
+                    folder = root / self._playlist_scope["folder"]
+                    path = Path(result["path"])
+                    if (operation == "export" and (path.parent != folder or path.suffix != ".m3u8")
+                            or operation == "update" and path != folder):
+                        raise ValueError("Unexpected result")
+                    if operation == "export":
+                        self.status.setText(f"Exported: {path}")
+                        keep_plan = True
+                    else:
+                        self.status.setText(f'Update completed: {result["completed"]} downloaded; '
+                                            f'{result["skipped"]} verified and skipped. Analyze again to refresh.')
+                    self._result = folder
+            except (ValueError, OSError, RuntimeError, TypeError, KeyError):
+                self.status.setText(ERRORS["playlist_failed"])
+        else:
+            self._show_terminal(result)
+        if not keep_plan:
+            self._clear_playlist_plan()
+        self._download.deleteLater()
+        self._download = None
+        self._playlist_operation = None
+        self.authorized.setChecked(False)
+        self._idle()
+
     def _show_terminal(self, result):
         if result.get("event") == "cancelled":
             self.status.setText("Operation cancelled.")
@@ -474,7 +718,7 @@ class MainWindow(QMainWindow):
     def _cancel(self):
         if self._mode == "preview":
             self._preview.cancel()
-        elif self._mode in ("download", "verify"):
+        elif self._mode in ("download", "verify", "playlist"):
             self._cancel_requested = True
             self._download.cancel()
         if self._mode:
