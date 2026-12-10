@@ -46,7 +46,7 @@ Run `python tools/check_conversion.py` in the development virtual environment wi
 
 ## Process-tree cancellation probe
 
-The native process guard uses an isolated process session on macOS and a kill-on-close Windows Job Object. The offline unit test launches a protected Qt worker that spawns a real listening child on loopback; it checks that cancelling the worker also stops the child. This is a development probe, not yet connected to the download workflow. Startup races, unexpected exits, cleanup and cancellation while FFmpeg is active require separate verification.
+The native process guard uses an isolated process session on macOS and a parent-owned kill-on-close Windows Job Object with explicit termination. A startup handshake prevents the worker from spawning children before the parent authorizes it. The offline unit test launches a protected Qt worker that spawns a real listening child on loopback; it checks that cancelling the worker also stops the child. This is a development probe, not yet connected to the download workflow. Startup races, unexpected exits, cleanup and cancellation while FFmpeg is active require separate verification.
 
 ## License
 

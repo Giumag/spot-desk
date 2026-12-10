@@ -1,68 +1,91 @@
 """Native process-tree protection for a worker launched by QProcess.
 
-Development probe: the download controller must handle startup races and
-unexpected worker exit separately before using this for real audio jobs.
+The worker must wait for the parent's permission before spawning children.
 """
 import os
 import signal
 import sys
 
-_job_handle = None
-
 
 def protect_worker():
-    """Call before starting any child process; fail closed if protection fails."""
-    if sys.platform == "win32":
-        _join_windows_job()
-    elif sys.platform == "darwin":
+    """Wait for parent authorization before starting any child process."""
+    if sys.platform == "darwin":
         if os.getpgrp() != os.getpid() or os.getsid(0) != os.getpid():
             raise RuntimeError("Worker must run in its own session")
-    else:
-        raise RuntimeError("Unsupported process-tree platform")
-
-
-def configure_process(process):
-    """Call before starting a fresh worker, which must call protect_worker."""
-    if sys.platform == "darwin":
-        from PySide6.QtCore import QProcess
-
-        params = QProcess.UnixProcessParameters()
-        params.flags = QProcess.UnixProcessFlag.CreateNewSession
-        process.setUnixProcessParameters(params)
     elif sys.platform != "win32":
         raise RuntimeError("Unsupported process-tree platform")
+    if sys.stdin.buffer.readline() != b"GO\n":
+        raise RuntimeError("Worker was not authorized to start")
 
 
-def cancel_running_process(process):
-    """Force-stop an already running protected worker and its ordinary children."""
-    from PySide6.QtCore import QProcess
+class ProcessGuard:
+    """Own the native job for one QProcess; release explicitly after use."""
 
-    if process.state() != QProcess.ProcessState.Running:
-        raise RuntimeError("Worker is not running")
-    pid = process.processId()
-    if pid <= 0:
-        raise RuntimeError("Invalid worker PID")
-    if sys.platform == "darwin":
-        # Verify the group is the worker's own before signalling it.
-        try:
-            if os.getpgid(pid) != pid:
-                raise RuntimeError("Worker does not own its process group")
-            os.killpg(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    elif sys.platform == "win32":
-        # Closing the worker's only Job Object handle kills its job members.
-        process.kill()
-    else:
-        raise RuntimeError("Unsupported process-tree platform")
+    def __init__(self, process):
+        self.process = process
+        self._job = None
+        self._released = False
+        self._authorized = False
+        if sys.platform == "darwin":
+            from PySide6.QtCore import QProcess
+
+            params = QProcess.UnixProcessParameters()
+            params.flags = QProcess.UnixProcessFlag.CreateNewSession
+            process.setUnixProcessParameters(params)
+        elif sys.platform != "win32":
+            raise RuntimeError("Unsupported process-tree platform")
+
+    def authorize(self):
+        """Assign the running worker before allowing it to start children."""
+        if self._released or self._authorized:
+            raise RuntimeError("Guard already used")
+        pid = self.process.processId()
+        if pid <= 0:
+            raise RuntimeError("Invalid worker PID")
+        if sys.platform == "win32":
+            self._job = _create_windows_job(pid)
+        elif os.getpgid(pid) != pid or os.getsid(pid) != pid:
+            raise RuntimeError("Worker does not own its session")
+        if self.process.write(b"GO\n") != 3:
+            raise RuntimeError("Could not authorize worker")
+        self.process.closeWriteChannel()
+        self._authorized = True
+
+    def cancel(self):
+        """Terminate the protected tree. Before authorization, no child can run."""
+        if self._job is not None:
+            import ctypes as c
+
+            kernel, handle = self._job
+            if not kernel.TerminateJobObject(handle, 1):
+                raise c.WinError(c.get_last_error())
+        elif sys.platform == "darwin" and self._authorized:
+            pid = self.process.processId()
+            if pid <= 0:
+                raise RuntimeError("Worker already exited")
+            try:
+                if os.getpgid(pid) != pid:
+                    raise RuntimeError("Worker does not own its process group")
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            self.process.kill()
+
+    def close(self):
+        """Close the parent-owned job handle, killing any remaining Windows members."""
+        if self._job is not None:
+            kernel, handle = self._job
+            if not kernel.CloseHandle(handle):
+                import ctypes as c
+
+                raise c.WinError(c.get_last_error())
+            self._job = None
+        self._released = True
 
 
-def _join_windows_job():
-    """Create a non-inheritable kill-on-close Job Object for this worker."""
-    global _job_handle
-    if _job_handle is not None:
-        return
-
+def _create_windows_job(pid):
+    """Create a non-inheritable kill-on-close job and assign the worker."""
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -104,8 +127,10 @@ def _join_windows_job():
     kernel.SetInformationJobObject.restype = w.BOOL
     kernel.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
     kernel.AssignProcessToJobObject.restype = w.BOOL
-    kernel.GetCurrentProcess.argtypes = []
-    kernel.GetCurrentProcess.restype = w.HANDLE
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+    kernel.TerminateJobObject.restype = w.BOOL
     kernel.CloseHandle.argtypes = [w.HANDLE]
     kernel.CloseHandle.restype = w.BOOL
 
@@ -118,10 +143,16 @@ def _join_windows_job():
         # JobObjectExtendedLimitInformation = 9.
         if not kernel.SetInformationJobObject(handle, 9, c.byref(limits), c.sizeof(limits)):
             raise c.WinError(c.get_last_error())
-        if not kernel.AssignProcessToJobObject(handle, kernel.GetCurrentProcess()):
+        # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        worker = kernel.OpenProcess(0x0100 | 0x0001, False, pid)
+        if not worker:
             raise c.WinError(c.get_last_error())
+        try:
+            if not kernel.AssignProcessToJobObject(handle, worker):
+                raise c.WinError(c.get_last_error())
+        finally:
+            kernel.CloseHandle(worker)
     except BaseException:
         kernel.CloseHandle(handle)
         raise
-    # Intentionally keep the only handle until worker process termination.
-    _job_handle = handle
+    return kernel, handle

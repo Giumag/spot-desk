@@ -5,7 +5,7 @@ import unittest
 
 from PySide6.QtCore import QCoreApplication, QProcess
 
-from spotdesk.process_guard import configure_process, cancel_running_process
+from spotdesk.process_guard import ProcessGuard
 
 
 @unittest.skipUnless(sys.platform in ("win32", "darwin"), "Target platforms only")
@@ -16,10 +16,11 @@ class ProcessGuardTests(unittest.TestCase):
 
     def test_cancel_stops_worker_and_listening_child(self):
         process = QProcess()
-        configure_process(process)
+        guard = ProcessGuard(process)
         process.start(sys.executable, ["-m", "tools.process_tree_fixture"])
         try:
             self.assertTrue(process.waitForStarted(5000), process.errorString())
+            guard.authorize()
             deadline = time.monotonic() + 8
             output = b""
             while b"\n" not in output and time.monotonic() < deadline:
@@ -32,7 +33,7 @@ class ProcessGuardTests(unittest.TestCase):
             self.assertGreater(port, 0)
             with socket.create_connection(("127.0.0.1", port), timeout=1):
                 pass
-            cancel_running_process(process)
+            guard.cancel()
             self.assertTrue(
                 process.state() == QProcess.ProcessState.NotRunning
                 or process.waitForFinished(5000)
@@ -53,5 +54,28 @@ class ProcessGuardTests(unittest.TestCase):
                 self.fail("Child socket still not confirmed closed after cancellation")
         finally:
             if process.state() != QProcess.ProcessState.NotRunning:
+                try:
+                    guard.cancel()
+                finally:
+                    process.kill()
+                    process.waitForFinished(5000)
+            guard.close()
+
+    def test_worker_cannot_spawn_before_authorization(self):
+        process = QProcess()
+        guard = ProcessGuard(process)
+        process.start(sys.executable, ["-m", "tools.process_tree_fixture"])
+        try:
+            self.assertTrue(process.waitForStarted(5000), process.errorString())
+            self.assertFalse(process.waitForReadyRead(500))
+            self.assertEqual(bytes(process.readAllStandardOutput()), b"")
+            guard.cancel()
+            self.assertTrue(
+                process.state() == QProcess.ProcessState.NotRunning
+                or process.waitForFinished(5000)
+            )
+        finally:
+            if process.state() != QProcess.ProcessState.NotRunning:
                 process.kill()
                 process.waitForFinished(5000)
+            guard.close()
