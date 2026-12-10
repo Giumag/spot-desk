@@ -57,6 +57,8 @@ def run_preview(value, output):
                 "title": song["name"],
                 "artists": song.get("artists"),
                 "album": song.get("album_name"),
+                "album_artist": song.get("album_artist"),
+                "disc_count": song.get("disc_count"),
                 "album_id": song.get("album_id"),
                 "duration": song.get("duration"),
                 "track_number": song.get("track_number"),

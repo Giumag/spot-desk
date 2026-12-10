@@ -24,7 +24,8 @@ class PreviewWorkerTests(unittest.TestCase):
     @patch("spotdesk.worker.resolve_preview")
     def test_preview_preserves_order_and_missing_values(self, resolve):
         resolve.return_value = [
-            {"url": URL, "name": "Second in album", "track_number": 2},
+            {"url": URL, "name": "Second in album", "track_number": 2,
+             "album_artist": "Various Artists", "disc_count": 2},
             {"url": "", "name": "Unavailable"},
             {"url": URL, "name": "First in album", "track_number": 1},
         ]
@@ -34,6 +35,10 @@ class PreviewWorkerTests(unittest.TestCase):
         tracks = events[1]["tracks"]
         self.assertEqual([t["track_number"] for t in tracks], [2, 1])
         self.assertIsNone(tracks[0]["album"])
+        self.assertEqual(tracks[0]["album_artist"], "Various Artists")
+        self.assertEqual(tracks[0]["disc_count"], 2)
+        self.assertIsNone(tracks[1]["album_artist"])
+        self.assertIsNone(tracks[1]["disc_count"])
         self.assertEqual(events[1]["unavailable_returned"], 1)
         resolve.assert_called_once_with(URL)
 
