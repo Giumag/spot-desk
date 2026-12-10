@@ -25,6 +25,20 @@ class JobQueueTests(unittest.TestCase):
         self.queue.finish(third, "completed")
         self.assertIsNone(self.queue.start_next())
 
+    def test_batch_is_atomic_and_immutable(self):
+        existing = self.enqueue()
+        payloads = [{"authorized": True, "title": "B"}, {"authorized": True, "title": "C"}]
+        with self.assertRaises(ValueError):
+            self.queue.enqueue_many("download", [payloads[0], {"authorized": False}])
+        self.assertEqual(self.queue.pending, (existing,))
+        with self.assertRaises(TypeError):
+            self.queue.enqueue_many("download", [payloads[0], {"authorized": True, "value": object()}])
+        self.assertEqual(self.queue.pending, (existing,))
+        jobs = self.queue.enqueue_many("download", payloads)
+        payloads[0]["title"] = "changed"
+        self.assertEqual(self.queue.pending, (existing, *jobs))
+        self.assertEqual([job.payload()["title"] for job in jobs], ["B", "C"])
+
     def test_explicit_retry_can_precede_waiting_jobs(self):
         failed = self.enqueue()
         waiting = self.enqueue("B")
