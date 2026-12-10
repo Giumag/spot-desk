@@ -98,15 +98,23 @@ Keep probe branches only while their validation or evidence is still useful.
 The three historical feature branches were verified to have zero commits
 outside main on 10 December 2026.
 
-Recommended zero-cost main ruleset: prevent force pushes and deletion,
-require pull requests for nontrivial changes and require the Windows
-Foundation check when it runs on the PR. Before enforcing a required check
-unconditionally, remove the PR paths filter (or provide an always-running
-gate) so documentation-only changes cannot be stuck pending. Keep the
-native controlled integration and conversion gates mandatory for relevant
-changes; do not make main-only workflows required PR checks until their
-triggers are adjusted. Repository settings require owner access. No rule
-has been activated by this change.
+Foundation runs on every pull request. The existing job name
+`checks (windows-2022)` is retained for branch protection. The job compares
+the checked-out PR merge commit against its confirmed base parent. Only
+README.md and Markdown files under docs/ qualify for the documentation-only
+fast path. Other changes, including non-Markdown distribution evidence,
+workflow files, deletions and renames of code, run the full Foundation
+suite. A failed comparison fails the check; it never grants an exemption.
+Main push path filters and manual platform selections remain unchanged.
+
+Recommended zero-cost main ruleset: require a pull request and the
+`checks (windows-2022)` check from GitHub Actions, require the branch to be
+up to date before merging, and prevent force pushes and deletion. Enable
+only after verifying both a code PR and a documentation-only PR report the
+check successfully. Native controlled integration and conversion remain
+separate main-only validation gates for relevant changes; do not require
+them as PR checks in their current configuration. Repository settings
+require owner access. No rule has been activated by this change.
 
 ## Native GUI batch evidence (10 December 2026)
 
