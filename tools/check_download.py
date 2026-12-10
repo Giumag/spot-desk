@@ -3,6 +3,7 @@
 Only Spotify metadata and source selection are substituted. No public media
 is downloaded. Run in a fresh process with FFmpeg, FFprobe and Deno on PATH.
 """
+import argparse
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -13,12 +14,16 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 from unittest.mock import patch
 import wave
 
 from spotdesk import download_probe
+from spotdesk.audio import BITRATES, audio_options, read_audio, source_url
+from spotdesk.duplicates import inspect_existing_audio
+from spotdesk.publication import Destination, publish_verified
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
 TITLE = "SpotDesk generated tone"
@@ -59,15 +64,17 @@ def check_dependencies():
                    check=True, timeout=30)
 
 
-def check_download(root, server):
+def check_download(root, server, audio_format, bitrate):
+    suffix = "." + audio_format
     source_url = f"http://127.0.0.1:{server.server_port}/tone.wav"
     destination = root / "destination"
     destination.mkdir()
-    existing = destination / "result.mp3"
+    existing = destination / ("result" + suffix)
     existing.write_bytes(b"existing user file")
     original_download = download_probe.download_track
 
-    def controlled_track(url, ffmpeg, emit):
+    def controlled_track(url, ffmpeg, emit, **options):
+        assert (options["audio_format"], options["bitrate"]) == (audio_format, bitrate)
         # Import upstream only inside run_probe's isolated workspace.
         from spotdl.types.song import Song
         from spotdl.utils.config import get_temp_path
@@ -77,22 +84,24 @@ def check_download(root, server):
         assert get_temp_path().resolve().is_relative_to(Path.cwd().parent / "home")
         song = Song(
             name=TITLE, artists=[ARTIST], artist=ARTIST, genres=[],
-            disc_number=1, disc_count=1, album_name="Diagnostic",
-            album_artist=ARTIST, duration=2, year=2026, date="2026-01-01",
+            disc_number=2, disc_count=3, album_name="Diagnostic",
+            album_artist="Diagnostic compilation", duration=2, year=2026, date="2026-01-01",
             track_number=1, tracks_count=1, song_id=URL.rsplit("/", 1)[-1],
-            explicit=False, publisher="", url=URL, isrc=None,
+            explicit=False, publisher="", url=URL,
+            isrc=None if audio_format == "mp3" else "USAAA2600001",
             cover_url=None, copyright_text=None, album_id="fixture",
             download_url=source_url,
         )
         with patch.object(download_probe, "initialize_spotify"), \
                 patch.object(Song, "from_url", return_value=song) as metadata:
-            result = original_download(url, ffmpeg, emit)
+            result = original_download(url, ffmpeg, emit, **options)
             metadata.assert_called_once_with(URL)
             return result
 
     events_out = io.StringIO()
     with patch.object(download_probe, "download_track", side_effect=controlled_track):
-        status = download_probe.run_probe(URL, destination, "ffmpeg", events_out)
+        status = download_probe.run_probe(URL, destination, "ffmpeg", events_out,
+                                          audio_format=audio_format, bitrate=bitrate)
     events = [json.loads(line) for line in events_out.getvalue().splitlines()]
     print(json.dumps(events, indent=2), flush=True)
     assert status == 0, "Real upstream download probe failed"
@@ -101,30 +110,78 @@ def check_download(root, server):
     assert events[-1]["event"] == "completed"
     assert sum(e["event"] in ("completed", "error") for e in events) == 1
     stages = {e.get("stage") for e in events}
-    assert {"audio_metadata", "downloading", "converting", "embedding_metadata"} <= stages
+    assert {"audio_metadata", "downloading", "embedding_metadata"} <= stages
+    # Same-extension disable can move a WAV without conversion.
+    if audio_format != "wav":
+        assert "converting" in stages
     job = Path(events[0]["job"])
     result = Path(events[-1]["path"])
-    assert job.parent == destination and result == job / "result.mp3"
+    assert job.parent == destination and result == job / ("result" + suffix)
     assert existing.read_bytes() == b"existing user file"
     assert set(destination.iterdir()) == {job, existing}
-    assert not (job / "work" / "audio.mp3").exists()
-
-    from mutagen.mp3 import MP3
-    mp3 = MP3(result)
-    assert 1.8 <= mp3.info.length <= 2.2
-    assert str(mp3.tags["TIT2"]) == TITLE
-    assert str(mp3.tags["TPE1"]) == ARTIST
-    assert str(mp3.tags["TALB"]) == "Diagnostic"
-    assert mp3.tags["WOAS"].url == URL
-    assert not any(str(value).strip() for value in getattr(mp3.tags.get("TSRC"), "text", []))
-    subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(result),
-                    "-f", "null", "-"], check=True, timeout=30)
-    print("PASS: loopback HTTP, upstream MP3 conversion, ID3 tags, terminal event, "
-          "and existing file preservation. Spotify and source matching not tested.")
+    assert not (job / "work" / ("audio" + suffix)).exists()
+    with result.open("rb") as stream:
+        audio = read_audio(stream, audio_format)
+        assert 1.8 <= audio.info.length <= 2.2
+        assert source_url(audio, audio_format) == URL
+        tags = audio.tags
+        if audio_format in ("mp3", "wav"):
+            assert str(tags["TIT2"]) == TITLE
+            assert str(tags["TPE1"]) == ARTIST
+            assert str(tags["TALB"]) == "Diagnostic"
+            assert str(tags["TPE2"]) == "Diagnostic compilation"
+            assert str(tags["TPOS"]) == "2/3"
+            if audio_format == "mp3":
+                assert not any(str(value).strip() for value in getattr(tags.get("TSRC"), "text", []))
+            else:
+                assert str(tags["TSRC"]) == "USAAA2600001"
+        elif audio_format == "m4a":
+            assert tags["\xa9nam"] == [TITLE]
+            assert tags["\xa9ART"] == [ARTIST]
+            assert tags["\xa9alb"] == ["Diagnostic"]
+            assert tags["aART"] == ["Diagnostic compilation"]
+            assert tags["disk"] == [(2, 3)]
+            assert tags["----:spotdl:ISRC"] == [b"USAAA2600001"]
+        else:
+            assert tags["title"] == [TITLE]
+            assert tags["artist"] == [ARTIST]
+            assert tags["album"] == ["Diagnostic"]
+            assert tags["albumartist"] == ["Diagnostic compilation"]
+            assert tags["discnumber"] == ["2"]
+            assert tags["disctotal"] == ["3"]
+            assert tags["isrc"] == ["USAAA2600001"]
+    track = {"url": URL, "duration": 2}
+    ffmpeg = shutil.which("ffmpeg")
+    verified = inspect_existing_audio(destination, result.relative_to(destination), track,
+                                      ffmpeg, audio_format=audio_format)
+    assert verified is not None and list(verified[1]) == events[-1]["snapshot"]
+    final, retained = publish_verified(Destination.capture(destination), "organized" + suffix,
+                                       Destination(job, tuple(events[0]["job_identity"])), result,
+                                       snapshot=verified[1], audio_format=audio_format)
+    assert not retained and not result.exists()
+    assert existing.read_bytes() == b"existing user file"
+    assert inspect_existing_audio(destination, final.name, track, ffmpeg,
+                                  audio_format=audio_format) is not None
+    print(f"PASS: loopback HTTP, upstream {audio_format}/{bitrate}, real tags, "
+          "verified audio and organized publication. Spotify and source matching not tested.")
 
 
 def main():
-    check_dependencies()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--format", choices=BITRATES)
+    parser.add_argument("--bitrate")
+    args = parser.parse_args()
+    if args.format is None:
+        if args.bitrate is not None:
+            parser.error("--bitrate requires --format")
+        check_dependencies()
+        # Every upstream import must start inside a fresh isolated workspace.
+        for fmt, rates in BITRATES.items():
+            rate = "auto" if fmt == "mp3" else ("128k" if rates else "disable")
+            subprocess.run([sys.executable, "-m", "tools.check_download",
+                            "--format", fmt, "--bitrate", rate], check=True, timeout=150)
+        return
+    audio_format, bitrate = audio_options(args.format, args.bitrate)
     logging.basicConfig(level=logging.WARNING)
     # Full chained exceptions only in this synthetic, credential-free probe.
     logging.getLogger("spotdl.download.progress_handler").setLevel(logging.DEBUG)
@@ -137,7 +194,7 @@ def main():
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                check_download(root, server)
+                check_download(root, server, audio_format, bitrate)
             finally:
                 server.shutdown()
                 thread.join(timeout=10)

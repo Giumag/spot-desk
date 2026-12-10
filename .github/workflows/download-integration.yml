@@ -2,6 +2,13 @@ name: Controlled download integration
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'spotdesk/download_probe.py'
+      - 'tools/check_download.py'
+      - 'tools/playlist_gui_fixture.py'
+      - 'tests/test_download_probe.py'
+      - '.github/workflows/download-integration.yml'
   push:
     branches: [main]
     paths:
@@ -9,6 +16,7 @@ on:
       - 'tools/check_playlist_gui.py'
       - 'tools/playlist_gui_fixture.py'
       - 'spotdesk/download_probe.py'
+      - 'spotdesk/audio.py'
       - 'spotdesk/download_process.py'
       - 'spotdesk/duplicate_worker.py'
       - 'spotdesk/duplicates.py'
@@ -69,12 +77,15 @@ jobs:
             choco install ffmpeg --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: FFmpeg for macOS CI only
+      - name: FFmpeg with Vorbis for macOS CI only
         if: runner.os == 'macOS'
         run: |
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            brew install ffmpeg
+          if ! brew list --versions ffmpeg-full; then
+            brew install ffmpeg-full
           fi
+          bin="$(brew --prefix ffmpeg-full)/bin"
+          "$bin/ffmpeg" -hide_banner -encoders | grep -w libvorbis
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Verify existing MP3 classification with synthetic audio
         run: python -m unittest discover -s tests -p test_duplicates.py -v
       - name: Verify non-destructive playlist planning with synthetic audio
@@ -101,7 +112,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m tools.check_gui
-      - name: Download generated audio over loopback and validate MP3
+      - name: Download generated audio over loopback in each supported format
         run: python -m tools.check_download
       - name: Verify native GUI batch with real upstream loopback audio
         env:
