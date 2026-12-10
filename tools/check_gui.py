@@ -199,14 +199,70 @@ def check():
         })
     with tempfile.TemporaryDirectory() as root:
         window.destination.setText(root)
+        window._playlist_state_dir = Path(root) / "state"
         assert window.preset.findData("playlist") != -1
-        expected = Path(root).resolve() / "Mix" / "07 - Fixture - Synthetic track.mp3"
-        assert window.path_preview.text().endswith(str(expected))
-        assert not expected.parent.exists()
         assert window.numbering.findData("playlist") != -1
+        assert not window.download_button.isEnabled()
+        assert window.playlist_plan_button.isEnabled()
         window.numbering.setCurrentIndex(window.numbering.findData("playlist"))
         window.filename.setCurrentIndex(window.filename.findData("number-title"))
-        assert window.path_preview.text().endswith("07 - Synthetic track.mp3")
+        with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+                patch("spotdesk.window.DownloadProcess.start_playlist") as start:
+            window.playlist_plan_button.click()
+            assert window._mode == "playlist"
+            payload = start.call_args.args[0]
+            assert payload["operation"] == "plan"
+            assert payload["layout"]["numbering"] == "playlist"
+            assert payload["layout"]["filename"] == "number-title"
+            folder = "SpotDesk-fixture"
+            window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": None})
+            window._download.event.emit({"event": "playlist_entry", "index": 0, "url": url,
+                                         "relative": folder + "/07 - Synthetic track.mp3",
+                                         "state": "missing", "conflict": None})
+            window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
+            assert "1 missing" in window.path_preview.text()
+            assert window.table.item(0, 4).text() == "Missing"
+            assert not window.download_button.isEnabled()
+            assert not window.playlist_export_button.isEnabled()
+            window.authorized.setChecked(True)
+            assert window.download_button.isEnabled()
+            window.download_button.click()
+            assert start.call_args.args[0]["operation"] == "update"
+            assert start.call_args.args[0]["selected"] == [0]
+            assert not window.playlist_plan_button.isEnabled()
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit({"event": "playlist_done", "operation": "update",
+                                            "completed": 1, "skipped": 0, "path": str(Path(root) / folder)})
+            assert "cancelled" in window.status.text()
+            assert not window.download_button.isEnabled()
+            assert not window.open_button.isEnabled()
+            assert not list(Path(root).iterdir())
+
+            window.playlist_plan_button.click()
+            window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": [1, 2]})
+            window._download.event.emit({"event": "playlist_entry", "index": 0, "url": url,
+                                         "relative": folder + "/07 - Synthetic track.mp3",
+                                         "state": "existing", "conflict": None})
+            window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
+            assert window.playlist_export_button.isEnabled()
+            with patch("spotdesk.window.QInputDialog.getText", return_value=("Mix.m3u8", True)):
+                window.playlist_export_button.click()
+            assert start.call_args.args[0]["operation"] == "export"
+            assert start.call_args.args[0]["filename"] == "Mix.m3u8"
+            window._download.finished.emit({"event": "error", "code": "playlist_conflict"})
+            assert "conflict" in window.status.text()
+            assert not window.playlist_export_button.isEnabled()
+            window.playlist_plan_button.click()
+            window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": None})
+            window._download.event.emit({"event": "playlist_entry", "index": 0, "url": url,
+                                         "relative": folder + "/07 - Synthetic track.mp3",
+                                         "state": "missing", "conflict": None})
+            window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
+            window.authorized.setChecked(True)
+            window.filename.setCurrentIndex(window.filename.findData("title"))
+            assert not window.authorized.isChecked()
+            assert not window.download_button.isEnabled()
         window.link.setText(url)
         assert window.numbering.findData("playlist") == -1
         assert window.numbering.currentData() == "auto"

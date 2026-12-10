@@ -12,12 +12,15 @@ on:
       - 'spotdesk/duplicates.py'
       - 'spotdesk/playlist_update.py'
       - 'spotdesk/playlist_scope.py'
+      - 'spotdesk/playlist_worker.py'
+      - 'spotdesk/process_guard.py'
       - 'spotdesk/publication.py'
       - 'tests/test_download_process.py'
       - 'tests/test_duplicate_worker.py'
       - 'tests/test_duplicates.py'
       - 'tests/test_playlist_update.py'
       - 'tests/test_playlist_scope.py'
+      - 'tests/test_playlist_worker.py'
       - 'tests/test_download_probe.py'
       - '.github/workflows/download-integration.yml'
       - 'requirements.txt'
@@ -78,6 +81,10 @@ jobs:
         env:
           SPOTDESK_REQUIRE_FFMPEG: '1'
         run: python -m unittest discover -s tests -p test_playlist_scope.py -v
+      - name: Verify sequential playlist update and export with synthetic audio
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
+        run: python -m unittest discover -s tests -p test_playlist_worker.py -v
       - name: Verify isolated job root confirmation
         run: python -m unittest discover -s tests -p test_download_probe.py -v
       - name: Verify guarded local audio operations

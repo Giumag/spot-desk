@@ -1,0 +1,150 @@
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from mutagen.id3 import ID3, WOAS
+from spotdesk.playlist_worker import run_playlist
+from spotdesk.publication import Destination, create_child_directory
+
+PLAYLIST = "https://open.spotify.com/playlist/" + "P" * 22
+
+
+def track(letter, position):
+    return {"url": "https://open.spotify.com/track/" + letter * 22, "title": letter,
+            "artists": ["Fixture"], "duration": 2, "list_name": "Mix", "list_position": position}
+
+
+class PlaylistWorkerTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "music"
+        self.root.mkdir()
+        self.state = self.root.parent / "state"
+        self.tracks = [track("A", 1), track("B", 2), track("A", 3)]
+        destination = Destination.capture(self.root)
+        self.payload = dict(operation="plan", root=str(self.root), identity=list(destination.identity),
+                            playlist_url=PLAYLIST, state_dir=str(self.state),
+                            playlist_name="Mix", tracks=self.tracks, layout={}, ffmpeg=shutil.which("ffmpeg"),
+                            unavailable_returned=0)
+
+    def invoke(self, **overrides):
+        output = io.StringIO()
+        status = run_playlist(dict(self.payload, **overrides), output)
+        return status, [json.loads(line) for line in output.getvalue().splitlines()]
+
+    def plan(self, **overrides):
+        status, events = self.invoke(**overrides)
+        self.assertEqual(status, 0, events)
+        self.assertEqual(events[-1]["event"], "playlist_done")
+        scope = events[0]
+        self.assertEqual(scope["event"], "playlist_scope")
+        entries = [{key: event[key] for key in ("url", "relative", "state", "conflict")}
+                   for event in events[1:-1]]
+        return dict(folder=scope["folder"], scope_identity=scope["identity"], entries=entries)
+
+    def test_plan_and_confirmation_are_read_only(self):
+        plan = self.plan()
+        self.assertEqual([e["state"] for e in plan["entries"]], ["missing"] * 3)
+        self.assertEqual(plan["entries"][0], plan["entries"][2])
+        self.assertFalse(self.state.exists())
+        self.assertEqual(list(self.root.iterdir()), [])
+        with patch("spotdesk.playlist_worker.download_one") as download:
+            status, events = self.invoke(operation="update", selected=[0], **plan)
+            self.assertNotEqual(status, 0)
+            download.assert_not_called()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_changed_plan_rejected_before_download(self):
+        plan = self.plan()
+        plan["entries"][0]["relative"] = "elsewhere.mp3"
+        with patch("spotdesk.playlist_worker.download_one") as download:
+            status, events = self.invoke(operation="update", selected=[0], authorized=True, **plan)
+            self.assertEqual(events[-1]["code"], "playlist_changed")
+            download.assert_not_called()
+        self.assertNotEqual(status, 0)
+        self.assertFalse(self.state.exists())
+
+    def test_export_rejects_unavailable_metadata(self):
+        plan = self.plan()
+        status, events = self.invoke(operation="export", filename="Mix.m3u8",
+                                     unavailable_returned=1, **plan)
+        self.assertNotEqual(status, 0)
+        self.assertEqual(events[-1]["event"], "error")
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_real_audio_selected_missing_repeat_reorder_and_export(self):
+        self.assertIsNotNone(self.payload["ffmpeg"])
+        calls = []
+
+        def fixture(track, destination, ffmpeg, emit):
+            calls.append(track["url"])
+            job = create_child_directory(destination, "spotdesk-probe-fixture-" + str(len(calls)))
+            path = job.root / "result.mp3"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(path)], check=True)
+            tags = ID3(path)
+            tags.add(WOAS(url=track["url"]))
+            tags.save(path)
+            return str(job.root), str(path)
+
+        with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
+            plan = self.plan()
+            status, events = self.invoke(operation="update", selected=[0, 2], authorized=True, **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(events[-1]["completed"], 1)
+            a = self.root / plan["entries"][0]["relative"]
+            original = a.read_bytes()
+            plan = self.plan()
+            self.assertEqual([e["state"] for e in plan["entries"]], ["existing", "missing", "existing"])
+            status, events = self.invoke(operation="export", filename="Mix.m3u8", **plan)
+            self.assertNotEqual(status, 0)
+            status, events = self.invoke(operation="update", selected=[0, 1, 2], authorized=True, **plan)
+            self.assertEqual(status, 0, events)
+            self.assertEqual((events[-1]["completed"], events[-1]["skipped"]), (1, 1))
+            self.assertEqual(calls, [self.tracks[0]["url"], self.tracks[1]["url"]])
+            reordered = [track("B", 1), track("A", 2), track("B", 3)]
+            plan = self.plan(tracks=reordered)
+            self.assertEqual([e["state"] for e in plan["entries"]], ["existing"] * 3)
+            status, events = self.invoke(operation="export", tracks=reordered, filename="Mix.m3u8", **plan)
+            self.assertEqual(status, 0, events)
+            exported = Path(events[-1]["path"])
+            self.assertEqual(exported.read_text(encoding="utf-8").splitlines(),
+                             ["#EXTM3U"] + ["./" + Path(e["relative"]).relative_to(plan["folder"]).as_posix()
+                                           for e in plan["entries"]])
+            self.assertEqual(a.read_bytes(), original)
+            status, events = self.invoke(operation="export", tracks=reordered, filename="Mix.m3u8", **plan)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(events[-1]["code"], "playlist_conflict")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_late_conflict_preserves_audio_and_stops_batch(self):
+        plan = self.plan()
+        target = self.root / plan["entries"][0]["relative"]
+
+        def fixture(track, destination, ffmpeg, emit):
+            job = create_child_directory(destination, "spotdesk-probe-late")
+            path = job.root / "result.mp3"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(path)], check=True)
+            tags = ID3(path)
+            tags.add(WOAS(url=track["url"]))
+            tags.save(path)
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"sentinel")
+            return str(job.root), str(path)
+
+        with patch("spotdesk.playlist_worker.download_one", side_effect=fixture) as download:
+            status, events = self.invoke(operation="update", selected=[0, 1], authorized=True, **plan)
+            self.assertNotEqual(status, 0)
+            self.assertEqual(events[-1]["code"], "playlist_conflict")
+            download.assert_called_once()
+        self.assertEqual(target.read_bytes(), b"sentinel")
+        self.assertFalse((self.root / plan["entries"][1]["relative"]).exists())

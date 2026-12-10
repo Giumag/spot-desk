@@ -72,6 +72,35 @@ class DownloadProcessTests(unittest.TestCase):
             self.assertEqual(sentinel.read_bytes(), b"untouched")
             self.assertEqual(list((Path(tmp) / "original").iterdir()), [])
 
+    def test_real_guarded_playlist_stdin_and_cancellation(self):
+        from spotdesk.publication import Destination
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "music"
+            root.mkdir()
+            destination = Destination.capture(root)
+            state = Path(tmp) / "state"
+            payload = dict(operation="plan", root=str(destination.root), identity=list(destination.identity),
+                           playlist_url="https://open.spotify.com/playlist/" + "P" * 22,
+                           state_dir=str(state), playlist_name="Mix", layout={}, ffmpeg=None,
+                           tracks=[{"url": "https://open.spotify.com/track/" + "A" * 22,
+                                    "title": "Fixture", "artists": ["Artist"], "list_position": 1,
+                                    "ignored": "x" * 40000}])
+            controller = DownloadProcess()
+            events = []
+            result = self.run_controller(controller, root, events.append,
+                                         start=lambda: controller.start_playlist(payload))
+            self.assertEqual(result["event"], "playlist_done")
+            self.assertEqual([e["event"] for e in events], ["playlist_scope", "playlist_entry"])
+            self.assertEqual(events[1]["state"], "missing")
+            self.assertFalse(state.exists())
+            self.assertEqual(list(root.iterdir()), [])
+            controller = DownloadProcess()
+            result = self.run_controller(controller, root, lambda event: controller.cancel(),
+                                         start=lambda: controller.start_playlist(payload))
+            self.assertEqual(result["event"], "cancelled")
+            self.assertEqual(list(root.iterdir()), [])
+
     def test_real_guarded_verification_rejects_unverified(self):
         from spotdesk.publication import Destination
 
