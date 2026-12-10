@@ -28,7 +28,7 @@ python3.13 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Run commands from the repository root. Direct dependencies are pinned for the initial compatibility probe; transitive dependencies are not locked yet. The CI prints the resolved versions and checks the native architecture, Qt Widgets initialization and spotDL CLI startup without downloading audio.
+Run commands from the repository root. Direct and transitive dependency versions are pinned using requirements.txt and constraints.txt, based on the matching Windows x64 and macOS ARM64 CI snapshots. The pins do not include artifact hashes; Python patch versions and system dependencies are not locked. The CI prints the resolved versions and checks the native architecture, Qt Widgets initialization and spotDL CLI startup without downloading audio.
 
 The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. FFmpeg, Deno, engine integration and packaging are next steps.
 

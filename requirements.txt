@@ -1,3 +1,4 @@
-# Initial compatibility probe; transitive lock pending.
+# Direct runtime dependencies; versions resolved on both target architectures.
+-c constraints.txt
 spotdl==4.6.0
 PySide6-Essentials==6.12.1
