@@ -13,15 +13,6 @@ on:
       - 'constraints.txt'
       - '.github/workflows/checks.yml'
   pull_request:
-    paths:
-      - 'spotdesk/**'
-      - 'tests/**'
-      - 'tools/process_tree_fixture.py'
-      - 'tools/check_gui.py'
-      - 'tools/check_curl_runtime.py'
-      - 'requirements.txt'
-      - 'constraints.txt'
-      - '.github/workflows/checks.yml'
   workflow_dispatch:
     inputs:
       platform:
@@ -49,24 +40,56 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Classify pull request changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The checkout is the PR merge commit. Its base parent is available at depth 2.
+          if [ "$(git rev-parse HEAD^1)" != "$BASE_SHA" ]; then
+            echo "Unexpected PR merge base; refusing to skip checks." >&2
+            exit 1
+          fi
+          if git diff --quiet --no-renames "$BASE_SHA" HEAD -- . ':(exclude,top,literal)README.md' ':(exclude,top,glob)docs/**/*.md'; then
+            echo "documentation_only=true" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only changes: no dependency installation or product tests."
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo "documentation_only=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.changes.outputs.documentation_only != 'true'
         with:
           python-version: '3.13.17'
       - name: Check native architecture
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -c "import platform; print(platform.machine()); assert platform.machine().lower() == '${{ matrix.os == 'windows-2022' && 'AMD64' || 'arm64' }}'.lower()"
       - name: Install pinned dependencies
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m pip install -r requirements.txt
       - name: Check dependencies
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m pip check
       - name: Verify native curl security floor
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python tools/check_curl_runtime.py
       - name: Record resolved versions
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m pip freeze
       - name: Unit tests
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m unittest discover -s tests -v
       - name: GUI interaction checks
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m tools.check_gui
       - name: Qt Widgets smoke test
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -c "from PySide6.QtWidgets import QApplication, QWidget; app = QApplication([]); widget = QWidget(); widget.show(); app.processEvents(); widget.close()"
       - name: spotDL CLI smoke test
+        if: steps.changes.outputs.documentation_only != 'true'
         run: python -m spotdl --version
