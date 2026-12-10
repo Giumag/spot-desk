@@ -23,7 +23,7 @@ def main():
     if child:
         original = download_probe.download_track
 
-        def controlled(url, ffmpeg, emit):
+        def controlled(url, ffmpeg, emit, **options):
             from spotdl.types.song import Song
             from spotdl.utils.config import get_temp_path
 
@@ -38,7 +38,7 @@ def main():
             )
             with patch.object(download_probe, "initialize_spotify"), \
                     patch.object(Song, "from_url", return_value=song):
-                return original(url, ffmpeg, emit)
+                return original(url, ffmpeg, emit, **options)
 
         sys.argv = [sys.argv[0], *args[1:]]
         with patch.object(download_probe, "download_track", side_effect=controlled):

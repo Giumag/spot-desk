@@ -1,4 +1,4 @@
-"""Development-only, one-track MP3 probe. Run in a fresh process."""
+"""Development-only, one-track audio worker. Run in a fresh process."""
 import argparse
 import contextlib
 import json
@@ -12,6 +12,8 @@ import uuid
 from spotdesk.publication import (Destination, _file_snapshot, _ordinary,
                                   create_child_directory, stage_audio)
 
+from spotdesk.audio import audio_options, audio_suffix, repair_upstream_tags
+from spotdesk.duplicates import inspect_existing_audio, _same_open_file
 from spotdesk.links import normalize_spotify_link
 from spotdesk.worker import initialize_spotify
 
@@ -65,19 +67,23 @@ def isolated_workspace(job):
                 os.environ[key] = value
 
 
-def download_track(url, ffmpeg, emit):
+def download_track(url, ffmpeg, emit, *, audio_format="mp3", bitrate=None):
+    audio_format, bitrate = audio_options(audio_format, bitrate)
+    work = Destination.capture(Path.cwd())
     # Imports deliberately occur after workspace isolation, in a fresh process.
     from spotdl.download.downloader import Downloader
     from spotdl.types.song import Song
 
     initialize_spotify()
     song = Song.from_url(url)
+    if normalize_spotify_link(song.url) != url:
+        raise ValueError("Unexpected track identity")
     # spotDL 4.6.0 assigns ISRC to EasyID3 even when Spotify omits it.
     # Mutagen rejects None; an empty value is not a fabricated identifier.
     if song.isrc is None:
         song.isrc = ""
     downloader = Downloader({
-        "output": "audio.{output-ext}", "format": "mp3", "bitrate": "auto",
+        "output": "audio.{output-ext}", "format": audio_format, "bitrate": bitrate,
         "ffmpeg": ffmpeg, "threads": 1, "simple_tui": True,
         "overwrite": "skip", "scan_for_songs": False, "lyrics_providers": [],
     })
@@ -93,28 +99,61 @@ def download_track(url, ffmpeg, emit):
     downloader.progress_handler.update_callback = on_progress
     try:
         _, path = downloader.download_song(song)
-        return path if not downloader.errors else None
+        if downloader.errors or path is None:
+            return None
     finally:
         downloader.progress_handler.close()
         downloader.loop.close()
 
+    work.check()
+    expected = work.root / ("audio" + audio_suffix(audio_format))
+    if Path(path).absolute() != expected:
+        raise ValueError("Unexpected engine output")
+    if audio_format in ("m4a", "wav"):
+        repair_staged_audio(work, expected, audio_format, song)
+    verified = inspect_existing_audio(work.root, expected.name,
+                                      {"url": url, "duration": song.duration}, ffmpeg,
+                                      audio_format=audio_format)
+    if verified is None:
+        raise ValueError("Engine output failed audio verification")
+    return verified
 
-def verify_audio(path):
-    from mutagen.mp3 import MP3
 
-    if path.stat().st_size <= 0 or MP3(path).info.length <= 0:
-        raise ValueError("Invalid MP3")
+def repair_staged_audio(work, path, audio_format, song):
+    """Repair only a regular, unlinked file in the captured isolated workspace."""
+    work.check()
+    if path != work.root / ("audio" + audio_suffix(audio_format)):
+        raise ValueError("Unexpected repair path")
+    before = _ordinary(path.lstat(), directory=False)
+    if before.st_nlink != 1 or before.st_size <= 0:
+        raise ValueError("Unexpected audio link")
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "r+b", buffering=0) as stream:
+        opened = _ordinary(os.fstat(stream.fileno()), directory=False)
+        if not _same_open_file(_file_snapshot(before), _file_snapshot(opened)):
+            raise ValueError("Audio changed before repair")
+        work.check()
+        repair_upstream_tags(stream, audio_format, song)
+        repaired = _ordinary(os.fstat(stream.fileno()), directory=False)
+        work.check()
+        if not _same_open_file(_file_snapshot(repaired),
+                               _file_snapshot(_ordinary(path.lstat(), directory=False))):
+            raise ValueError("Audio changed during repair")
 
 
 def create_job(destination):
     return create_child_directory(destination, "spotdesk-probe-" + uuid.uuid4().hex)
 
 
-def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):
+def run_probe(value, destination, ffmpeg, output, *, destination_identity=None,
+              audio_format="mp3", bitrate=None):
     def emit(event, **fields):
         print(json.dumps({"event": event, **fields}), file=output, flush=True)
 
     try:
+        audio_format, bitrate = audio_options(audio_format, bitrate)
+        suffix = audio_suffix(audio_format)
         url = normalize_spotify_link(value)
         if "/track/" not in url:
             raise ValueError
@@ -146,25 +185,23 @@ def run_probe(value, destination, ffmpeg, output, *, destination_identity=None):
         with isolated_workspace(job) as work:
             with open(os.devnull, "w", encoding="utf-8") as sink:
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-                    path = download_track(url, executable, emit)
+                    verified = download_track(url, executable, emit,
+                                              audio_format=audio_format, bitrate=bitrate)
             job.check()
             work.check()
-            expected = work.root / "audio.mp3"
-            if (
-                path is None or expected.is_symlink() or not expected.is_file()
-                or Path(path).resolve() != expected.resolve()
-            ):
+            expected = work.root / ("audio" + suffix)
+            if verified is None:
                 raise ValueError("No verified output from engine")
+            path, verified_snapshot = verified
+            if Path(path) != expected:
+                raise ValueError("Unexpected verified output")
             before = _ordinary(expected.lstat(), directory=False)
-            if before.st_nlink != 1:
-                raise ValueError("Unexpected audio link")
-            verify_audio(expected)
-            if _file_snapshot(expected.lstat()) != _file_snapshot(before):
-                raise ValueError("Audio changed during verification")
+            if before.st_nlink != 1 or _file_snapshot(before) != tuple(verified_snapshot):
+                raise ValueError("Audio changed after verification")
             confirmed.check()
             job.check()
             work.check()
-            result = stage_audio(job, work, _file_snapshot(before))
+            result = stage_audio(job, work, verified_snapshot, audio_format=audio_format)
             snapshot = _file_snapshot(_ordinary(result.lstat(), directory=False))
         confirmed.check()
         job.check()
@@ -184,6 +221,8 @@ def main():
     parser.add_argument("url")
     parser.add_argument("destination", help="Existing directory for isolated probe jobs")
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--format", default="mp3", dest="audio_format")
+    parser.add_argument("--bitrate")
     parser.add_argument("--authorized", action="store_true",
                         help="Confirm authorization to download the matching audio source")
     parser.add_argument("--guarded", action="store_true", help=argparse.SUPPRESS)
@@ -199,7 +238,8 @@ def main():
         print(json.dumps({"event": "error", "code": "invalid_input"}), flush=True)
         return 2
     return run_probe(args.url, args.destination, args.ffmpeg, sys.stdout,
-                     destination_identity=args.root_identity)
+                     destination_identity=args.root_identity,
+                     audio_format=args.audio_format, bitrate=args.bitrate)
 
 
 if __name__ == "__main__":

@@ -19,8 +19,8 @@ class DownloadProbeTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.output = io.StringIO()
 
-    def run_job(self, url=URL):
-        status = run_probe(url, self.root, "ffmpeg", self.output)
+    def run_job(self, url=URL, **options):
+        status = run_probe(url, self.root, "ffmpeg", self.output, **options)
         return status, [json.loads(line) for line in self.output.getvalue().splitlines()]
 
     @patch("spotdesk.download_probe.shutil.which", return_value=None)
@@ -38,9 +38,8 @@ class DownloadProbeTests(unittest.TestCase):
         download.assert_not_called()
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
-    @patch("spotdesk.download_probe.verify_audio")
     @patch("spotdesk.download_probe.download_track")
-    def test_success_is_isolated_and_preserves_existing_files(self, download, verify, which):
+    def test_success_is_isolated_and_preserves_existing_files(self, download, which):
         existing = self.root / "result.mp3"
         existing.write_bytes(b"existing")
         previous_home = os.environ.get("HOME")
@@ -48,7 +47,8 @@ class DownloadProbeTests(unittest.TestCase):
         previous_tempdir = tempfile.tempdir
         previous_temp_env = {key: os.environ.get(key) for key in ("TMPDIR", "TMP", "TEMP")}
 
-        def fake(url, ffmpeg, emit):
+        def fake(url, ffmpeg, emit, *, audio_format, bitrate):
+            self.assertEqual((audio_format, bitrate), ("mp3", "auto"))
             self.assertNotEqual(os.environ["HOME"], previous_home)
             self.assertEqual(Path.cwd().name, "work")
             self.assertEqual(Path(tempfile.gettempdir()), Path.cwd().parent / "temp")
@@ -56,7 +56,8 @@ class DownloadProbeTests(unittest.TestCase):
                                 for key in ("TMPDIR", "TMP", "TEMP")))
             emit("stage", stage="downloading")
             Path("audio.mp3").write_bytes(b"fixture")
-            return Path("audio.mp3")
+            path = Path.cwd() / "audio.mp3"
+            return path, _file_snapshot(path.lstat())
 
         download.side_effect = fake
         status, events = self.run_job()
@@ -71,7 +72,6 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual({key: os.environ.get(key) for key in previous_temp_env}, previous_temp_env)
         self.assertEqual(events[0]["job_identity"], list(Destination.capture(result.parent).identity))
         self.assertEqual(events[-1]["snapshot"], list(_file_snapshot(result.lstat())))
-        verify.assert_called_once()
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
     @patch("spotdesk.download_probe.download_track")
@@ -82,7 +82,7 @@ class DownloadProbeTests(unittest.TestCase):
                         ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                          "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR", "TMP", "TEMP")}
 
-        def fake(*args):
+        def fake(*args, **kwargs):
             Path("audio.mp3").write_bytes(b"partial")
             (Path(tempfile.gettempdir()) / "partial.tmp").write_bytes(b"temporary")
             return None
@@ -101,9 +101,9 @@ class DownloadProbeTests(unittest.TestCase):
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
     @patch("spotdesk.download_probe.download_track")
     def test_invalid_audio_does_not_publish(self, download, which):
-        def fake(*args):
+        def fake(*args, **kwargs):
             Path("audio.mp3").write_bytes(b"not an mp3")
-            return Path("audio.mp3")
+            return None
 
         download.side_effect = fake
         status, events = self.run_job()
@@ -116,9 +116,9 @@ class DownloadProbeTests(unittest.TestCase):
         other = self.root / "other.mp3"
         other.write_bytes(b"untouched")
 
-        def fake(*args):
+        def fake(*args, **kwargs):
             Path("audio.mp3").write_bytes(b"partial")
-            return other
+            return other, _file_snapshot(other.lstat())
 
         download.side_effect = fake
         status, events = self.run_job()
@@ -166,13 +166,13 @@ class DownloadProbeTests(unittest.TestCase):
 
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
-    @patch("spotdesk.download_probe.verify_audio")
     @patch("spotdesk.download_probe.download_track")
-    def test_internal_staging_conflict_keeps_both_files(self, download, verify, which):
-        def fake(*args):
+    def test_internal_staging_conflict_keeps_both_files(self, download, which):
+        def fake(*args, **kwargs):
             Path("audio.mp3").write_bytes(b"fixture")
             (Path.cwd().parent / "result.mp3").write_bytes(b"sentinel")
-            return Path("audio.mp3")
+            path = Path.cwd() / "audio.mp3"
+            return path, _file_snapshot(path.lstat())
 
         download.side_effect = fake
         status, events = self.run_job()
@@ -180,3 +180,43 @@ class DownloadProbeTests(unittest.TestCase):
         job = Path(events[-1]["job"])
         self.assertEqual((job / "result.mp3").read_bytes(), b"sentinel")
         self.assertEqual((job / "work" / "audio.mp3").read_bytes(), b"fixture")
+
+    @patch("spotdesk.download_probe.download_track")
+    def test_invalid_audio_options_create_no_job(self, download):
+        status, events = self.run_job(audio_format="flac", bitrate="320k")
+        self.assertEqual(status, 2)
+        self.assertEqual(events[-1]["code"], "invalid_input")
+        self.assertEqual(list(self.root.iterdir()), [])
+        download.assert_not_called()
+
+    @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
+    @patch("spotdesk.download_probe.download_track")
+    def test_verified_format_and_rate_forwarded(self, download, which):
+        def fake(url, ffmpeg, emit, *, audio_format, bitrate):
+            self.assertEqual((audio_format, bitrate), ("flac", "disable"))
+            path = Path.cwd() / "audio.flac"
+            path.write_bytes(b"verified fixture")
+            return path, _file_snapshot(path.lstat())
+
+        download.side_effect = fake
+        status, events = self.run_job(audio_format="flac")
+        self.assertEqual(status, 0)
+        self.assertEqual(Path(events[-1]["path"]).name, "result.flac")
+
+    @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
+    @patch("spotdesk.download_probe.download_track")
+    def test_verified_snapshot_change_blocks_staging(self, download, which):
+        def fake(*args, **kwargs):
+            path = Path.cwd() / "audio.mp3"
+            path.write_bytes(b"verified")
+            snapshot = _file_snapshot(path.lstat())
+            path.write_bytes(b"changed after verification")
+            return path, snapshot
+
+        download.side_effect = fake
+        status, events = self.run_job()
+        self.assertEqual(status, 1)
+        job = Path(events[-1]["job"])
+        self.assertFalse((job / "result.mp3").exists())
+        self.assertEqual((job / "work" / "audio.mp3").read_bytes(),
+                         b"changed after verification")
