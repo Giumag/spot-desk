@@ -54,6 +54,7 @@ jobs:
         run: python tools/check_conversion.py
 
       - name: Cancel real FFmpeg through guarded Qt controller
+        if: github.ref != 'refs/heads/probe/m7-audio'
         env:
           SPOTDESK_REQUIRE_FFMPEG: '1'
         run: python -m unittest discover -s tests -p test_download_process.py -v

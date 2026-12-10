@@ -73,7 +73,7 @@ def read_tags(path, extension, cover):
     if extension in ("mp3", "wav"):
         def text(key):
             frame = tags.get(key)
-            return "/".join(frame.text) if frame else None
+            return "/".join(str(value) for value in frame.text) if frame else None
 
         url = tags.get("WOAS")
         return {
