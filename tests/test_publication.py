@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -101,32 +102,101 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(outside.read_bytes(), b"sentinel")
         self.assertFalse((self.root / "Song.mp3").exists())
 
+    def commit_hook(self, callback):
+        if os.name == "nt":
+            from spotdesk.windows_publication import rename_verified
+
+            def commit(source, handle, name, identity):
+                callback(name)
+                return rename_verified(source, handle, name, identity)
+
+            return patch("spotdesk.windows_publication.rename_verified", side_effect=commit)
+        if sys.platform == "darwin":
+            from spotdesk.publication import _mac_rename
+
+            def commit(root_fd, source, target):
+                callback(target.name)
+                return _mac_rename(root_fd, source, target)
+
+            return patch("spotdesk.publication._mac_rename", side_effect=commit)
+        original = os.link
+
+        def commit(source, name, **kwargs):
+            callback(name)
+            return original(source, name, **kwargs)
+
+        return patch("spotdesk.publication.os.link", side_effect=commit)
+
     def test_no_clobber_at_final_operation(self):
-        operation = "rename" if os.name == "nt" else "link"
-        original = getattr(os, operation)
-
-        def competing_writer(src, dst, **kwargs):
-            Path(dst).write_bytes(b"late sentinel")
-            return original(src, dst, **kwargs)
-
-        with patch(f"spotdesk.publication.os.{operation}", side_effect=competing_writer):
+        with self.commit_hook(lambda name: (self.root / name).write_bytes(b"late sentinel")):
             with self.assertRaises(FileExistsError):
                 self.publish("Song.mp3")
         self.assertEqual((self.root / "Song.mp3").read_bytes(), b"late sentinel")
         self.assertEqual(self.source.read_bytes(), b"verified fixture")
 
     def test_failed_publication_retains_result(self):
-        operation = "rename" if os.name == "nt" else "link"
-        with patch(f"spotdesk.publication.os.{operation}", side_effect=OSError("unsupported filesystem")):
+        def fail(name):
+            raise OSError("unsupported filesystem")
+
+        with self.commit_hook(fail):
             with self.assertRaises(OSError):
                 self.publish("Song.mp3")
         self.assertFalse((self.root / "Song.mp3").exists())
         self.assertTrue(self.source.exists())
 
-    @unittest.skipIf(os.name == "nt", "Windows uses exclusive rename")
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux development link cleanup only")
     def test_cleanup_failure_does_not_hide_published_file(self):
-        with patch.object(Path, "unlink", side_effect=PermissionError):
+        with patch("spotdesk.publication.os.unlink", side_effect=PermissionError):
             path, retained = self.publish("Song.mp3")
         self.assertTrue(retained)
         self.assertTrue(path.is_file())
         self.assertTrue(self.source.exists())
+
+    @unittest.skipIf(os.name == "nt", "Unix directory descriptors")
+    def test_symlink_swap_at_commit_does_not_follow_replacement(self):
+        artist = self.root / "Artist"
+        artist.mkdir()
+        moved = self.root / "Moved"
+        with tempfile.TemporaryDirectory() as outside:
+            def swap(name):
+                artist.rename(moved)
+                artist.symlink_to(outside, target_is_directory=True)
+
+            with self.commit_hook(swap), self.assertRaises((ValueError, OSError)):
+                self.publish(Path("Artist", "Song.mp3"))
+            self.assertEqual(list(Path(outside).iterdir()), [])
+            self.assertEqual(self.source.read_bytes(), b"verified fixture")
+            if sys.platform == "darwin":
+                self.assertFalse((moved / "Song.mp3").exists())
+            else:
+                self.assertEqual((moved / "Song.mp3").read_bytes(), b"verified fixture")
+
+    @unittest.skipUnless(os.name == "nt", "Windows directory sharing")
+    def test_directory_cannot_be_renamed_during_commit(self):
+        artist = self.root / "Artist"
+        artist.mkdir()
+
+        def swap(name):
+            with self.assertRaises(OSError):
+                artist.rename(self.root / "Moved")
+
+        with self.commit_hook(swap):
+            path, retained = self.publish(Path("Artist", "Song.mp3"))
+        self.assertFalse(retained)
+        self.assertEqual(path.read_bytes(), b"verified fixture")
+        self.assertFalse((self.root / "Moved").exists())
+
+    def test_canonically_equivalent_folder_reused(self):
+        folder = self.root / "Cafe\u0301"
+        folder.mkdir()
+        path, retained = self.publish(Path("Café", "Song.mp3"))
+        self.assertFalse(retained)
+        self.assertEqual(path.read_bytes(), b"verified fixture")
+        self.assertTrue((folder / "Song.mp3").exists())
+
+    def test_preexisting_hardlinked_source_rejected(self):
+        os.link(self.source, self.job / "other.mp3")
+        with self.assertRaises(ValueError):
+            self.publish("Song.mp3")
+        self.assertTrue(self.source.exists())
+        self.assertFalse((self.root / "Song.mp3").exists())

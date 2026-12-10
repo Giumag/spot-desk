@@ -1,6 +1,7 @@
 """Minimal development UI. One preview and one authorized MP3 job at a time."""
 from pathlib import Path
 import shutil
+import sys
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -14,6 +15,7 @@ from spotdesk.download_process import DownloadProcess
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
+from spotdesk.publication import Destination, publish_verified
 
 
 PRESETS = {
@@ -58,6 +60,9 @@ class MainWindow(QMainWindow):
         self._source_kind = None
         self._mode = None
         self._download = None
+        self._active_plan = None
+        self._job = None
+        self._cancel_requested = False
         self._result = None
         self._closing = False
         self._preview = PreviewProcess(self)
@@ -111,15 +116,15 @@ class MainWindow(QMainWindow):
         self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_preview.setWordWrap(True)
         layout.addWidget(self.path_preview)
-        note = QLabel("Path preview only. This build still writes audio to an isolated probe folder. "
-                      "One selected track per operation. Audio is obtained from external "
-                      "sources, not Spotify. A new spotdesk-probe folder is created per attempt.")
+        note = QLabel("Development only: one selected track per operation. Audio comes from "
+                      "external sources, not Spotify. The result is organized only after successful "
+                      "worker exit; existing files are never replaced.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.authorized = QCheckBox("I have permission to download the matching audio source.")
         layout.addWidget(self.authorized)
         row = QHBoxLayout()
-        self.download_button = QPushButton("Run isolated MP3 probe")
+        self.download_button = QPushButton("Download selected track")
         self.cancel_button = QPushButton("Cancel")
         self.open_button = QPushButton("Open result folder")
         row.addWidget(self.download_button)
@@ -162,12 +167,10 @@ class MainWindow(QMainWindow):
         self.destination.setEnabled(idle)
         self.browse.setEnabled(idle)
         self.preset.setEnabled(idle and self._selected() is not None)
-        if idle:
-            self._update_path_preview()
+        ready = self._update_path_preview() is not None if idle else False
         self.authorized.setEnabled(idle and self._selected() is not None)
         self.download_button.setEnabled(
-            idle and self._selected() is not None and self.authorized.isChecked()
-            and bool(self.destination.text().strip())
+            idle and ready and self.authorized.isChecked()
         )
         self.cancel_button.setEnabled(not idle and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
@@ -193,10 +196,12 @@ class MainWindow(QMainWindow):
             root = Path(self.destination.text()).expanduser().resolve(strict=True)
             plan = plan_paths(root, [track], self._source_kind, self.preset.currentData(),
                               playlist_name=track.get("list_name"))[0]
-            text = f"Planned destination (preview only): {root / plan.relative}"
+            text = f"Planned destination: {root / plan.relative}"
             if plan.conflict:
                 text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
             self.path_preview.setText(text)
+            if not plan.conflict:
+                return root, plan.relative
         except ValueError as exc:
             self.path_preview.setText(f"Cannot plan destination: {exc}")
         except (OSError, RuntimeError):
@@ -263,39 +268,68 @@ class MainWindow(QMainWindow):
         track = self._selected()
         if self._mode is not None or self._closing or not track or not self.authorized.isChecked():
             return
-        root = Path(self.destination.text()).expanduser()
-        if not root.is_dir():
-            self.status.setText("Choose an existing destination directory.")
+        if sys.platform not in ("win32", "darwin"):
+            self.status.setText("Organized publication is available only on the Windows and macOS development targets.")
+            return
+        planned = self._update_path_preview()
+        if planned is None:
+            self.status.setText("Resolve the destination conflict before downloading.")
+            self._refresh()
+            return
+        root, relative = planned
+        try:
+            destination = Destination.capture(root)
+        except (ValueError, OSError, RuntimeError):
+            self.status.setText("Could not confirm the destination directory.")
+            self._refresh()
             return
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
             self.status.setText(ERRORS["ffmpeg_missing"])
             return
         self._mode = "download"
+        self._active_plan = (destination, relative)
+        self._job = None
+        self._cancel_requested = False
         self._result = None
         self._download = DownloadProcess(self)
         self._download.event.connect(self._download_event)
         self._download.finished.connect(self._download_finished)
         self.status.setText("Starting protected audio operation…")
         self._refresh()
-        self._download.start(track["url"], str(root), ffmpeg, authorized=True)
+        self._download.start(track["url"], str(destination.root), ffmpeg, authorized=True)
 
     def _download_event(self, item):
-        if item.get("event") == "stage":
+        if item.get("event") == "started":
+            self._job = item.get("job")
+        elif item.get("event") == "stage":
             self.status.setText(STAGES.get(item.get("stage"), "Processing audio"))
 
     def _download_finished(self, result):
-        if result.get("event") == "completed":
-            path = Path(result["path"])
-            if path.is_file():
+        if result.get("event") == "completed" and (self._cancel_requested or self._closing):
+            self.status.setText("Operation cancelled. No organized result was published.")
+        elif result.get("event") == "completed":
+            try:
+                if (self._active_plan is None or not isinstance(self._job, str)
+                        or result.get("job") != self._job or not isinstance(result.get("path"), str)):
+                    raise ValueError("Unexpected result")
+                destination, relative = self._active_plan
+                path, retained = publish_verified(destination, relative, self._job, result["path"])
                 self._result = path.parent
-                self.status.setText(f"Completed: {path.name}")
-            else:
-                self.status.setText("The reported result file could not be found.")
+                message = f"Completed: {path}"
+                if retained:
+                    message += " (temporary result retained)"
+                self.status.setText(message)
+            except FileExistsError:
+                self.status.setText(f"Destination conflict. Check the isolated job: {self._job}")
+            except (ValueError, OSError, RuntimeError):
+                self.status.setText(f"Could not confirm organized result. Check destination and isolated job: {self._job}")
         else:
             self._show_terminal(result)
         self._download.deleteLater()
         self._download = None
+        self._active_plan = None
+        self._job = None
         self.authorized.setChecked(False)
         self._idle()
 
@@ -316,6 +350,7 @@ class MainWindow(QMainWindow):
         if self._mode == "preview":
             self._preview.cancel()
         elif self._mode == "download":
+            self._cancel_requested = True
             self._download.cancel()
         if self._mode:
             self.status.setText("Cancelling…")

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import stat
 import unicodedata
 
 
@@ -93,7 +94,7 @@ def _key(name):
 
 
 def _redirect(path):
-    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+    return path.is_symlink() or bool(getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 @dataclass(frozen=True)
@@ -141,11 +142,12 @@ def plan_paths(root, tracks, source_kind, preset="auto", **options):
                     conflict = "redirected_path"
                 elif leaf:
                     conflict = "existing_path"
-                elif len(matches) != 1 or matches[0].name != name or not matches[0].is_dir():
+                elif (len(matches) != 1 or unicodedata.normalize("NFC", matches[0].name) != name
+                      or not matches[0].is_dir()):
                     conflict = "directory_collision"
                 if conflict:
                     break
-            parent = parent / name
+            parent = matches[0] if matches else parent / name
             if not parent.resolve().is_relative_to(root):
                 conflict = "redirected_path"
                 break

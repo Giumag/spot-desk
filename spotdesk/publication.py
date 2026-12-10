@@ -1,21 +1,26 @@
-"""Development publication primitive for a verified, isolated probe result.
+"""Publish an already verified isolated result, only after successful worker exit.
 
-The caller must wait for successful worker exit and keep the destination stable.
-No copy fallback: unsupported filesystems leave the verified result in its job.
+No copy fallback. Directory guards prevent following a replacement symlink at
+commit; hostile same-account renames of open Unix directories are not prevented.
 """
+from contextlib import ExitStack
 from dataclasses import dataclass
 import os
 from pathlib import Path, PureWindowsPath
 import stat
+import sys
 import unicodedata
 
 
-def _ordinary(path, *, directory):
-    info = path.lstat()
+def _ordinary(info, *, directory):
     if (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
             or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
         raise ValueError("Redirected or unexpected filesystem entry")
     return info
+
+
+def _identity(info):
+    return info.st_dev, info.st_ino
 
 
 def _key(name):
@@ -30,17 +35,15 @@ class Destination:
     @classmethod
     def capture(cls, root):
         root = Path(root).resolve(strict=True)
-        info = _ordinary(root, directory=True)
-        return cls(root, (info.st_dev, info.st_ino))
+        return cls(root, _identity(_ordinary(root.lstat(), directory=True)))
 
     def check(self):
-        info = _ordinary(self.root, directory=True)
-        if self.root.resolve(strict=True) != self.root or (info.st_dev, info.st_ino) != self.identity:
+        info = _ordinary(self.root.lstat(), directory=True)
+        if self.root.resolve(strict=True) != self.root or _identity(info) != self.identity:
             raise ValueError("Destination changed after confirmation")
 
 
 def _relative(value):
-    # Require the same portable component rules as the planner, even for direct callers.
     from spotdesk.paths import _component
 
     path = Path(value)
@@ -52,40 +55,150 @@ def _relative(value):
     return path
 
 
-def _matches(parent, name):
-    return [entry for entry in parent.iterdir() if _key(entry.name) == _key(name)]
+def _matches(names, name):
+    return [entry for entry in names if _key(entry) == _key(name)]
 
 
-def _target(destination, relative, *, create):
-    destination.check()
-    parent = destination.root
-    for index, name in enumerate(relative.parts[:-1]):
-        matches = _matches(parent, name)
-        if matches:
-            if len(matches) != 1 or unicodedata.normalize("NFC", matches[0].name) != name:
-                raise FileExistsError("Conflicting directory name")
-            child = matches[0]
-        else:
-            child = parent / name
-            if create:
-                child.mkdir()  # No exist_ok: a concurrent creation must be rechecked.
-            else:
-                return parent.joinpath(*relative.parts[index:])
-        info = _ordinary(child, directory=True)
-        if info.st_dev != destination.identity[0] or not child.resolve(strict=True).is_relative_to(destination.root):
-            raise ValueError("Directory leaves the destination filesystem")
-        parent = child
-    if _matches(parent, relative.name):
-        raise FileExistsError("Destination already exists")
-    return parent / relative.name
+def _directory_name(names, name):
+    matches = _matches(names, name)
+    if matches and (len(matches) != 1 or unicodedata.normalize("NFC", matches[0]) != name):
+        raise FileExistsError("Conflicting directory name")
+    return matches[0] if matches else None
+
+
+def _check_source(info, destination):
+    _ordinary(info, directory=False)
+    if info.st_size <= 0 or info.st_dev != destination.identity[0] or info.st_nlink != 1:
+        raise ValueError("Invalid verified result")
+
+
+def _mac_rename(root_fd, source, target):
+    import ctypes
+
+    rename = ctypes.CDLL(None, use_errno=True).renameatx_np
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    # RENAME_EXCL | RENAME_NOFOLLOW_ANY; do not retry without either flag.
+    if rename(root_fd, os.fsencode(source), root_fd, os.fsencode(target), 0x04 | 0x10):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def _unix_publish(destination, relative, job):
+    # Hold the root, job and each destination directory open; never follow a
+    # symlink in an individual component. A descriptor is not a Unix rename lock.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        def open_dir(name, parent=None):
+            _ordinary(os.stat(name, dir_fd=parent, follow_symlinks=False), directory=True)
+            fd = os.open(name, flags, dir_fd=parent)
+            stack.callback(os.close, fd)
+            info = _ordinary(os.fstat(fd), directory=True)
+            if info.st_dev != destination.identity[0]:
+                raise ValueError("Directory leaves the destination filesystem")
+            return fd
+
+        root_fd = open_dir(destination.root)
+        if _identity(os.fstat(root_fd)) != destination.identity:
+            raise ValueError("Destination changed after confirmation")
+        job_fd = open_dir(job.name, root_fd)
+        chain = [(root_fd, job.name, job_fd)]
+        source_info = os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)
+        _check_source(source_info, destination)
+
+        def check_chain():
+            destination.check()
+            for parent, name, child in chain:
+                current = _ordinary(os.stat(name, dir_fd=parent, follow_symlinks=False), directory=True)
+                if _identity(current) != _identity(os.fstat(child)):
+                    raise ValueError("Directory changed during publication")
+
+        parent_fd = root_fd
+        parent_path = destination.root
+        for name in relative.parts[:-1]:
+            check_chain()
+            actual = _directory_name(os.listdir(parent_fd), name)
+            if actual is None:
+                os.mkdir(name, dir_fd=parent_fd)
+                actual = name
+            child_fd = open_dir(actual, parent_fd)
+            chain.append((parent_fd, actual, child_fd))
+            parent_fd = child_fd
+            parent_path /= actual
+        check_chain()
+        if _matches(os.listdir(parent_fd), relative.name):
+            raise FileExistsError("Destination already exists")
+        current = os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)
+        _check_source(current, destination)
+        if _identity(current) != _identity(source_info):
+            raise ValueError("Verified result changed")
+        if sys.platform == "darwin":
+            # Resolve both complete relative paths from the captured root in
+            # the native no-follow rename, not from a possibly moved child fd.
+            _mac_rename(root_fd, Path(job.name, "result.mp3"),
+                        (parent_path / relative.name).relative_to(destination.root))
+            check_chain()
+            if _identity(os.stat(relative.name, dir_fd=parent_fd, follow_symlinks=False)) != _identity(source_info):
+                raise ValueError("Published result changed")
+            return parent_path / relative.name, False
+        # Linux development tests only. Not a supported distribution target.
+        os.link("result.mp3", relative.name, src_dir_fd=job_fd, dst_dir_fd=parent_fd,
+                follow_symlinks=False)
+        # Do not remove the job result if a directory or the source changed.
+        # A renamed open directory may already contain the new link; report
+        # failure rather than claiming success at a now unrelated path.
+        check_chain()
+        linked = os.stat(relative.name, dir_fd=parent_fd, follow_symlinks=False)
+        if _identity(linked) != _identity(source_info):
+            raise ValueError("Published result changed")
+        try:
+            if _identity(os.stat("result.mp3", dir_fd=job_fd, follow_symlinks=False)) != _identity(source_info):
+                return parent_path / relative.name, True
+            os.unlink("result.mp3", dir_fd=job_fd)
+        except OSError:
+            return parent_path / relative.name, True
+        return parent_path / relative.name, False
+
+
+def _windows_publish(destination, relative, job):
+    from spotdesk.windows_publication import hold_directory, rename_verified
+
+    with ExitStack() as stack:
+        # Pin ancestors as well: otherwise an intermediate directory could be
+        # renamed and replaced even if the destination itself is held open.
+        for path in (*reversed(destination.root.parents), destination.root):
+            root_handle = stack.enter_context(hold_directory(path))
+        destination.check()
+        _ordinary(job.lstat(), directory=True)
+        stack.enter_context(hold_directory(job))
+        source = job / "result.mp3"
+        source_info = source.lstat()
+        _check_source(source_info, destination)
+        parent = destination.root
+        handle = root_handle
+        for name in relative.parts[:-1]:
+            actual = _directory_name([entry.name for entry in parent.iterdir()], name)
+            child = parent / (actual or name)
+            if actual is None:
+                child.mkdir()
+            _ordinary(child.lstat(), directory=True)
+            handle = stack.enter_context(hold_directory(child))
+            info = _ordinary(child.lstat(), directory=True)
+            if info.st_dev != destination.identity[0]:
+                raise ValueError("Directory leaves the destination filesystem")
+            parent = child
+        destination.check()
+        if _matches([entry.name for entry in parent.iterdir()], relative.name):
+            raise FileExistsError("Destination already exists")
+        rename_verified(source, handle, relative.name, _identity(source_info))
+        return parent / relative.name, False
 
 
 def publish_verified(destination, relative, job, reported_path):
-    """Publish an already verified MP3 without replacing an existing entry.
+    """Returns (final_path, retained_source); never replaces an existing entry.
 
-    Returns (final_path, retained_source). On Unix a hard link is created before
-    removing the job's source; a cleanup failure never invalidates publication.
-    This primitive is not yet a defense against concurrent hostile directory swaps.
+    The job must belong to this operation. The caller must not invoke this on a
+    cancelled/failed worker. Unsupported filesystems fail without a copy fallback.
     """
     relative = _relative(relative)
     destination.check()
@@ -96,26 +209,8 @@ def publish_verified(destination, relative, job, reported_path):
     job = Path(job)
     if job.parent != root or not job.name.startswith("spotdesk-probe-"):
         raise ValueError("Unexpected job directory")
-    _ordinary(job, directory=True)
-    if job.resolve(strict=True) != job:
-        raise ValueError("Redirected job directory")
-    source = job / "result.mp3"
-    if Path(reported_path) != source:
+    if Path(reported_path) != job / "result.mp3":
         raise ValueError("Unexpected worker result")
-    info = _ordinary(source, directory=False)
-    if info.st_size <= 0 or info.st_dev != destination.identity[0]:
-        raise ValueError("Invalid verified result")
-    # Preflight without writes, then repeat when creating the hierarchy.
-    _target(destination, relative, create=False)
-    _target(destination, relative, create=True)
-    # A target that appeared while downloading/creating folders must not be replaced.
-    target = _target(destination, relative, create=False)
     if os.name == "nt":
-        os.rename(source, target)  # Windows rename fails if the target exists.
-        return target, False
-    os.link(source, target, follow_symlinks=False)
-    try:
-        source.unlink()
-    except OSError:
-        return target, True
-    return target, False
+        return _windows_publish(destination, relative, job)
+    return _unix_publish(destination, relative, job)

@@ -31,13 +31,13 @@ def check():
         })
     assert window.table.rowCount() == 2
     assert not window.download_button.isEnabled()
-    window.authorized.setChecked(True)
-    assert window.download_button.isEnabled()
-    window.table.selectRow(1)
-    assert not window.authorized.isChecked()
-    window.authorized.setChecked(True)
     with tempfile.TemporaryDirectory() as root:
         window.destination.setText(root)
+        window.authorized.setChecked(True)
+        assert window.download_button.isEnabled()
+        window.table.selectRow(1)
+        assert not window.authorized.isChecked()
+        window.authorized.setChecked(True)
         assert window.preset.findData("playlist") == -1
         assert window.path_preview.text().endswith("Fixture - Other entry.mp3")
         window.preset.setCurrentIndex(window.preset.findData("artist"))
@@ -49,20 +49,79 @@ def check():
         window.preset.setCurrentIndex(window.preset.findData("flat"))
         window.preset.setCurrentIndex(window.preset.findData("artist"))
         assert "Conflict:" in window.path_preview.text()
+        assert not window.download_button.isEnabled()
         assert expected.read_bytes() == b"sentinel"
+        expected.unlink()
+        window.preset.setCurrentIndex(window.preset.findData("flat"))
+        window.preset.setCurrentIndex(window.preset.findData("artist"))
+        assert window.download_button.isEnabled()
         with patch("spotdesk.window.shutil.which", return_value=None):
             window.download_button.click()
             assert "FFmpeg" in window.status.text()
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start") as start:
             window.download_button.click()
-            start.assert_called_once_with(url, str(Path(root)), "ffmpeg", authorized=True)
+            start.assert_called_once_with(url, str(Path(root).resolve()), "ffmpeg", authorized=True)
             assert not window.preview_button.isEnabled()
             window._download.event.emit({"event": "stage", "stage": "converting"})
             assert window.status.text() == "Converting audio"
             window._download.finished.emit({"event": "cancelled"})
             assert window.status.text() == "Operation cancelled."
             assert not window.authorized.isChecked()
+
+        def mock_completed_job(name):
+            job = Path(root).resolve() / ("spotdesk-probe-" + name)
+            job.mkdir()
+            source = job / "result.mp3"
+            source.write_bytes(b"fixture (worker verification mocked)")
+            window._download.event.emit({"event": "started", "job": str(job)})
+            return source, {"event": "completed", "job": str(job), "path": str(source)}
+
+        with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+                patch("spotdesk.window.DownloadProcess.start"):
+            # A late successful event after cancellation must never publish.
+            window.authorized.setChecked(True)
+            window.download_button.click()
+            source, result = mock_completed_job("cancel")
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit(result)
+            assert "cancelled" in window.status.text()
+            assert source.is_file() and not expected.exists()
+
+            # Termination failure is not reported as a successful cancellation.
+            window.authorized.setChecked(True)
+            window.download_button.click()
+            with patch.object(window._download, "cancel"):
+                window.cancel_button.click()
+            window._download.finished.emit({"event": "error", "code": "termination_failed"})
+            assert "Could not confirm process termination" in window.status.text()
+            assert not expected.exists()
+
+            # Publish only on successful terminal completion.
+            window.authorized.setChecked(True)
+            window.download_button.click()
+            source, result = mock_completed_job("success")
+            assert not expected.exists()
+            window._download.finished.emit(result)
+            assert window.status.text().startswith("Completed:")
+            assert expected.read_bytes() == b"fixture (worker verification mocked)"
+            assert not source.exists()
+            assert window.open_button.isEnabled()
+            assert not window.download_button.isEnabled()
+
+            # A destination that appears during download must survive.
+            window.preset.setCurrentIndex(window.preset.findData("flat"))
+            window.authorized.setChecked(True)
+            window.download_button.click()
+            source, result = mock_completed_job("conflict")
+            late = Path(root).resolve() / "Fixture - Other entry.mp3"
+            late.write_bytes(b"late sentinel")
+            window._download.finished.emit(result)
+            assert "Destination conflict" in window.status.text()
+            assert late.read_bytes() == b"late sentinel"
+            assert source.is_file()
+            assert not window.open_button.isEnabled()
     window.link.setText(url + "?si=changed")
     assert window.table.rowCount() == 0
     assert not window.download_button.isEnabled()

@@ -78,6 +78,15 @@ class PathTests(unittest.TestCase):
             self.assertEqual(plan_paths(root, [TRACK], "album")[0].conflict, "directory_collision")
             self.assertEqual(existing.read_bytes(), b"sentinel")
 
+    def test_canonically_equivalent_directory_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "Cafe\u0301"
+            folder.mkdir()
+            track = dict(TRACK, artists=["Café"])
+            self.assertIsNone(plan_paths(tmp, [track], "track", "artist")[0].conflict)
+            (folder / "Song.mp3").write_bytes(b"sentinel")
+            self.assertEqual(plan_paths(tmp, [track], "track", "artist")[0].conflict, "existing_path")
+
     def test_planned_collisions(self):
         with tempfile.TemporaryDirectory() as tmp:
             plans = plan_paths(tmp, [TRACK, dict(TRACK, title="SONG"), dict(TRACK, title="Other")], "track")
