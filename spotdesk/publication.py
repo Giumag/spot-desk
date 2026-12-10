@@ -255,31 +255,36 @@ def _windows_publish(destination, relative, job, source_name, snapshot):
         return parent / relative.name, False
 
 
-def stage_audio(job, work, snapshot):
-    """Move the verified intermediate MP3 into its captured job, exclusively."""
+def stage_audio(job, work, snapshot, *, audio_format="mp3"):
+    """Move the verified intermediate audio into its captured job, exclusively."""
+    from spotdesk.audio import audio_suffix
+
+    suffix = audio_suffix(audio_format)
     if work.root != job.root / "work" or not _valid_stat_tuple(snapshot, 6):
         raise ValueError("Invalid isolated workspace")
     job.check()
     work.check()
-    relative = Path("result.mp3")
+    relative = Path("result" + suffix)
     snapshot = tuple(snapshot)
     if os.name == "nt":
-        final, retained = _windows_publish(job, relative, work, "audio.mp3", snapshot)
+        final, retained = _windows_publish(job, relative, work, "audio" + suffix, snapshot)
     else:
-        final, retained = _unix_publish(job, relative, work, "audio.mp3", snapshot)
+        final, retained = _unix_publish(job, relative, work, "audio" + suffix, snapshot)
     if retained:
         raise OSError("Intermediate source retained")
     job.check()
     return final
 
 
-def publish_verified(destination, relative, job, reported_path, *, snapshot=None):
+def publish_verified(destination, relative, job, reported_path, *, snapshot=None, audio_format="mp3"):
     """Returns (final_path, retained_source); never replaces an existing entry.
 
     The job must belong to this operation. The caller must not invoke this on a
     cancelled/failed worker. Unsupported filesystems fail without a copy fallback.
     """
-    return _publish(destination, relative, job, reported_path, ".mp3", snapshot)
+    from spotdesk.audio import audio_suffix
+
+    return _publish(destination, relative, job, reported_path, audio_suffix(audio_format), snapshot)
 
 
 def publish_playlist(destination, relative, job, reported_path, *, snapshot=None):

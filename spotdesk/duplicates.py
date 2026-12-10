@@ -1,4 +1,4 @@
-"""Conservative, read-only verification of an existing planned MP3.
+"""Conservative, read-only verification of an existing planned audio file.
 
 Run off the GUI thread: decoding reads the entire file. A matching editable
 Spotify tag and duration are evidence of identity, not proof of audio matching.
@@ -10,7 +10,7 @@ import subprocess
 import unicodedata
 
 from mutagen import MutagenError
-from mutagen.mp3 import MP3
+from spotdesk.audio import DEMUXERS, audio_suffix, read_audio, source_url
 
 from spotdesk.links import normalize_spotify_link
 from spotdesk.publication import _file_snapshot
@@ -37,12 +37,13 @@ def _nfc(name):
     return unicodedata.normalize("NFC", name)
 
 
-def _decode_seconds(stream, ffmpeg):
+def _decode_seconds(stream, ffmpeg, audio_format="mp3"):
     stream.seek(0)
     result = subprocess.run(
         [str(ffmpeg), "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
          "-err_detect", "explode", "-progress", "pipe:1", "-nostats",
-         "-f", "mp3", "-i", "pipe:0", "-map", "0:a:0", "-f", "null", "-"],
+         "-protocol_whitelist", "pipe", "-f", DEMUXERS[audio_format], "-i", "pipe:0",
+         "-map", "0:a:0", "-f", "null", "-"],
         stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         timeout=60, check=True,
     )
@@ -54,7 +55,7 @@ def _decode_seconds(stream, ffmpeg):
     return times[-1] / 1_000_000 if times else 0
 
 
-def inspect_existing_mp3(root, relative, track, ffmpeg):
+def inspect_existing_audio(root, relative, track, ffmpeg, *, audio_format):
     """Return (actual path, path-stat snapshot), or None (unverified).
 
     Call only for a planned existing-path conflict. Do not follow links or
@@ -65,7 +66,7 @@ def inspect_existing_mp3(root, relative, track, ffmpeg):
     try:
         relative = Path(relative)
         if (relative.anchor or PureWindowsPath(str(relative)).anchor
-                or relative.suffix != ".mp3" or not relative.parts
+                or relative.suffix != audio_suffix(audio_format) or not relative.parts
                 or any(p in {".", ".."} or "\\" in p or ":" in p for p in relative.parts)):
             return None
         expected = normalize_spotify_link(track.get("url") or "")
@@ -96,12 +97,11 @@ def inspect_existing_mp3(root, relative, track, ffmpeg):
             handle_snapshot = _file_snapshot(opened)
             if not _ordinary(opened, False) or not _same_open_file(snapshot, handle_snapshot):
                 return None
-            audio = MP3(stream)
-            tags = audio.tags.getall("WOAS") if audio.tags else []
-            if (len(tags) != 1 or normalize_spotify_link(tags[0].url) != expected
+            audio = read_audio(stream, audio_format)
+            if (normalize_spotify_link(source_url(audio, audio_format)) != expected
                     or not abs(audio.info.length - duration) <= tolerance):
                 return None
-            decoded = _decode_seconds(stream, ffmpeg)
+            decoded = _decode_seconds(stream, ffmpeg, audio_format)
             if decoded <= 0 or not abs(decoded - duration) <= tolerance:
                 return None
             if _file_snapshot(os.fstat(stream.fileno())) != handle_snapshot:
@@ -120,12 +120,16 @@ def inspect_existing_mp3(root, relative, track, ffmpeg):
         return None
 
 
+def inspect_existing_mp3(root, relative, track, ffmpeg):
+    return inspect_existing_audio(root, relative, track, ffmpeg, audio_format="mp3")
+
+
 def verified_existing_mp3(root, relative, track, ffmpeg):
     result = inspect_existing_mp3(root, relative, track, ffmpeg)
     return result[0] if result is not None else None
 
 
-def unchanged_existing_mp3(root, relative, snapshot):
+def unchanged_existing_audio(root, relative, snapshot, *, audio_format):
     """Recheck a worker-verified path without decoding or following redirects.
 
     Root identity is the caller's responsibility. The result is a snapshot,
@@ -134,7 +138,7 @@ def unchanged_existing_mp3(root, relative, snapshot):
     try:
         relative = Path(relative)
         if (relative.anchor or PureWindowsPath(str(relative)).anchor
-                or relative.suffix != ".mp3" or not relative.parts
+                or relative.suffix != audio_suffix(audio_format) or not relative.parts
                 or any(p in {".", ".."} or "\\" in p or ":" in p for p in relative.parts)
                 or not isinstance(snapshot, (list, tuple)) or len(snapshot) != 6
                 or any(type(value) is not int for value in snapshot)):
@@ -149,3 +153,7 @@ def unchanged_existing_mp3(root, relative, snapshot):
                 and _file_snapshot(info) == tuple(snapshot))
     except (OSError, ValueError, TypeError, RuntimeError):
         return False
+
+
+def unchanged_existing_mp3(root, relative, snapshot):
+    return unchanged_existing_audio(root, relative, snapshot, audio_format="mp3")

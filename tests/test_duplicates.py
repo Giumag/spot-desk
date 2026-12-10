@@ -121,7 +121,7 @@ class DuplicateAudioTests(unittest.TestCase):
         self.assertIsNone(self.verify(relative=other.name))
 
     def test_file_changes_during_decode(self):
-        def change(stream, ffmpeg):
+        def change(stream, ffmpeg, audio_format):
             with self.path.open("ab") as output:
                 output.write(b"changed")
             return 2
