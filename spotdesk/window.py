@@ -406,19 +406,22 @@ class MainWindow(QMainWindow):
         self._queue.enqueue("download", payload, first=True)
         self._retry_job = None
         self._queue.resume()
-        self._dispatch_next()
+        self._dispatch_next(pause_after_claim=True)
         self._refresh()
 
     def _clear_queue(self):
         self._queue.discard_pending()
         self._refresh()
 
-    def _dispatch_next(self):
+    def _dispatch_next(self, *, pause_after_claim=False):
         if self._mode is not None or self._closing or self._queue_blocked:
             return
         job = self._queue.start_next()
         if job is None:
             return
+        # A retry confirms this track only, not automatic resumption of the queue.
+        if pause_after_claim:
+            self._queue.pause()
         payload = job.payload()
         try:
             if payload["authorized"] is not True:
