@@ -113,6 +113,11 @@ class PlaylistWorkerTests(unittest.TestCase):
             status, events = self.invoke(operation="update", selected=[0, 1, 2], authorized=True, **plan)
             self.assertEqual(status, 0, events)
             self.assertEqual((events[-1]["completed"], events[-1]["skipped"]), (1, 1))
+            self.assertEqual(
+                [(e["index"], e["completed"], e["skipped"]) for e in events
+                 if e["event"] == "playlist_progress" and "completed" in e],
+                [(0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1)],
+            )
             self.assertEqual(calls, [self.tracks[0]["url"], self.tracks[1]["url"]])
             reordered = [track("B", 1), track("A", 2), track("B", 3)]
             plan = self.plan(tracks=reordered)
@@ -302,6 +307,11 @@ class PlaylistWorkerTests(unittest.TestCase):
                                          selected=[0, 1, 2], authorized=True, **plan)
             self.assertEqual(status, 0, events)
             self.assertEqual(events[-1]["skipped"], 2)
+            self.assertEqual(
+                [(e["completed"], e["skipped"]) for e in events
+                 if e["event"] == "playlist_progress" and "completed" in e],
+                [(0, 0), (0, 1), (0, 1), (0, 2)],
+            )
             status, events = self.invoke(operation="export", layout=layout, tracks=reordered,
                                          filename="FLAC.m3u8", **plan)
             self.assertEqual(status, 0, events)
