@@ -165,8 +165,8 @@ def check(root, source):
             assert final.read_bytes() == original_single
             print("PASS: GUI single-track M4A download, native publication and protected duplicate verification.", flush=True)
 
-            # Confirm a playlist update, change preview and format, and enqueue
-            # a different single track. The first job must use its own scope.
+            # Start a confirmed playlist update, then preview and enqueue a
+            # single track during that operation. The playlist retains its scope.
             preview([track("B", 1), track("A", 2), track("B", 3)])
             window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
             action(window.playlist_plan_button, "plan")
@@ -176,6 +176,11 @@ def check(root, source):
             window.table.selectRow(1)
             window.authorized.setChecked(True)
             window.enqueue_button.click()
+            playlist_job = window._queue.pending[0]
+            window.queue_start_button.click()
+            assert window._queue.active is playlist_job and window._mode == "playlist"
+            active = window._download
+            clock = window._activity_started
             queued_single = track("D", 1)
             window.link.setText(queued_single["url"])
             with patch.object(window._preview, "start"):
@@ -187,9 +192,10 @@ def check(root, source):
             queued_m4a = plan[0] / plan[1].relative
             window.authorized.setChecked(True)
             window.enqueue_button.click()
-            assert len(window._queue.pending) == 2
-            assert not queued_flac.exists() and not queued_m4a.exists()
-            window.queue_start_button.click()
+            assert len(window._queue.pending) == 1 and not window._queue.paused
+            assert window._queue.active is playlist_job and window._download is active
+            assert window._activity_started == clock
+            assert not queued_m4a.exists()
             loop = QEventLoop()
             timer = QTimer()
             timer.setInterval(50)
@@ -212,7 +218,7 @@ def check(root, source):
                 with path.open("rb") as stream:
                     assert source_url(read_audio(stream, fmt), fmt) == item["url"]
             assert a_path.read_bytes() == original and final.read_bytes() == original_single
-            print("PASS: real queued playlist and single-track jobs, distinct immutable formats and safe publication.", flush=True)
+            print("PASS: live enqueue during real playlist update, distinct immutable formats and safe publication.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()
