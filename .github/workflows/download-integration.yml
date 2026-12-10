@@ -75,6 +75,8 @@ jobs:
       - name: Verify non-destructive playlist planning with synthetic audio
         run: python -m unittest discover -s tests -p test_playlist_update.py -v
       - name: Verify playlist association and export with synthetic audio
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
         run: python -m unittest discover -s tests -p test_playlist_scope.py -v
       - name: Verify isolated job root confirmation
         run: python -m unittest discover -s tests -p test_download_probe.py -v

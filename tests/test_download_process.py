@@ -53,6 +53,25 @@ class DownloadProcessTests(unittest.TestCase):
             self.assertEqual(result["code"], "invalid_input")
             self.assertEqual(list(Path(root).iterdir()), [])
 
+    def test_real_guarded_worker_rejects_replaced_root(self):
+        from spotdesk.publication import Destination
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "selected"
+            root.mkdir()
+            captured = Destination.capture(root)
+            root.rename(Path(tmp) / "original")
+            root.mkdir()
+            sentinel = root / "sentinel"
+            sentinel.write_bytes(b"untouched")
+            controller = DownloadProcess()
+            result = self.run_controller(controller, root, start=lambda: controller.start(
+                "https://open.spotify.com/track/" + "A" * 22, captured, authorized=True))
+            self.assertEqual(result["code"], "invalid_input")
+            self.assertEqual(list(root.iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_bytes(), b"untouched")
+            self.assertEqual(list((Path(tmp) / "original").iterdir()), [])
+
     def test_real_guarded_verification_rejects_unverified(self):
         from spotdesk.publication import Destination
 

@@ -84,7 +84,7 @@ def create_child_directory(destination, name):
             destination.check()
             if _matches([p.name for p in destination.root.iterdir()], name):
                 raise FileExistsError("Directory already exists")
-            child.mkdir()
+            child.mkdir(mode=0o700)
             stack.enter_context(hold_directory(child))
             captured = Destination(child, _identity(_ordinary(child.lstat(), directory=True)))
             destination.check()

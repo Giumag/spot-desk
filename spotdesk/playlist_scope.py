@@ -108,6 +108,14 @@ class PlaylistScope:
 
     def check(self):
         self.destination.check()
+        expected_folder = ("SpotDesk-" + self.playlist_url.rsplit("/", 1)[1]
+                           + "-" + _digest([self.playlist_url, self.layout])[:12])
+        expected_key = _digest([str(self.destination.root), list(self.destination.identity),
+                                self.playlist_url, self.layout])
+        if (self.folder != expected_folder or self.key != expected_key
+                or self.state_path.name != self.key + ".json"
+                or (self.child is not None and self.child.root != self.destination.root / self.folder)):
+            raise ValueError("Invalid playlist scope")
         matches = [p for p in self.destination.root.iterdir() if _key(p.name) == _key(self.folder)]
         if self.child is None:
             if matches or _read_state(self.state_path) is not None:

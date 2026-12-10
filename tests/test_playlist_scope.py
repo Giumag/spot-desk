@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -79,9 +80,11 @@ class PlaylistScopeTests(unittest.TestCase):
         self.assertEqual(self.load().previous_paths, {})
         self.assertEqual(path.read_bytes(), b"corrupt")
 
-    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg unavailable")
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"),
+                         "FFmpeg unavailable")
     def test_real_association_reload_rename_and_repeat(self):
         ffmpeg = shutil.which("ffmpeg")
+        self.assertIsNotNone(ffmpeg)
         scope = self.load().activate()
         entry = scope.plan([TRACK], ffmpeg, playlist_name="Mix")[0]
         path = self.root / entry.relative
