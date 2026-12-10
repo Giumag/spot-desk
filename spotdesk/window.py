@@ -110,6 +110,35 @@ class MainWindow(QMainWindow):
         row.addWidget(QLabel("Folder preset"))
         row.addWidget(self.preset, 1)
         layout.addLayout(row)
+        self.advanced_toggle = QCheckBox("Advanced naming options")
+        layout.addWidget(self.advanced_toggle)
+        self.advanced_options = QWidget()
+        advanced = QVBoxLayout(self.advanced_options)
+        advanced.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self.filename = QComboBox()
+        self.filename.setAccessibleName("File name pattern")
+        for value, label in (
+            ("auto", "Automatic"), ("title", "Title"), ("artist-title", "Artist – Title"),
+            ("number-title", "Number – Title"), ("number-artist-title", "Number – Artist – Title"),
+        ):
+            self.filename.addItem(label, value)
+        self.numbering = QComboBox()
+        self.numbering.setAccessibleName("Track numbering")
+        self.numbering.setToolTip("Applies to automatic or numbered file names.")
+        self._set_numbering(None)
+        row.addWidget(QLabel("File name"))
+        row.addWidget(self.filename, 1)
+        row.addWidget(QLabel("Numbering"))
+        row.addWidget(self.numbering, 1)
+        advanced.addLayout(row)
+        self.all_artists = QCheckBox("Use all track artists in names")
+        self.split_compilations = QCheckBox("Group by track artist instead of album artist")
+        advanced.addWidget(self.all_artists)
+        advanced.addWidget(self.split_compilations)
+        self.advanced_options.hide()
+        layout.addWidget(self.advanced_options)
+        self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
         self.path_preview = QLabel("Select a track to preview its destination.")
         self.path_preview.setAccessibleName("Planned destination")
         self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
@@ -147,6 +176,10 @@ class MainWindow(QMainWindow):
         self.authorized.toggled.connect(self._refresh)
         self.destination.textChanged.connect(self._refresh)
         self.preset.currentIndexChanged.connect(self._refresh)
+        self.filename.currentIndexChanged.connect(self._refresh)
+        self.numbering.currentIndexChanged.connect(self._refresh)
+        self.all_artists.toggled.connect(self._refresh)
+        self.split_compilations.toggled.connect(self._refresh)
         self.browse.clicked.connect(self._browse)
         self.download_button.clicked.connect(self._start_download)
         self.cancel_button.clicked.connect(self._cancel)
@@ -167,6 +200,8 @@ class MainWindow(QMainWindow):
         self.destination.setEnabled(idle)
         self.browse.setEnabled(idle)
         self.preset.setEnabled(idle and self._selected() is not None)
+        self.advanced_toggle.setEnabled(idle and self._selected() is not None)
+        self.advanced_options.setEnabled(idle and self._selected() is not None)
         ready = self._update_path_preview() is not None if idle else False
         self.authorized.setEnabled(idle and self._selected() is not None)
         self.download_button.setEnabled(
@@ -183,6 +218,19 @@ class MainWindow(QMainWindow):
         for value in available_presets(source_kind) if source_kind else ("auto",):
             self.preset.addItem(PRESETS[value], value)
         self.preset.blockSignals(False)
+        self._set_numbering(source_kind)
+
+    def _set_numbering(self, source_kind):
+        selected = self.numbering.currentData()
+        self.numbering.blockSignals(True)
+        self.numbering.clear()
+        self.numbering.addItem("Automatic", "auto")
+        self.numbering.addItem("Album track", "album")
+        if source_kind == "playlist":
+            self.numbering.addItem("Playlist position", "playlist")
+        self.numbering.addItem("No number", "none")
+        self.numbering.setCurrentIndex(max(0, self.numbering.findData(selected)))
+        self.numbering.blockSignals(False)
 
     def _update_path_preview(self):
         track = self._selected()
@@ -194,8 +242,12 @@ class MainWindow(QMainWindow):
             return
         try:
             root = Path(self.destination.text()).expanduser().resolve(strict=True)
-            plan = plan_paths(root, [track], self._source_kind, self.preset.currentData(),
-                              playlist_name=track.get("list_name"))[0]
+            plan = plan_paths(
+                root, [track], self._source_kind, self.preset.currentData(),
+                playlist_name=track.get("list_name"), filename=self.filename.currentData(),
+                numbering=self.numbering.currentData(), all_artists=self.all_artists.isChecked(),
+                split_compilations=self.split_compilations.isChecked(),
+            )[0]
             text = f"Planned destination: {root / plan.relative}"
             if plan.conflict:
                 text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")

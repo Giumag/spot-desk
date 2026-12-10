@@ -26,7 +26,9 @@ def check():
         window._preview.finished.emit({
             "event": "preview", "tracks": [
                 {"url": url, "title": "Synthetic track", "artists": ["Fixture"], "duration": 120},
-                {"url": url, "title": "Other entry", "artists": ["Fixture"], "duration": None},
+                {"url": url, "title": "Other entry", "artists": ["Fixture", "Guest"],
+                 "duration": None, "album": "Record", "album_artist": "Various Artists",
+                 "track_number": 3},
             ], "unavailable_returned": 0,
         })
     assert window.table.rowCount() == 2
@@ -40,6 +42,26 @@ def check():
         window.authorized.setChecked(True)
         assert window.preset.findData("playlist") == -1
         assert window.path_preview.text().endswith("Fixture - Other entry.mp3")
+        assert not window.advanced_options.isVisible()
+        window.advanced_toggle.setChecked(True)
+        assert window.advanced_options.isVisible()
+        assert window.numbering.findData("playlist") == -1
+        window.filename.setCurrentIndex(window.filename.findData("title"))
+        assert window.path_preview.text().endswith("Other entry.mp3")
+        window.filename.setCurrentIndex(window.filename.findData("number-artist-title"))
+        window.numbering.setCurrentIndex(window.numbering.findData("album"))
+        window.all_artists.setChecked(True)
+        assert window.path_preview.text().endswith("03 - Fixture, Guest - Other entry.mp3")
+        window.filename.setCurrentIndex(window.filename.findData("auto"))
+        window.numbering.setCurrentIndex(window.numbering.findData("auto"))
+        window.all_artists.setChecked(False)
+        window.preset.setCurrentIndex(window.preset.findData("artist-album"))
+        assert window.path_preview.text().endswith(str(Path("Various Artists", "Record", "03 - Other entry.mp3")))
+        window.split_compilations.setChecked(True)
+        assert window.path_preview.text().endswith(str(Path("Fixture", "Record", "03 - Other entry.mp3")))
+        window.split_compilations.setChecked(False)
+        assert not list(Path(root).iterdir())
+        window.advanced_toggle.setChecked(False)
         window.preset.setCurrentIndex(window.preset.findData("artist"))
         expected = Path(root).resolve() / "Fixture" / "Other entry.mp3"
         assert window.path_preview.text().endswith(str(expected))
@@ -63,6 +85,8 @@ def check():
             window.download_button.click()
             start.assert_called_once_with(url, str(Path(root).resolve()), "ffmpeg", authorized=True)
             assert not window.preview_button.isEnabled()
+            assert not window.advanced_toggle.isEnabled()
+            assert not window.advanced_options.isEnabled()
             window._download.event.emit({"event": "stage", "stage": "converting"})
             assert window.status.text() == "Converting audio"
             window._download.finished.emit({"event": "cancelled"})
@@ -141,6 +165,13 @@ def check():
         expected = Path(root).resolve() / "Mix" / "07 - Fixture - Synthetic track.mp3"
         assert window.path_preview.text().endswith(str(expected))
         assert not expected.parent.exists()
+        assert window.numbering.findData("playlist") != -1
+        window.numbering.setCurrentIndex(window.numbering.findData("playlist"))
+        window.filename.setCurrentIndex(window.filename.findData("number-title"))
+        assert window.path_preview.text().endswith("07 - Synthetic track.mp3")
+        window.link.setText(url)
+        assert window.numbering.findData("playlist") == -1
+        assert window.numbering.currentData() == "auto"
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
