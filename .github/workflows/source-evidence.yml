@@ -1,0 +1,38 @@
+name: Source availability evidence
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/check_source_availability.py'
+      - '.github/workflows/source-evidence.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: license-evidence-windows
+          path: evidence
+          run-id: 48578135515
+          github-token: ${{ github.token }}
+      - name: Verify source candidates without executing or extracting them
+        run: python tools/check_source_availability.py evidence/evidence.json source-review
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-availability-review
+          path: source-review/
+          if-no-files-found: warn
+          retention-days: 7

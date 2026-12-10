@@ -1,6 +1,8 @@
 # Binary distribution review (open)
 
-SpotDesk's original source remains MIT. No binary distribution is approved yet.
+SpotDesk's original source remains MIT. On 10 December 2026 the owner approved
+GPL-3.0-only for the combined binary distribution, subject to complete license
+compatibility and corresponding-source review. No binary publication is approved yet.
 The diagnostic onedir builds import third-party code into a combined executable
 and include native libraries. The installed package list alone is not evidence
 of what was actually bundled.
@@ -36,8 +38,8 @@ Mutagen, Unidecode and Apache-2.0 components. PySide6 and Shiboken wheel
 metadata declare LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only, but the
 audit found only the commercial license reference among their candidate
 license files. Obtain the actual applicable open-source texts and source
-provenance before distribution. spotapi and spotipyFree also require
-review of their actual license texts. Both architectures were subsequently audited successfully in run 48576743970 (commit e13d808).
+provenance before distribution. The exact Windows wheel notice for spotapi contains GPLv3; spotipyFree
+contains an MIT license text. See the reviewed evidence below. Both architectures were subsequently audited successfully in run 48576743970 (commit e13d808).
 
 ## Corrected native build evidence
 
@@ -66,6 +68,64 @@ separately. Upstream PySide 6.12.1 source is listed at
 https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/
 and must be matched to the actual wheel and Qt module builds.
 
+## Reviewed Windows license evidence
+
+Run 48578135515, Windows job 149264103572, artifact 16421375866
+(commit cc58122): opened the actual ZIP and read evidence.json and
+notice-candidates.txt. It contains 67 distribution records, 94 notice
+candidates, 65 PyPI source candidates and two packages without sdists
+(PySide6 Essentials and Shiboken). All 67 have at least one candidate notice.
+The original artifact is available at
+https://github.com/Giumag/spot-desk/actions/runs/48578135515/artifacts/16421375866
+until its configured expiration on 17 December 2026.
+
+- spotapi 1.2.8: its installed LICENSE is GPLv3, despite the missing
+  metadata field. This reinforces the approved combined GPLv3 policy.
+- spotipyFree 1.9.15: its installed LICENSE contains MIT terms.
+- Mutagen and Unidecode: installed GPLv2 texts, with later-version grants
+  reported by their distribution metadata. pykakasi contains GPLv3.
+- text-unidecode: its license explicitly permits GPLv2+ as an alternative
+  to Artistic License. Use the GPL-compatible option.
+- PySide6 Essentials and Shiboken: the wheel files collected by the script
+  contain only the commercial license reference; do not adopt commercial
+  terms. The metadata offers open-source GPLv3 as an alternative.
+- certifi contains MPL-2.0 material; preserve its applicable file-level
+  terms and source access. Vendored setuptools components include LGPL
+  notices. Review actual vendored modules, not only the parent package.
+- The Python-level texts do not establish native or vendored dependencies'
+  full terms. In particular, inspect curl_cffi (curl-impersonate and TLS
+  libraries), Pillow (image codec libraries), pydantic-core (Rust crates),
+  Qt plugins, Python's bundled native libraries and MSVC runtime.
+- The macOS evidence job was queued at the time of this review.
+
+## Source availability probe (review only)
+
+The separate source-evidence workflow uses the verified Windows evidence
+artifact and downloads each listed sdist, checks its SHA-256, and opens the
+archive without extracting or executing code. It additionally checks versioned
+source archives for Python 3.13.17, PySide/Shiboken 6.12.1, qtbase, qtsvg and
+qtimageformats 6.12.1. The Qt imageformats sources are relevant because the
+actual macOS bundle includes TIFF, WebP and other image plugins.
+Qt base includes Core, Gui, Widgets, Network and DBus.
+The workflow is a one-time diagnostic using an expiring evidence artifact,
+not part of the production build. It publishes only a report and candidate
+root-level license texts, not source archives or application binaries.
+If rerunning after expiration, regenerate license evidence and use its run ID.
+
+Archive availability and integrity do not establish that the source is
+complete or corresponds to every native binary. Qt publishes SBOM guidance
+at https://doc.qt.io/qt-6.12/sbom.html . Match build configuration, bundled
+native libraries and source versions before distributing. GPLv3 section 6(d)
+permits equivalent source access on another server with clear directions
+next to the object code; the distributor remains responsible for availability.
+Do not use expiring CI artifacts as the sole long-term source location.
+Official archive references:
+- https://www.python.org/downloads/release/python-31317/
+- https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/
+- https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/
+- https://dev.freshports.org/devel/pyside6-tools/
+- https://dev.freshports.org/graphics/qt6-svg/
+
 ## Known licensing questions
 
 - spotDL 4.6.0: MIT upstream, preserve upstream notice.
@@ -82,11 +142,10 @@ and must be matched to the actual wheel and Qt module builds.
   build. Review their exact binaries and all applicable licenses, source
   obligations and integrity verification separately before adding them.
 
-A possible zero-cost path is to distribute a GPLv3-compatible combined
-binary while retaining the MIT license on original SpotDesk source. This is
-a candidate, not an adopted distribution license or a compliance finding.
-Confirm compatibility of every included component, and obtain owner approval
-before deciding a combined distribution license. Avoid unnecessary dependency
+The approved zero-cost distribution policy is GPL-3.0-only for the combined
+binary as a whole, with existing MIT rights to the original SpotDesk source
+unchanged and all third-party notices and terms preserved. This approval does
+not certify compatibility or authorize a release. Avoid unnecessary dependency
 replacement or engine forks.
 
 ## Release gate

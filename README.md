@@ -58,4 +58,4 @@ Use `python -m pip install -r requirements-build.txt` and `python tools/build_pr
 
 ## License
 
-SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. Distribution obligations will be reviewed before distributing binaries. See [binary distribution review](docs/distribution-review.md). The native packaging probe now inventories the actual frozen bundle for that review; it does not upload binaries.
+SpotDesk's original code is MIT-licensed. Third-party components retain their own licenses. The owner has approved GPL-3.0-only for the combined binary distribution, subject to a completed compatibility and corresponding-source review. No application binary is distributed yet. See [binary distribution review](docs/distribution-review.md). The native packaging probe now inventories the actual frozen bundle for that review; it does not upload binaries.
