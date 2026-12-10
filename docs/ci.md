@@ -2,9 +2,9 @@
 
 Routine main pushes and pull requests run Foundation checks on Windows x64.
 For native macOS checks use Foundation checks > Run workflow > macos (or all
-for both). Relevant main download/worker dependency changes still trigger
-native controlled integration on both targets. Conversion probes are
-triggered by conversion/cancellation changes. Packaging, license evidence,
+for both). Relevant download/worker dependency changes trigger native controlled
+integration on both targets on main and applicable pull requests. Conversion
+probes are triggered by relevant conversion/verification/cancellation changes. Packaging, license evidence,
 source evidence and public metadata are manual to avoid unrelated builds.
 The source evidence workflow is historical and depends on a specific
 expiring artifact; do not run it after expiry without updating its inputs.
@@ -107,14 +107,13 @@ workflow files, deletions and renames of code, run the full Foundation
 suite. A failed comparison fails the check; it never grants an exemption.
 Main push path filters and manual platform selections remain unchanged.
 
-Recommended zero-cost main ruleset: require a pull request and the
-`checks (windows-2022)` check from GitHub Actions, require the branch to be
-up to date before merging, and prevent force pushes and deletion. Enable
-only after verifying both a code PR and a documentation-only PR report the
-check successfully. Native controlled integration and conversion remain
-separate main-only validation gates for relevant changes; do not require
-them as PR checks in their current configuration. Repository settings
-require owner access. No rule has been activated by this change.
+The zero-cost [Protect main ruleset](https://github.com/Giumag/spot-desk/rules/29222238)
+is active: require a pull request, the GitHub Actions
+`checks (windows-2022)` check, up-to-date branch, no force push and no
+deletion. No bypass actors. The documentation-only PR #7 verified the
+fast path (48617768906). Native controlled integration and conversion are
+also triggered on applicable PRs; they are reviewed as relevant merge
+gates, not globally required status checks.
 
 ## Native GUI batch evidence (10 December 2026)
 
@@ -128,3 +127,12 @@ unverified.
 
 https://github.com/Giumag/spot-desk/actions/runs/48610777173
 https://github.com/Giumag/spot-desk/actions/runs/48610777160
+
+## M7 audio validation (10 December 2026)
+
+PR #12 (head b8e7489) passed Foundation 48636619376 (101 passed,
+19 expected skips) and Controlled download integration 48636619392 on both
+native targets, including real GUI single-track M4A, protected duplicate
+verification and separate FLAC/legacy MP3 playlist scopes. PR #11 passed
+both conversion jobs 48634070316 and integration jobs 48634070350. These
+are synthetic loopback tests, not live provider or frozen release evidence.
