@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from spotdesk.duplicate_worker import run_verification
+from spotdesk.duplicates import _file_snapshot
 from spotdesk.publication import Destination
 
 
@@ -18,15 +19,17 @@ class VerificationWorkerTests(unittest.TestCase):
             destination = Destination.capture(root)
             payload = {"root": str(root), "identity": destination.identity,
                        "relative": path.name, "track": {"url": "invalid"}}
-            for verified, code, event in ((None, 1, "error"), (path, 0, "verified")):
-                with patch("spotdesk.duplicate_worker.verified_existing_mp3", return_value=verified):
+            snapshot = _file_snapshot(path.lstat())
+            for verified, code, event in ((None, 1, "error"), ((path, snapshot), 0, "verified")):
+                with patch("spotdesk.duplicate_worker.inspect_existing_mp3", return_value=verified):
                     output = io.StringIO()
                     self.assertEqual(run_verification(payload, "ffmpeg", output), code)
                     result = json.loads(output.getvalue())
                     self.assertEqual(result["event"], event)
                     if verified:
                         self.assertEqual(result["path"], path.name)
-            with patch("spotdesk.duplicate_worker.verified_existing_mp3") as verify:
+                        self.assertEqual(result["snapshot"], list(snapshot))
+            with patch("spotdesk.duplicate_worker.inspect_existing_mp3") as verify:
                 output = io.StringIO()
                 invalid = dict(payload, identity=(0, 0))
                 self.assertEqual(run_verification(invalid, "ffmpeg", output), 1)

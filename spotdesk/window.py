@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from spotdesk.download_process import DownloadProcess
+from spotdesk.duplicates import unchanged_existing_mp3
 from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
@@ -407,9 +408,10 @@ class MainWindow(QMainWindow):
                         != tuple(expected.parts)):
                     raise ValueError("Unexpected verified path")
                 destination.check()
-                path = destination.root / actual
-                if path.resolve(strict=True) != path or not path.is_file():
+                if not unchanged_existing_mp3(destination.root, actual, result["snapshot"]):
                     raise ValueError("Verified path changed")
+                destination.check()
+                path = destination.root / actual
                 self._result = path.parent
                 self.status.setText(f"Skipped: existing MP3 verified at {path}. No download performed.")
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):

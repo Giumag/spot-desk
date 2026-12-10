@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 from mutagen.id3 import ID3, WOAS
 
-from spotdesk.duplicates import verified_existing_mp3
+from spotdesk.duplicates import (
+    _same_open_file, inspect_existing_mp3, unchanged_existing_mp3, verified_existing_mp3,
+)
 
 URL = "https://open.spotify.com/track/" + "A" * 22
 TRACK = {"url": URL, "duration": 2}
@@ -15,6 +17,18 @@ FFMPEG = shutil.which("ffmpeg")
 
 
 class DuplicateSafetyTests(unittest.TestCase):
+    def test_windows_path_and_handle_ctime_disagree(self):
+        path = (1, 2, 100, 30, 1, 40)
+        handle = (1, 2, 100, 30, 1, 50)
+        with patch("spotdesk.duplicates.os.name", "nt"):
+            self.assertTrue(_same_open_file(path, handle))
+            for i in range(5):
+                changed = list(handle)
+                changed[i] += 1
+                self.assertFalse(_same_open_file(path, tuple(changed)))
+        with patch("spotdesk.duplicates.os.name", "posix"):
+            self.assertFalse(_same_open_file(path, handle))
+
     def test_invalid_relative_and_missing_duration(self):
         with tempfile.TemporaryDirectory() as tmp:
             for relative in ("../outside.mp3", "C:/outside.mp3", "a\\b.mp3", "x.wav"):
@@ -61,6 +75,15 @@ class DuplicateAudioTests(unittest.TestCase):
         original = self.path.read_bytes()
         self.assertEqual(self.verify(dict(TRACK, url=URL + "?si=share")), self.path)
         self.assertEqual(self.path.read_bytes(), original)
+
+    def test_worker_snapshot_rechecked(self):
+        path, snapshot = inspect_existing_mp3(self.root, self.path.name, TRACK, FFMPEG)
+        self.assertEqual(path, self.path)
+        self.assertTrue(unchanged_existing_mp3(self.root, path.name, snapshot))
+        self.assertFalse(unchanged_existing_mp3(self.root, "../Song.mp3", snapshot))
+        with path.open("ab") as stream:
+            stream.write(b"changed")
+        self.assertFalse(unchanged_existing_mp3(self.root, path.name, snapshot))
 
     def test_different_track_duration_or_case(self):
         self.assertIsNone(self.verify(dict(TRACK, url=URL[:-1] + "B")))

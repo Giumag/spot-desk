@@ -25,7 +25,15 @@ def _identity(info):
 
 
 def _file_snapshot(info):
-    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink)
+    return (*_identity(info), info.st_size, info.st_mtime_ns, info.st_nlink, info.st_ctime_ns)
+
+
+def _same_open_file(path_snapshot, handle_snapshot):
+    # Windows path and handle stat APIs may report different ctime values
+    # for the same newly tagged file. Compare ctime only within each API.
+    if os.name == "nt":
+        return path_snapshot[:-1] == handle_snapshot[:-1]
+    return path_snapshot == handle_snapshot
 
 
 def _nfc(name):
@@ -49,8 +57,8 @@ def _decode_seconds(stream, ffmpeg):
     return times[-1] / 1_000_000 if times else 0
 
 
-def verified_existing_mp3(root, relative, track, ffmpeg):
-    """Return the actual existing path, or None (unverified, not safe to skip).
+def inspect_existing_mp3(root, relative, track, ffmpeg):
+    """Return (actual path, path-stat snapshot), or None (unverified).
 
     Call only for a planned existing-path conflict. Do not follow links or
     accept ambiguous/case-only spellings. No mutation, even when verification
@@ -87,7 +95,9 @@ def verified_existing_mp3(root, relative, track, ffmpeg):
         snapshot = _file_snapshot(before)
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         with os.fdopen(os.open(path, flags), "rb", buffering=0) as stream:
-            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+            opened = os.fstat(stream.fileno())
+            handle_snapshot = _file_snapshot(opened)
+            if not _ordinary(opened, False) or not _same_open_file(snapshot, handle_snapshot):
                 return None
             audio = MP3(stream)
             tags = audio.tags.getall("WOAS") if audio.tags else []
@@ -97,7 +107,7 @@ def verified_existing_mp3(root, relative, track, ffmpeg):
             decoded = _decode_seconds(stream, ffmpeg)
             if decoded <= 0 or not abs(decoded - duration) <= tolerance:
                 return None
-            if _file_snapshot(os.fstat(stream.fileno())) != snapshot:
+            if _file_snapshot(os.fstat(stream.fileno())) != handle_snapshot:
                 return None
         if root.resolve(strict=True) != root:
             return None
@@ -108,6 +118,37 @@ def verified_existing_mp3(root, relative, track, ffmpeg):
         current = path.lstat()
         if not _ordinary(current, False) or _file_snapshot(current) != snapshot:
             return None
-        return path
+        return path, snapshot
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError, MutagenError, subprocess.SubprocessError):
         return None
+
+
+def verified_existing_mp3(root, relative, track, ffmpeg):
+    result = inspect_existing_mp3(root, relative, track, ffmpeg)
+    return result[0] if result is not None else None
+
+
+def unchanged_existing_mp3(root, relative, snapshot):
+    """Recheck a worker-verified path without decoding or following redirects.
+
+    Root identity is the caller's responsibility. The result is a snapshot,
+    not a lock or authorization to skip a future operation.
+    """
+    try:
+        relative = Path(relative)
+        if (relative.anchor or PureWindowsPath(str(relative)).anchor
+                or relative.suffix != ".mp3" or not relative.parts
+                or any(p in {".", ".."} or "\\" in p or ":" in p for p in relative.parts)
+                or not isinstance(snapshot, (list, tuple)) or len(snapshot) != 6
+                or any(type(value) is not int for value in snapshot)):
+            return False
+        path = Path(root)
+        for part in relative.parts:
+            if not _ordinary(path.lstat(), True):
+                return False
+            path /= part
+        info = path.lstat()
+        return (_ordinary(info, False) and info.st_nlink == 1
+                and _file_snapshot(info) == tuple(snapshot))
+    except (OSError, ValueError, TypeError, RuntimeError):
+        return False

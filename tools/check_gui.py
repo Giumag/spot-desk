@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 from spotdesk.window import MainWindow
+from spotdesk.duplicates import _file_snapshot
 
 
 def check():
@@ -77,6 +78,8 @@ def check():
         window.verify_button.click()
         assert "duration" in window.status.text()
         window._tracks[1]["duration"] = 120
+        verified = {"event": "verified", "path": str(Path("Fixture", "Other entry.mp3")),
+                    "snapshot": list(_file_snapshot(expected.lstat()))}
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start_verification") as verify:
             window.verify_button.click()
@@ -90,11 +93,18 @@ def check():
             window.verify_button.click()
             with patch.object(window._download, "cancel"):
                 window.cancel_button.click()
-            window._download.finished.emit({"event": "verified", "path": str(Path("Fixture", "Other entry.mp3"))})
+            window._download.finished.emit(verified)
             assert "cancelled" in window.status.text()
             assert not window.open_button.isEnabled()
             window.verify_button.click()
-            window._download.finished.emit({"event": "verified", "path": str(Path("Fixture", "Other entry.mp3"))})
+            expected.write_bytes(b"changed")
+            window._download.finished.emit(verified)
+            assert "Could not confirm" in window.status.text()
+            assert not window.open_button.isEnabled()
+            expected.write_bytes(b"sentinel")
+            verified["snapshot"] = list(_file_snapshot(expected.lstat()))
+            window.verify_button.click()
+            window._download.finished.emit(verified)
             assert window.status.text().startswith("Skipped:")
             assert window.open_button.isEnabled()
             assert not window.download_button.isEnabled()
