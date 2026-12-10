@@ -96,7 +96,11 @@ class DownloadProcessTests(unittest.TestCase):
             self.assertFalse(state.exists())
             self.assertEqual(list(root.iterdir()), [])
             controller = DownloadProcess()
-            result = self.run_controller(controller, root, lambda event: controller.cancel(),
+            def cancel_once(event):
+                if not controller._cancelled:
+                    controller.cancel()
+
+            result = self.run_controller(controller, root, cancel_once,
                                          start=lambda: controller.start_playlist(payload))
             self.assertEqual(result["event"], "cancelled")
             self.assertEqual(list(root.iterdir()), [])

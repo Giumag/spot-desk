@@ -3,6 +3,7 @@ name: Audio conversion probe
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - 'tools/check_conversion.py'
       - 'spotdesk/download_process.py'

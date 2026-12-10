@@ -78,7 +78,7 @@ def run_playlist(payload, output):
                 emit("playlist_entry", index=index, **entry_data(entry))
             emit("playlist_done", operation=operation, count=len(entries))
             return 0
-        if operation not in {"update", "export"}:
+        if operation not in {"update", "export"} or not isinstance(ffmpeg, str) or not ffmpeg:
             raise ValueError("Unknown playlist operation")
         expected_identity = list(scope.child.identity) if scope.child else None
         if (payload["folder"] != scope.folder or payload["scope_identity"] != expected_identity):

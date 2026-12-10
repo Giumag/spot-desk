@@ -694,6 +694,9 @@ class MainWindow(QMainWindow):
                 self.status.setText(ERRORS["playlist_failed"])
         else:
             self._show_terminal(result)
+            if operation == "update" and type(result.get("completed")) is int:
+                self.status.setText(self.status.text() +
+                                    f' {result["completed"]} tracks recorded before the error.')
         if not keep_plan:
             self._clear_playlist_plan()
         self._download.deleteLater()
