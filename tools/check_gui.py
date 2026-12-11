@@ -13,6 +13,19 @@ def check():
     window = MainWindow()
     window.show()
     app.processEvents()
+    assert window.tabs.count() == 3
+    assert window.tabs.currentWidget() is window.download_scroll
+    assert not hasattr(window, "authorized")
+    assert window.preview_stack.currentWidget() is window.empty_preview
+    assert window.download_actions.isVisible()
+    assert window.download_button.isVisible() and window.enqueue_button.isVisible()
+    assert window.download_actions.isAncestorOf(window.download_button)
+    assert not window.download_scroll.isAncestorOf(window.download_button)
+    assert not window.download_scroll.isAncestorOf(window.path_preview)
+    window.tabs.setCurrentWidget(window.activity_scroll)
+    assert not window.download_actions.isVisible() and window.empty_activity.isVisible()
+    window.tabs.setCurrentWidget(window.download_scroll)
+    assert window.download_actions.isVisible()
     assert not window.download_button.isEnabled()
     window.link.setText("not a Spotify URL")
     window.preview_button.click()
@@ -33,14 +46,14 @@ def check():
             ], "unavailable_returned": 0,
         })
     assert window.table.rowCount() == 2
-    assert not window.download_button.isEnabled()
+    assert window.preview_stack.currentWidget() is window.table
+    assert window._download is None and not window._queue.pending
     with tempfile.TemporaryDirectory() as root:
         window.destination.setText(root)
-        window.authorized.setChecked(True)
         assert window.download_button.isEnabled()
         window.table.selectRow(1)
-        assert not window.authorized.isChecked()
-        window.authorized.setChecked(True)
+        assert window.download_button.isEnabled()
+        assert window._download is None and not window._queue.pending
         assert window.preset.findData("playlist") == -1
         assert window.path_preview.text().endswith("Fixture - Other entry.mp3")
         assert not window.advanced_options.isVisible()
@@ -131,20 +144,22 @@ def check():
         window.audio_format.setCurrentIndex(window.audio_format.findData("opus"))
         assert window.bitrate.isEnabled()
         assert window.bitrate.findData("320k") == -1
-        window.authorized.setChecked(True)
         window.bitrate.setCurrentIndex(window.bitrate.findData("128k"))
-        assert not window.authorized.isChecked()
-        window.authorized.setChecked(True)
+        assert window.download_button.isEnabled()
+        assert window._download is None
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start") as start:
+            window.tabs.setCurrentWidget(window.download_scroll)
             window.download_button.click()
+            assert window.tabs.currentWidget() is window.activity_scroll
+            assert not window.download_actions.isVisible()
+            assert not window.empty_activity.isVisible()
             assert start.call_args.kwargs == {"authorized": True, "audio_format": "opus", "bitrate": "128k"}
             assert window.audio_format.isEnabled() and window.bitrate.isEnabled()
             assert not window.download_button.isEnabled()
             window._download.finished.emit({"event": "cancelled"})
         window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
         assert window.bitrate.currentData() == "auto"
-        window.authorized.setChecked(True)
         window.preset.setCurrentIndex(window.preset.findData("flat"))
         window.preset.setCurrentIndex(window.preset.findData("artist"))
         assert window.download_button.isEnabled()
@@ -165,7 +180,7 @@ def check():
             assert window.status.text() == "Converting audio"
             window._download.finished.emit({"event": "cancelled"})
             assert window.status.text() == "Operation cancelled."
-            assert not window.authorized.isChecked()
+            assert window._download is None
 
         def mock_completed_job(name, audio_format="mp3"):
             job = Path(root).resolve() / ("spotdesk-probe-" + name)
@@ -182,7 +197,6 @@ def check():
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start"):
             # A late successful event after cancellation must never publish.
-            window.authorized.setChecked(True)
             window.download_button.click()
             source, result = mock_completed_job("cancel")
             with patch.object(window._download, "cancel"):
@@ -192,7 +206,6 @@ def check():
             assert source.is_file() and not expected.exists()
 
             # Publish only on successful terminal completion.
-            window.authorized.setChecked(True)
             window.download_button.click()
             source, result = mock_completed_job("success")
             assert not expected.exists()
@@ -205,7 +218,6 @@ def check():
 
             # A destination that appears during download must survive.
             window.preset.setCurrentIndex(window.preset.findData("flat"))
-            window.authorized.setChecked(True)
             window.download_button.click()
             source, result = mock_completed_job("conflict")
             late = Path(root).resolve() / "Fixture - Other entry.mp3"
@@ -254,12 +266,13 @@ def check():
             window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
             assert "1 missing" in window.path_preview.text()
             assert window.table.item(0, 4).text() == "Missing"
-            assert not window.download_button.isEnabled()
+            assert window._download is None and not window._queue.pending
             assert not window.playlist_export_button.isEnabled()
-            window.authorized.setChecked(True)
             assert window.download_button.isEnabled()
+            window.tabs.setCurrentWidget(window.download_scroll)
             with patch("spotdesk.window.monotonic", return_value=100):
                 window.download_button.click()
+            assert window.tabs.currentWidget() is window.activity_scroll
             assert start.call_args.args[0]["operation"] == "update"
             assert start.call_args.args[0]["selected"] == [0]
             assert not window.playlist_plan_button.isEnabled()
@@ -293,7 +306,6 @@ def check():
                                          "state": "existing", "conflict": None})
             window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
             assert window.playlist_export_button.isEnabled()
-            window.authorized.setChecked(True)
             window.download_button.click()
             assert window.progress.maximum() == 1
             with patch.object(window._download, "cancel") as cancel:
@@ -324,9 +336,7 @@ def check():
                                          "relative": folder + "/07 - Synthetic track.mp3",
                                          "state": "missing", "conflict": None})
             window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
-            window.authorized.setChecked(True)
             window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
-            assert not window.authorized.isChecked()
             assert not window.download_button.isEnabled()
             assert window._playlist_payload is None
             window.playlist_plan_button.click()
@@ -358,13 +368,11 @@ def check():
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start") as start:
             preview_track(url, "Queue A")
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
-            assert not window.authorized.isChecked() and not start.called
+            assert not start.called
             first = window._queue.pending[0]
             preview_track(second_url, "Queue B")
             window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             assert len(window._queue.pending) == 2 and not start.called
             assert not window.download_button.isEnabled()
@@ -388,7 +396,6 @@ def check():
             retry_path = Path(root) / window._retry_job.payload()["relative"]
             # Another job can be staged, but retrying B must not run it.
             preview_track(url, "Queue waiting")
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             waiting = window._queue.pending[0]
             with patch("spotdesk.window.QMessageBox.question",
@@ -413,7 +420,6 @@ def check():
             # A path that appeared after confirmation must never start.
             preview_track(url, "Queue collision")
             window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             job = window._queue.pending[0]
             target = Path(root) / job.payload()["relative"]
@@ -427,10 +433,8 @@ def check():
             # An uncertain termination permanently blocks protected operations
             # in this window. Run last; do not reset the production safety latch.
             preview_track(url, "Queue termination")
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             preview_track(second_url, "Queue remaining")
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             window.queue_start_button.click()
             assert start.call_count == 4
@@ -443,7 +447,6 @@ def check():
             assert len(window._queue.pending) == 1
             assert not window.queue_start_button.isEnabled()
             assert not window.queue_retry_button.isEnabled()
-            window.authorized.setChecked(True)
             assert not window.download_button.isEnabled()
             assert not window.enqueue_button.isEnabled()
             window._resume_queue()
@@ -485,7 +488,6 @@ def check_live_enqueue(app, url):
         ], "unavailable_returned": 0})
 
     def enqueue():
-        window.authorized.setChecked(True)
         assert window.enqueue_button.isEnabled()
         window.enqueue_button.click()
 
@@ -498,7 +500,10 @@ def check_live_enqueue(app, url):
         finish_preview(url, "Live A")
         enqueue()
         first = window._queue.pending[0]
+        assert window.tabs.currentWidget() is window.download_scroll
         window.queue_start_button.click()
+        assert window.tabs.currentWidget() is window.activity_scroll
+        window.tabs.setCurrentWidget(window.download_scroll)
         active = window._download
         original_plan = window._active_plan
         original_clock = window._activity_started
@@ -542,6 +547,7 @@ def check_live_enqueue(app, url):
         finish_preview(third, "Unconfirmed preview")
         app.processEvents()
         assert window._queue.active is waiting and start.call_count == 2
+        assert window.tabs.currentWidget() is window.download_scroll
         assert start.call_args.args[1] == Destination.capture(second_root)
         assert start.call_args.kwargs["audio_format"] == "flac"
 
@@ -605,15 +611,11 @@ def check_multi_selection(app, url):
         assert window._selected_rows() == [0, 1, 2]
         assert "3 selected" in window.path_preview.text()
         assert window.table.item(1, 5).text() == str(Path("Fixture", "Record", "02 - B.mp3"))
-        window.authorized.setChecked(True)
         window.preset.setCurrentIndex(window.preset.findData("flat"))
-        assert not window.authorized.isChecked()
-        window.authorized.setChecked(True)
         assert "1 conflicts" in window.path_preview.text()
         assert not window.enqueue_button.isEnabled() and not window.download_button.isEnabled()
         assert not window._queue.pending and not start.called
         window.preset.setCurrentIndex(window.preset.findData("auto"))
-        window.authorized.setChecked(True)
         window.enqueue_button.click()
         jobs = window._queue.pending
         assert [job.payload()["track"]["url"] for job in jobs] == [url, second, third]
@@ -625,7 +627,6 @@ def check_multi_selection(app, url):
         assert window._selected_rows() == [0]
         window.playlist_select_all.click()
         assert window._selected_rows() == [0, 1, 2]
-        window.authorized.setChecked(True)
         window.download_button.click()
         assert start.call_count == 1 and len(window._queue.pending) == 2
         assert window._queue.active.payload()["track"]["url"] == url
@@ -669,7 +670,6 @@ def check_imported_links(app, url):
         window._preview.finished.emit({"event": "preview", "tracks": [
             {"url": url, "title": "Imported A", "artists": ["Fixture"], "duration": 120}
         ], "unavailable_returned": 0})
-        window.authorized.setChecked(True)
         window.enqueue_button.click()
         first = window._queue.pending[0]
         window.queue_start_button.click()
@@ -687,7 +687,7 @@ def check_imported_links(app, url):
         assert not window.enqueue_button.isEnabled()
         window.imported_links.activated.emit(1)
         assert window.link.text() == album and not window._tracks
-        assert not window.authorized.isChecked() and preview.call_count == 2
+        assert not window.download_button.isEnabled() and preview.call_count == 2
         window.clear_imported_links.click()
         assert not window.imported_links.count() and window.link.text() == album
         assert window._active_plan == original_plan and start.call_count == 1
@@ -894,7 +894,6 @@ def check_local_state(app, url):
         window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
         window.preset.setCurrentIndex(window.preset.findData("playlist-artist"))
         window.numbering.setCurrentIndex(window.numbering.findData("playlist"))
-        window.authorized.setChecked(True)
         window._save_defaults()
         with patch("spotdesk.window.QInputDialog.getText", return_value=("My FLAC", True)):
             window._save_personal_preset()
@@ -904,17 +903,16 @@ def check_local_state(app, url):
         other.show()
         assert other.destination.text() == root
         assert other.audio_format.currentData() == "flac" and other.bitrate.currentData() == "disable"
-        assert not other.authorized.isChecked() and not other._queue.pending
+        assert not other.download_button.isEnabled() and not other._queue.pending
         other._set_presets("track")
         assert other.preset.currentData() == "auto" and other.numbering.currentData() == "auto"
         other._set_presets("playlist")
         assert other.preset.currentData() == "playlist-artist"
         assert other.numbering.currentData() == "playlist"
         other.audio_format.setCurrentIndex(other.audio_format.findData("mp3"))
-        other.authorized.setChecked(True)
         with patch("spotdesk.window.QInputDialog.getItem", return_value=("My FLAC", True)):
             other._apply_personal_preset()
-        assert other.audio_format.currentData() == "flac" and not other.authorized.isChecked()
+        assert other.audio_format.currentData() == "flac" and not other.download_button.isEnabled()
 
         other.activity.start_single({"title": "Synthetic track", "url": url})
         other._finish_activity("cancelled")
@@ -964,12 +962,12 @@ def check_default_destination(app, url):
                 ], "unavailable_returned": 0})
             assert not expected.exists()
             assert "Create the default destination" in window.path_preview.text()
-            window.authorized.setChecked(True)
             assert not window.download_button.isEnabled()
             window.create_destination.click()
             assert expected.is_dir() and not list(expected.iterdir())
             assert not window.create_destination.isVisible()
-            assert not window.authorized.isChecked()
+            assert window.download_button.isEnabled()
+            assert window._download is None
             assert window.path_preview.text().endswith(str(expected / "Fixture - Synthetic track.mp3"))
             window.close()
 
@@ -1027,8 +1025,9 @@ def check_italian(app, url):
         assert window.preview_button.text() == "Anteprima"
         assert window.link.accessibleName() == "Link Spotify"
         assert window.progress.accessibleName() == "Avanzamento operazione"
-        assert window.centralWidget().widgetResizable()
-        assert window.authorized.text().startswith("Ho il permesso")
+        assert window.download_scroll.widgetResizable()
+        assert [window.tabs.tabText(i) for i in range(3)] == ["Download", "Attività", "Impostazioni"]
+        assert not hasattr(window, "authorized")
         assert window.queue_status.text().startswith("Coda:")
         assert window.audio_format.currentData() == "mp3"
         assert window.bitrate.currentData() == "auto"

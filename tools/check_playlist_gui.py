@@ -89,7 +89,6 @@ def check(root, source):
             b_path = destination / window._playlist_entries[1]["relative"]
             window.table.clearSelection()
             window.table.selectRow(0)
-            window.authorized.setChecked(True)
             result = action(window.download_button, "update")
             assert result["completed"] == 1 and result["skipped"] == 0
             assert a_path.is_file() and not b_path.exists()
@@ -97,7 +96,6 @@ def check(root, source):
             action(window.playlist_plan_button, "plan")
             assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "existing"]
             window.table.selectAll()
-            window.authorized.setChecked(True)
             result = action(window.download_button, "update")
             assert (result["completed"], result["skipped"]) == (1, 1)
             assert a_path.read_bytes() == original
@@ -127,7 +125,6 @@ def check(root, source):
             assert flac_path.suffix == ".flac" and flac_path.parent != b_path.parent
             window.table.clearSelection()
             window.table.selectRow(0)
-            window.authorized.setChecked(True)
             result = action(window.download_button, "update")
             assert result["completed"] == 1
             with flac_path.open("rb") as stream:
@@ -154,7 +151,6 @@ def check(root, source):
             assert plan is not None and plan[1].conflict is None
             final = plan[0] / plan[1].relative
             assert final.suffix == ".m4a" and not final.exists()
-            window.authorized.setChecked(True)
             action(window.download_button, None, event="completed")
             assert final.is_file() and window.status.text().startswith("Completed:")
             assert window.activity.tracks.item(0).text().endswith("Completed")
@@ -187,7 +183,6 @@ def check(root, source):
             queued_flac = destination / window._playlist_entries[1]["relative"]
             window.table.clearSelection()
             window.table.selectRow(1)
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             playlist_job = window._queue.pending[0]
             window.queue_start_button.click()
@@ -203,7 +198,6 @@ def check(root, source):
             window.audio_format.setCurrentIndex(window.audio_format.findData("m4a"))
             plan = window._update_path_preview()
             queued_m4a = plan[0] / plan[1].relative
-            window.authorized.setChecked(True)
             window.enqueue_button.click()
             assert len(window._queue.pending) == 1 and not window._queue.paused
             assert window._queue.active is playlist_job and window._download is active
@@ -262,7 +256,6 @@ def check(root, source):
             assert selected == album_tracks and all(not plan.conflict for plan in plans)
             paths = [planned_root / plan.relative for plan in plans]
             assert not any(path.exists() for path in paths)
-            window.authorized.setChecked(True)
             window.download_button.click()
             assert window._queue.active is not None and len(window._queue.pending) == 1
             timer.start()
@@ -283,7 +276,6 @@ def check(root, source):
             preview(retry_tracks)
             action(window.playlist_plan_button, "plan")
             retry_paths = [destination / entry["relative"] for entry in window._playlist_entries]
-            window.authorized.setChecked(True)
             with patch.dict("os.environ", {"SPOTDESK_FIXTURE_FAIL_URL": retry_tracks[1]["url"]}):
                 failure = action(window.download_button, "update", event="error")
             assert failure["code"] == "playlist_download_failed", failure
