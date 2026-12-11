@@ -27,7 +27,7 @@ from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
 from spotdesk.playlist_eta import PlaylistETA
 from spotdesk.playlist_retry import failed_track, retry_index
-from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
+from spotdesk.publication import Destination, _valid_stat_tuple, create_child_directory, publish_verified
 from spotdesk.result_file import confirmed_result, playlist_result
 
 
@@ -206,16 +206,26 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         row = QHBoxLayout()
         self.destination = QLineEdit()
-        music = Path.home() / "Music"
-        self._default_destination = str(music if music.is_dir() else Path.home())
+        music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
+        self._default_parent = None
+        if music and Path(music).is_absolute():
+            try:
+                self._default_parent = Destination.capture(music)
+            except (ValueError, OSError, RuntimeError):
+                pass
+        self._default_destination = str(self._default_parent.root / "SpotDesk"
+                                        if self._default_parent else Path.home())
         self.destination.setText(self._default_destination)
         self.destination.setAccessibleName(self._tr("Destination folder"))
         self.browse = QPushButton(self._tr("Browse…"))
+        self.create_destination = QPushButton(self._tr("Create folder"))
+        self.create_destination.setAccessibleName(self._tr("Create default destination folder"))
         label = QLabel(self._tr("Destination"))
         label.setBuddy(self.destination)
         row.addWidget(label)
         row.addWidget(self.destination, 1)
         row.addWidget(self.browse)
+        row.addWidget(self.create_destination)
         layout.addLayout(row)
         self.preset = QComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
@@ -346,6 +356,7 @@ class MainWindow(QMainWindow):
         self.all_artists.toggled.connect(self._settings_changed)
         self.split_compilations.toggled.connect(self._settings_changed)
         self.browse.clicked.connect(self._browse)
+        self.create_destination.clicked.connect(self._create_default_destination)
         self.download_button.clicked.connect(self._start_download)
         self.verify_button.clicked.connect(self._start_verification)
         self.playlist_plan_button.clicked.connect(self._start_playlist_plan)
@@ -614,6 +625,9 @@ class MainWindow(QMainWindow):
         self.table.setEnabled(editing)
         self.destination.setEnabled(editing)
         self.browse.setEnabled(editing)
+        needs_creation = self._default_needs_creation()
+        self.create_destination.setVisible(needs_creation)
+        self.create_destination.setEnabled(editing and needs_creation)
         playlist = self._source_kind == "playlist"
         group = self._source_kind in ("album", "artist")
         selected = self._selected_rows()
@@ -626,7 +640,8 @@ class MainWindow(QMainWindow):
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
         self.playlist_select_all.setVisible(playlist or group)
-        self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked)
+        self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked
+                                             and not needs_creation)
         self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
         self.download_button.setText(self._tr("Update selected tracks") if playlist else
                                      self._tr("Download selected tracks") if len(selected) > 1 else self._tr("Download selected track"))
@@ -642,7 +657,8 @@ class MainWindow(QMainWindow):
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if editing and not planned:
-                self.path_preview.setText(self._tr("Analyze playlist to see verified files, missing tracks and conflicts."))
+                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."
+                    if needs_creation else "Analyze playlist to see verified files, missing tracks and conflicts."))
         else:
             planned = self._selection_plan() if editing else None
             ready = planned is not None and all(not plan.conflict for plan in planned[2])
@@ -930,7 +946,10 @@ class MainWindow(QMainWindow):
             self.path_preview.setText(self._tr("Choose an existing destination directory."))
             return
         try:
-            root = Path(self.destination.text()).expanduser().resolve(strict=True)
+            if self._default_needs_creation():
+                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."))
+                return
+            root = self._destination_root()
             plans = plan_paths(
                 root, tracks, self._source_kind, self.preset.currentData(),
                 filename=self.filename.currentData(), numbering=self.numbering.currentData(),
@@ -1039,8 +1058,50 @@ class MainWindow(QMainWindow):
             self.imported_links.clear()
             self._refresh()
 
+    def _default_selected(self):
+        return self._default_parent is not None and self.destination.text() == self._default_destination
+
+    def _default_needs_creation(self):
+        if not self._default_selected():
+            return False
+        try:
+            self._default_parent.check()
+            Path(self._default_destination).lstat()
+        except FileNotFoundError:
+            # A missing parent must not be recreated by this action.
+            try:
+                self._default_parent.check()
+            except (ValueError, OSError, RuntimeError):
+                return False
+            return True
+        except (ValueError, OSError, RuntimeError):
+            return False
+        return False
+
+    def _destination_root(self):
+        path = Path(self.destination.text()).expanduser()
+        if self._default_selected():
+            self._default_parent.check()
+            info = path.lstat()
+            # Do not silently follow a link at the suggested child directory.
+            Destination(path, (info.st_dev, info.st_ino)).check()
+        return path.resolve(strict=True)
+
+    def _create_default_destination(self):
+        if not self._editor_ready() or not self._default_needs_creation():
+            return
+        self.authorized.setChecked(False)
+        try:
+            create_child_directory(self._default_parent, "SpotDesk")
+        except (ValueError, OSError, RuntimeError):
+            self._editor_message(self._tr("Could not create the default folder. Choose an existing destination."))
+        else:
+            self._editor_message(self._tr("Default destination folder created."))
+        self._settings_changed()
+
     def _browse(self):
-        folder = QFileDialog.getExistingDirectory(self, self._tr("Choose destination"), self.destination.text())
+        start = str(self._default_parent.root) if self._default_needs_creation() else self.destination.text()
+        folder = QFileDialog.getExistingDirectory(self, self._tr("Choose destination"), start)
         if folder:
             self.destination.setText(folder)
 
@@ -1312,7 +1373,7 @@ class MainWindow(QMainWindow):
         try:
             if not self.destination.text().strip():
                 raise ValueError("Empty destination")
-            destination = Destination.capture(Path(self.destination.text()).expanduser())
+            destination = Destination.capture(self._destination_root())
             url = normalize_spotify_link(self.link.text())
             name = self._tracks[0].get("list_name")
             if not isinstance(name, str) or not name.strip():
