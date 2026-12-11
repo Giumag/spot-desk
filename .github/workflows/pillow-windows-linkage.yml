@@ -1,0 +1,32 @@
+name: Pillow native linkage diagnostic (Windows only)
+
+on:
+  push:
+    branches: [probe/m16-pillow-windows-linkage]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install only reviewed wheels
+        shell: pwsh
+        run: |
+          $pins = @(Get-Content requirements-build-windows-x64.lock | Where-Object { $_ -match '^(pillow|pefile)==' })
+          if ($pins.Count -ne 2) { throw 'Unexpected lock inventory' }
+          $pins | Set-Content -Encoding ascii pillow-probe.lock
+          python -m venv .venv-pillow-probe
+          .\.venv-pillow-probe\Scripts\python.exe -m pip install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r pillow-probe.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned installation failed' }
+          .\.venv-pillow-probe\Scripts\python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+      - name: Inspect retained and excluded native modules
+        run: .\.venv-pillow-probe\Scripts\python.exe -m tools.check_pillow_windows_linkage
