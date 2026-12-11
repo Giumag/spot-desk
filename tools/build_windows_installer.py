@@ -100,8 +100,9 @@ PATH_PREFIX = (
     "if(($e.Attributes -band 1024) -or -not $e.PSIsContainer){throw 'Unsafe path'}}};"
 )
 FRESH_CHECK = PATH_PREFIX + "if($found){throw 'Existing destination'}"
-UNINSTALL_CHECK = PATH_PREFIX + (
-    "if(-not $found){throw 'Missing destination'};"
+PRESENT_CHECK = PATH_PREFIX + "if(-not $found){throw 'Missing destination'}"
+UNINSTALL_CHECK = (
+    r"$p=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
     "$q=[Collections.Queue]::new();$q.Enqueue($p);while($q.Count){"
     "foreach($e in (Get-ChildItem -LiteralPath ($q.Dequeue()) -Force)){"
     "if($e.Attributes -band 1024){throw 'Redirected entry'};"
@@ -170,31 +171,43 @@ def render_script(entries):
         "Section", "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe_section",
         "  StrCmp $0 0 safe_section", "  unsafe_section:",
         "  SetErrorLevel 1", "  Abort", "  safe_section:",
-        '  SetOutPath "$INSTDIR"', "  SetOverwrite off",
-        r'  File /r "payload\*"',
+        "  ClearErrors", '  SetOutPath "$INSTDIR"', "  IfErrors install_failed",
+        "  SetOverwrite off", r'  File /r "payload\*"', "  IfErrors install_failed",
     ]
-    lines.extend('  CreateDirectory "$INSTDIR\\' + p + '"' for p in dirs)
+    for p in dirs:
+        lines.extend(['  CreateDirectory "$INSTDIR\\' + p + '"', "  IfErrors install_failed"])
     lines += [
-        '  File "NSIS-COPYING.txt"',
-        '  File "SpotDesk.install-marker"',
-        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"',
+        '  File "NSIS-COPYING.txt"', "  IfErrors install_failed",
+        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
+        '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
+        "  Goto install_done", "  install_failed:",
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Review the installation folder." /SD IDOK',
+        "  SetErrorLevel 1", "  Abort", "  install_done:",
         "SectionEnd", "Function un.onInit", "  SetShellVarContext current",
         f'  StrCmp $INSTDIR "{ROOT}" +3', "  SetErrorLevel 1", "  Abort",
+        "  ClearErrors", ps_command(PRESENT_CHECK), "  IfErrors unsafe",
+        "  StrCmp $0 0 +2", "  Goto unsafe",
         "  ClearErrors", ps_command(UNINSTALL_CHECK), "  IfErrors unsafe",
         "  StrCmp $0 0 safe", "  unsafe:",
         '  MessageBox MB_OK|MB_ICONSTOP "Installation folder could not be verified. No files changed." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe:", "FunctionEnd",
-        'Section "Uninstall"', "  ClearErrors", ps_command(UNINSTALL_CHECK),
+        'Section "Uninstall"', "  ClearErrors", ps_command(PRESENT_CHECK),
+        "  IfErrors unsafe_section", "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(UNINSTALL_CHECK),
         "  IfErrors unsafe_section", "  StrCmp $0 0 safe_section",
         "  unsafe_section:", "  SetErrorLevel 1", "  Abort", "  safe_section:",
     ]
+    lines.append("  ClearErrors")
     lines.extend('  Delete "$INSTDIR\\' + p + '"' for p in files)
+    lines += ["  IfErrors uninstall_failed"]
     lines += [r'  Delete "$INSTDIR\NSIS-COPYING.txt"',
               r'  Delete "$INSTDIR\SpotDesk.install-marker"',
               r'  Delete "$INSTDIR\Uninstall.exe"']
     lines.extend('  RMDir "$INSTDIR\\' + p + '"' for p in
                  sorted(dirs, key=lambda x: (x.count(chr(92)), x), reverse=True))
-    lines += ['  RMDir "$INSTDIR"', "SectionEnd"]
+    lines += ['  RMDir "$INSTDIR"', "  Goto uninstall_done", "  uninstall_failed:",
+              '  MessageBox MB_OK|MB_ICONSTOP "Some program files could not be removed. Close SpotDesk and retry." /SD IDOK',
+              "  SetErrorLevel 1", "  Abort", "  uninstall_done:", "SectionEnd"]
     return "\n".join(lines) + "\n"
 
 def compile_candidate(frozen, output):
