@@ -30,7 +30,13 @@ python3.13 -m venv .venv
 
 Run commands from the repository root. Direct and transitive dependency versions are pinned using requirements.txt and constraints.txt, based on the matching Windows x64 and macOS ARM64 CI snapshots. The pins do not include artifact hashes; Python patch versions and system dependencies are not locked. The CI prints the resolved versions and checks the native architecture, Qt Widgets initialization and spotDL CLI startup without downloading audio.
 
-The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. Native packaging and controlled downloader integration have been exercised in CI; external audio matching and automatic dependency provisioning remain unverified.
+The initial Qt candidate documents Windows 10 support and requires macOS 14.4 or newer. Actual minimum supported versions remain unverified. Native packaging and controlled downloader integration, including automatic pinned dependency provisioning, have passed controlled CI on both initial target architectures. External audio matching, physical desktop testing, and distribution clearance remain open.
+
+## Managed setup and updates (development)
+
+Run `python -m spotdesk --managed-setup` to exercise the first-run setup on either native target. It asks before retrieving pinned FFmpeg, FFprobe and Deno to the user data directory, checks size and SHA-256, and reuses a verified generation without changing the global PATH. No public binary is approved yet.
+
+Help → Check for updates checks the official public GitHub release endpoint on request. The check is asynchronous, does not send library history or credentials, and displays stable release notes with a link to the official release. No automatic download, installation or background polling. The current development version is 0.1.0-dev; this is not a published release.
 
 ## Metadata worker (development only)
 
