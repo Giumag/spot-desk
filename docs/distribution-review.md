@@ -871,3 +871,33 @@ third-party/Delphi runtime terms before production distribution; do not
 infer clearance from the main Inno license alone. Keep installer tooling
 and its notices distinct from the GPL-3.0-only combined application.
 No production compiler pin or installer release is approved.
+
+### macOS disk image round trip (11 December 2026)
+
+The native ARM64 diagnostic branch probe/m16-macos-dmg at
+831859959347c5848ca4342950dab699c429d4ba (based on main 8fbfc82)
+passed [48837543263](https://github.com/Giumag/spot-desk/actions/runs/48837543263),
+job 150173431263. The hash-locked application was built on macos-15.
+The built-in hdiutil produced a compressed read-only HFS+ UDZO image,
+verified its checksum, and mounted it at a disposable runner-owned path.
+The mounted application matched the source inventory (file hashes, executable
+bits, directories and symlink targets). The Applications shortcut was verified,
+and ditto copied the app into a scratch Applications directory, not /Applications.
+The image detached, the copied inventory matched and the unrelated sentinel
+was unchanged. Local deep strict code signature, ARM64 architecture and
+actual frozen imports and guarded worker dispatch all passed.
+Image size 70,595,602 bytes, SHA-256
+09aa1aa227ee3910e8ef3636094a09271745b14899e64307f0bfcaf0d85ebb8f.
+No binary uploaded. No additional installer dependency, Gatekeeper bypass,
+notarization or production image authorization. A real clean host drag-and-drop
+and launch, minimum supported OS, quarantine handling and distribution review
+remain open. The diagnostic is not a production installer implementation.
+
+Both platform installer diagnostics have now passed; retain them on separate
+probe branches until a production packaging decision. No need to repeat the
+same diagnostics without relevant changes. Issue #43 tracks outstanding
+Inno Setup loader/runtime terms, including the legacy LZMA SDK decoder with
+LGPL/CPL linking exception (distinct from the modern public-domain decoder).
+Native application security/provenance, MSVC rights, corresponding source,
+notices and physical acceptance remain release gates. No public binary or
+live-provider trial is authorized.
