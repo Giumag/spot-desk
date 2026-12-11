@@ -1,0 +1,29 @@
+name: Qt Network Brotli diagnostic (macOS only)
+
+on:
+  push:
+    branches: [probe/m16-qt-brotli-macos]
+
+permissions:
+  contents: read
+
+jobs:
+  qt-network:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: arm64
+      - name: Install only reviewed Qt wheels
+        run: |
+          test "$(uname -m)" = arm64
+          grep -E '^(pyside6-essentials|shiboken6)==' requirements-build-macos-arm64.lock > qt-probe.lock
+          test "$(wc -l < qt-probe.lock | tr -d ' ')" = 2
+          python -m venv .venv-qt-probe
+          .venv-qt-probe/bin/python -m pip install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r qt-probe.lock
+          .venv-qt-probe/bin/python -m pip check
+      - name: Inspect exact Qt Network framework and valid loopback response
+        run: .venv-qt-probe/bin/python -m tools.check_qt_network_brotli

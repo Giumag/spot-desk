@@ -1,4 +1,4 @@
-"""Windows-only diagnostic for the exact Qt Network wheel; not security clearance."""
+"""Native diagnostic for the exact Qt Network wheel; not security clearance."""
 import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 from threading import Thread
 
-import pefile
+import subprocess
+import sys
+
 import PySide6
 from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer, QUrl, qVersion
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkReply, QNetworkRequest
@@ -17,11 +19,21 @@ COMPRESSED = base64.b64decode("GyMA+EVP1pUkZROKCVkwNsZTEnyCKnRcCt+BxpfVNLDcoJNfQ
 
 
 def main():
-    dll = Path(PySide6.__file__).resolve().parent / "Qt6Network.dll"
-    with pefile.PE(str(dll)) as pe:
-        imports = sorted({entry.dll.decode("ascii") for name in
-                          ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
-                          for entry in getattr(pe, name, [])})
+    root = Path(PySide6.__file__).resolve().parent
+    if sys.platform == "win32":
+        import pefile
+
+        dll = root / "Qt6Network.dll"
+        with pefile.PE(str(dll)) as pe:
+            imports = sorted({entry.dll.decode("ascii") for name in
+                              ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
+                              for entry in getattr(pe, name, [])})
+    elif sys.platform == "darwin":
+        dll = (root / "Qt/lib/QtNetwork.framework/Versions/A/QtNetwork").resolve(strict=True)
+        imports = subprocess.check_output(["/usr/bin/otool", "-L", str(dll)], text=True).splitlines()[1:]
+        imports = [line.strip() for line in imports]
+    else:
+        raise RuntimeError("Unsupported diagnostic platform")
     binary = dll.read_bytes()
     evidence = {"qt": qVersion(), "pyside": PySide6.__version__,
                 "qt_network_sha256": hashlib.sha256(binary).hexdigest(),
