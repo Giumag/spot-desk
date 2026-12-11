@@ -111,6 +111,15 @@ class MainWindow(QMainWindow):
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self._request_exit)
         self.menuBar().addMenu(self._tr("File")).addAction(quit_action)
+        from spotdesk import __version__
+        from spotdesk.updates import ReleaseCheck
+
+        self._release_check = ReleaseCheck(self)
+        self._release_check.finished.connect(self._release_result)
+        help_menu = self.menuBar().addMenu(self._tr("Help"))
+        self._update_action = help_menu.addAction(self._tr("Check for updates…"), self._check_updates)
+        version_action = help_menu.addAction(self._tr("Version: {version}", version=__version__))
+        version_action.setEnabled(False)
         self._playlist_state_dir = Path(QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.GenericDataLocation)) / "SpotDesk" / "playlists"
         self._playlist_payload = None
@@ -354,6 +363,37 @@ class MainWindow(QMainWindow):
             except OSError:
                 self.status.setText(self._tr("Could not read local preferences. Using defaults."))
         self._refresh()
+
+    def _check_updates(self):
+        if self._release_check.start():
+            self._update_action.setEnabled(False)
+            self.status.setText(self._tr("Checking GitHub for updates…"))
+
+    def _release_result(self, result, release):
+        self._update_action.setEnabled(True)
+        if self._closing or not self.isVisible():
+            return
+        if result != "available":
+            messages = {
+                "error": "Could not check for updates. Try again later.",
+                "no_release": "No public stable release is available yet.",
+                "current": "You already have the latest stable version.",
+            }
+            self.status.setText(self._tr(messages[result]))
+            return
+        self.status.setText(self._tr("Update available: {version}", version=release.tag))
+        notice = QMessageBox(self)
+        notice.setWindowTitle(self._tr("SpotDesk update"))
+        notice.setTextFormat(Qt.TextFormat.PlainText)
+        notice.setText(self._tr("Update available: {version}", version=release.tag))
+        notice.setInformativeText(self._tr("Open the official GitHub release to review and download it manually."))
+        if release.notes:
+            notice.setDetailedText(release.notes)
+        visit = notice.addButton(self._tr("Open GitHub release"), QMessageBox.ButtonRole.AcceptRole)
+        notice.addButton(QMessageBox.StandardButton.Close)
+        notice.exec()
+        if notice.clickedButton() is visit:
+            QDesktopServices.openUrl(QUrl(release.url))
 
     def _setup_local_menu(self):
         settings = self.menuBar().addMenu(self._tr("Settings"))
