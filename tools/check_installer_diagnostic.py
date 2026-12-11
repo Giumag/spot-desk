@@ -42,7 +42,7 @@ def run():
     env = os.environ.copy()
     env.pop("SPOTDESK_MANAGED_BIN", None)
     env["QT_QPA_PLATFORM"] = "offscreen"
-    windows = Path(env["SystemRoot"])
+    windows = Path(env["SYSTEMROOT"])
     env["PATH"] = os.pathsep.join(map(str, (windows / "System32", windows)))
     result = subprocess.run([str(target / "SpotDeskProbe.exe"), "--smoke"],
                             cwd=sibling, env=env, stdin=subprocess.DEVNULL,
