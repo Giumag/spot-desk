@@ -1,0 +1,30 @@
+name: Qt network ARM64 probe
+
+on:
+  push:
+    branches: [probe/m15-qt-network-arm64]
+    paths: ['.github/workflows/probe-qt-network-arm64.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  qt-network:
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - run: python -c "import platform; assert platform.machine() == 'arm64'"
+      - name: Install only reviewed Qt wheels
+        run: |
+          grep -E '^(pyside6-essentials|shiboken6)==' requirements-build-macos-arm64.lock > qt-lock.txt
+          test "$(wc -l < qt-lock.txt | tr -d ' ')" = 2
+          python -m pip install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qt-lock.txt
+          python -m pip check
+      - run: python -c "from PySide6.QtCore import qVersion; print(qVersion()); assert qVersion() == '6.12.1'"
+      - run: python -m unittest discover -s tests -p test_updates.py -v
