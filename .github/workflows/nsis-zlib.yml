@@ -124,22 +124,19 @@ jobs:
                       if total > 48 * 1024 * 1024:
                           raise RuntimeError("Unpacked archive exceeds limit")
                   archive.extractall(compiler_root)
-              compilers = list(compiler_root.rglob("makensis.exe"))
-              if len(compilers) != 1:
-                  raise RuntimeError("Compiler not uniquely located")
-              compiler = compilers[0]
-              stubs = [p for p in (compiler.parent / "Stubs").iterdir()
-                       if p.is_file() and p.name.lower().startswith("zlib") and "unicode" in p.name.lower()]
-              if len(stubs) != 1:
-                  # Print exact upstream inventory rather than guessing a new stub.
+              # The upstream ZIP has both the launcher and Bin/makensis.exe.
+              # Use the documented root launcher and the explicit solid Unicode stub.
+              compiler = compiler_root / "nsis-3.13" / "makensis.exe"
+              stub = compiler.parent / "Stubs" / "zlib_solid-x86-unicode"
+              if not compiler.is_file() or not stub.is_file():
                   print("Stub inventory:", [p.name for p in (compiler.parent / "Stubs").iterdir()], flush=True)
-                  raise RuntimeError("Unicode zlib stub not uniquely located")
-              stub = stubs[0]
+                  raise RuntimeError("Expected launcher or solid Unicode stub missing")
               stub_imports = imports(stub)
               if any(re.match(r"^(?:msvcp|msvcr|vcruntime|ucrtbase|api-ms-win-crt|delphi)", name) for name in stub_imports):
                   raise RuntimeError("Unexpected CRT/runtime import in selected stub")
               (root / "fixture.txt").write_text("SpotDesk diagnostic only", encoding="ascii")
               (root / "candidate.nsi").write_text(r'''
+          CPU x86
           Unicode true
           Name "SpotDesk NSIS Diagnostic"
           OutFile "candidate.exe"
