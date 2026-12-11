@@ -1,0 +1,109 @@
+name: FFmpeg macOS build-source review
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-macos-build-tree]
+    paths: ['.github/workflows/ffmpeg-macos-build-tree.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Review exact vendor build tree (no binary download or execution)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import re
+          import urllib.parse
+          import urllib.request
+
+          base = "https://git.martin-riedl.de/api/v1/repos/ffmpeg/build-script"
+          commit_sha = "78d7b7d9ff77fe8442c727636c0386a8a23b6adf"
+
+          class Redirects(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  validate(newurl)
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+          def validate(url):
+              u = urllib.parse.urlsplit(url)
+              if (u.scheme, u.hostname, u.port) not in {
+                  ("https", "git.martin-riedl.de", None),
+                  ("https", "git.martin-riedl.de", 443),
+              } or u.username or u.password:
+                  raise RuntimeError("Unexpected source origin")
+
+          opener = urllib.request.build_opener(Redirects())
+
+          def get(path):
+              url = base + path
+              validate(url)
+              req = urllib.request.Request(url, headers={
+                  "User-Agent": "SpotDesk-source-review/1.0", "Accept": "application/json",
+              })
+              with opener.open(req, timeout=30) as response:
+                  validate(response.geturl())
+                  data = response.read(2 * 1024 * 1024 + 1)
+              if len(data) > 2 * 1024 * 1024:
+                  raise RuntimeError("Metadata limit exceeded")
+              print("Response", path, len(data), hashlib.sha256(data).hexdigest(), flush=True)
+              return json.loads(data)
+
+          def valid_sha(value):
+              if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{40}", value):
+                  raise RuntimeError("Unexpected Git identity")
+              return value
+
+          commit = get("/git/commits/" + commit_sha)
+          if commit.get("sha") != commit_sha:
+              raise RuntimeError("Commit identity mismatch")
+          tree_sha = valid_sha(commit["commit"]["tree"]["sha"])
+          tree = get("/git/trees/" + tree_sha + "?recursive=true")
+          if tree.get("sha") != tree_sha or tree.get("truncated"):
+              raise RuntimeError("Tree incomplete or mismatched")
+          entries = tree["tree"]
+          if not entries or len(entries) > 1000:
+              raise RuntimeError("Unexpected tree size")
+          print("Tree inventory:")
+          for entry in entries:
+              print(json.dumps({k: entry.get(k) for k in ("path", "type", "mode", "sha", "size")}))
+          selected = []
+          total = 0
+          for entry in entries:
+              path = entry["path"]
+              if entry["type"] != "blob" or not re.search(
+                  r"(?:\.(?:sh|py|yml|yaml|json|txt|md|cmake|mk|conf|in|patch)$|(?:^|/)(?:Dockerfile|Makefile|LICENSE|COPYING|README)(?:$|[.]))", path, re.I
+              ):
+                  continue
+              if not isinstance(entry.get("size"), int) or entry["size"] > 256 * 1024:
+                  raise RuntimeError("Selected source exceeds review limit")
+              sha = valid_sha(entry["sha"])
+              blob = get("/git/blobs/" + sha)
+              if blob.get("encoding") != "base64":
+                  raise RuntimeError("Unexpected blob encoding")
+              data = base64.b64decode("".join(blob["content"].split()), validate=True)
+              git_hash = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+              if git_hash != sha or len(data) != entry["size"]:
+                  raise RuntimeError("Git blob mismatch")
+              total += len(data)
+              if total > 2 * 1024 * 1024:
+                  raise RuntimeError("Review source size limit exceeded")
+              text = data.decode("utf-8")
+              selected.append(path)
+              print("Source", json.dumps(path), len(data), sha, hashlib.sha256(data).hexdigest())
+              for n, line in enumerate(text.splitlines(), 1):
+                  if re.search(r"https?://|configure|--enable-|--disable-|version|checksum|sha256|git (?:clone|checkout)|license|copyright|ffmpeg|lib[a-z]+|cmake", line, re.I):
+                      # Bounded source excerpts for inspection; never execute vendor scripts.
+                      print(f"  {n}: {line[:500]}")
+          if not selected:
+              raise RuntimeError("No build source selected")
+          print("PASS: verified selected source blobs", len(selected), "bytes", total)
+          print("Source availability is not complete corresponding source or binary correlation.")
+          PY
