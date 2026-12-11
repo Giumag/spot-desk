@@ -103,6 +103,36 @@ def smoke():
             Destination.capture(root), Path("missing.mp3"), {"url": "invalid"}, "ffmpeg"),
             "existing_unverified")
     print("Protected download and verification worker dispatch OK", flush=True)
+    if sys.platform == "win32" and getattr(sys, "frozen", False) and os.environ.get("SPOTDESK_PROBE_CENTRAL_MSVC") == "1":
+        import ctypes
+        from ctypes import wintypes
+        from pathlib import Path
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        kernel.GetModuleHandleW.restype = wintypes.HMODULE
+        kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+        kernel.GetModuleFileNameW.restype = wintypes.DWORD
+        system = (Path(os.environ["SystemRoot"]) / "System32").resolve()
+        loaded = set()
+        for name in ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+                     "vcruntime140.dll", "vcruntime140_1.dll"):
+            handle = kernel.GetModuleHandleW(name)
+            if not handle:
+                continue
+            buf = ctypes.create_unicode_buffer(32768)
+            size = kernel.GetModuleFileNameW(handle, buf, len(buf))
+            if not size or size >= len(buf):
+                raise ctypes.WinError(ctypes.get_last_error())
+            path = Path(buf.value).resolve(strict=True)
+            print("Loaded central runtime:", name, path, flush=True)
+            if path.parent != system:
+                raise RuntimeError("Unexpected loaded MSVC runtime location")
+            loaded.add(name)
+        if loaded != {"msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+                      "vcruntime140.dll", "vcruntime140_1.dll"}:
+            raise RuntimeError("Missing required central runtime evidence")
+        print("PASS: actual frozen GUI uses System32 MSVC runtime.", flush=True)
     return 0
 
 
