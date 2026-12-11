@@ -443,6 +443,7 @@ def check():
             assert target.read_bytes() == b"keep"
     check_live_enqueue(app, url)
     check_multi_selection(app, url)
+    check_imported_links(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -618,6 +619,65 @@ def check_multi_selection(app, url):
         assert len(window._queue.pending) == 2
         window.queue_clear_button.click()
         assert not list(Path(root).iterdir())
+    window.close()
+
+
+def check_imported_links(app, url):
+    window = MainWindow()
+    window.show()
+    playlist = url.replace("/track/", "/playlist/")
+    album = url.replace("/track/", "/album/")
+
+    def import_text(text, accepted=True):
+        with patch("spotdesk.window.QInputDialog.getMultiLineText", return_value=(text, accepted)):
+            window.import_links_button.click()
+
+    with tempfile.TemporaryDirectory() as root, \
+            patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+            patch("spotdesk.window.DownloadProcess.start") as start, \
+            patch.object(window._preview, "start") as preview:
+        window.destination.setText(root)
+        import_text(f"{url}?si=test\n{playlist}\n{url}\n{album}")
+        assert window.imported_links.count() == 3
+        assert window.link.text() == url
+        assert not preview.called and not start.called and not window._queue.pending
+        import_text(f"{album}\ninvalid")
+        assert "line 2" in window.status.text() and window.imported_links.count() == 3
+        import_text(album, accepted=False)
+        assert window.link.text() == url
+        window.preview_button.click()
+        preview.assert_called_once_with(url)
+        assert not window.import_links_button.isEnabled() and not window.imported_links.isEnabled()
+        window._preview.finished.emit({"event": "preview", "tracks": [
+            {"url": url, "title": "Imported A", "artists": ["Fixture"], "duration": 120}
+        ], "unavailable_returned": 0})
+        window.authorized.setChecked(True)
+        window.enqueue_button.click()
+        first = window._queue.pending[0]
+        window.queue_start_button.click()
+        active = window._download
+        original_plan = window._active_plan
+        import_text(f"{playlist}\n{album}")
+        assert window.link.text() == playlist and window._download is active
+        assert window._active_plan == original_plan and window._queue.active is first
+        window.preview_button.click()
+        assert preview.call_args.args == (playlist,)
+        window._preview.finished.emit({"event": "preview", "tracks": [
+            {"url": url, "title": "Playlist entry", "list_name": "Imported playlist"}
+        ], "unavailable_returned": 0})
+        assert window._source_kind == "playlist" and window._playlist_payload is None
+        assert not window.enqueue_button.isEnabled()
+        window.imported_links.activated.emit(1)
+        assert window.link.text() == album and not window._tracks
+        assert not window.authorized.isChecked() and preview.call_count == 2
+        window.clear_imported_links.click()
+        assert not window.imported_links.count() and window.link.text() == album
+        assert window._active_plan == original_plan and start.call_count == 1
+        with patch.object(active, "cancel"):
+            window.cancel_button.click()
+        active.finished.emit({"event": "cancelled"})
+        app.processEvents()
+        assert start.call_count == 1 and not window._queue.pending
     window.close()
 
 

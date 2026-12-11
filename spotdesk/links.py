@@ -21,3 +21,25 @@ def normalize_spotify_link(value: str) -> str:
         raise ValueError("Expected a track, album, playlist or artist link")
     kind, resource_id = match.groups()
     return f"https://open.spotify.com/{kind}/{resource_id}"
+
+
+def normalize_spotify_links(text: str) -> list[str]:
+    """Normalize one link per line, preserving order and removing duplicates.
+
+    Reject the entire import on an invalid line; never silently drop a request.
+    """
+    links = []
+    seen = set()
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line.strip():
+            continue
+        try:
+            url = normalize_spotify_link(line)
+        except ValueError as exc:
+            raise ValueError(f"Invalid Spotify link on line {number}.") from exc
+        if url not in seen:
+            seen.add(url)
+            links.append(url)
+    if not links:
+        raise ValueError("Paste at least one public Spotify link.")
+    return links
