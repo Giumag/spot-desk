@@ -281,9 +281,9 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _selected(self):
-        row = self.table.currentRow()
-        if 0 <= row < len(self._tracks) and self.table.selectionModel().hasSelection():
-            return self._tracks[row]
+        rows = self._selected_rows()
+        if len(rows) == 1 and 0 <= rows[0] < len(self._tracks):
+            return self._tracks[rows[0]]
         return None
 
     def _editor_ready(self):
@@ -308,7 +308,9 @@ class MainWindow(QMainWindow):
         self.destination.setEnabled(editing)
         self.browse.setEnabled(editing)
         playlist = self._source_kind == "playlist"
-        has_tracks = bool(self._tracks) if playlist else self._selected() is not None
+        group = self._source_kind in ("album", "artist")
+        selected = self._selected_rows()
+        has_tracks = bool(self._tracks) if playlist else bool(selected)
         self.audio_format.setEnabled(editing)
         self.bitrate.setEnabled(editing and bool(BITRATES[self.audio_format.currentData()]))
         self.preset.setEnabled(editing and has_tracks)
@@ -316,10 +318,11 @@ class MainWindow(QMainWindow):
         self.advanced_options.setEnabled(editing and has_tracks)
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
-        self.playlist_select_all.setVisible(playlist)
+        self.playlist_select_all.setVisible(playlist or group)
         self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked)
-        self.playlist_select_all.setEnabled(editing and playlist and has_tracks)
-        self.download_button.setText("Update selected tracks" if playlist else "Download selected track")
+        self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
+        self.download_button.setText("Update selected tracks" if playlist else
+                                     "Download selected tracks" if len(selected) > 1 else "Download selected track")
         if playlist:
             selected = self._selected_rows()
             planned = (self._playlist_payload is not None and self._playlist_scope is not None
@@ -334,16 +337,17 @@ class MainWindow(QMainWindow):
             if editing and not planned:
                 self.path_preview.setText("Analyze playlist to see verified files, missing tracks and conflicts.")
         else:
-            planned = self._update_path_preview() if editing else None
-            ready = planned is not None and not planned[1].conflict
-            can_verify = planned is not None and planned[1].conflict == "existing_path"
+            planned = self._selection_plan() if editing else None
+            ready = planned is not None and all(not plan.conflict for plan in planned[2])
+            can_verify = (planned is not None and len(planned[2]) == 1
+                          and planned[2][0].conflict == "existing_path")
             self.playlist_export_button.setEnabled(False)
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
         self.authorized.setEnabled(editing and has_tracks)
         confirmed = editing and ready and self.authorized.isChecked() and not self._queue_blocked
         self.download_button.setEnabled(idle and confirmed and not self._queue.pending)
-        # A playlist requires a separate protected analysis; only stage singles during audio work.
+        # A playlist requires separate protected analysis; other selections use read-only planning.
         self.enqueue_button.setEnabled(confirmed and (idle or not playlist))
         self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
                                            and not self._queue_blocked)
@@ -392,20 +396,29 @@ class MainWindow(QMainWindow):
         if not self.enqueue_button.isEnabled():
             return
         kind = "playlist" if self._source_kind == "playlist" else "download"
-        payload = self._playlist_update_payload() if kind == "playlist" else self._single_payload()
-        if payload is None:
+        if kind == "playlist":
+            payload = self._playlist_update_payload()
+            payloads = [payload] if payload is not None else []
+        else:
+            payloads = self._download_payloads()
+        if not payloads:
             return
+        return self._stage_jobs(kind, payloads)
+
+    def _stage_jobs(self, kind, payloads):
         try:
-            self._queue.enqueue(kind, payload)
+            self._queue.enqueue_many(kind, payloads)
         except (TypeError, ValueError):
             self._editor_message("Could not save the confirmed job.")
             return
         if self._queue.active is None:
             self._queue.pause()
         self.authorized.setChecked(False)
-        self._editor_message("Added confirmed job. Start or resume the queue when ready."
-                             if self._queue.paused else "Added confirmed job to the running queue.")
+        count = len(payloads)
+        self._editor_message(f"Added {count} confirmed job(s). Start or resume the queue when ready."
+                             if self._queue.paused else f"Added {count} confirmed job(s) to the running queue.")
         self._refresh()
+        return True
 
     def _resume_queue(self):
         if self._mode is not None or self._preview_pending or self._closing or self._queue_blocked:
@@ -519,10 +532,11 @@ class MainWindow(QMainWindow):
     def _set_presets(self, source_kind):
         self._source_kind = source_kind
         playlist = source_kind == "playlist"
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection if playlist
+        multiple = source_kind in ("playlist", "album", "artist")
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection if multiple
                                     else QAbstractItemView.SelectionMode.SingleSelection)
-        self.table.setColumnHidden(4, not playlist)
-        self.table.setColumnHidden(5, not playlist)
+        self.table.setColumnHidden(4, not multiple)
+        self.table.setColumnHidden(5, not multiple)
         self.preset.blockSignals(True)
         self.preset.clear()
         for value in available_presets(source_kind) if source_kind else ("auto",):
@@ -542,32 +556,54 @@ class MainWindow(QMainWindow):
         self.numbering.setCurrentIndex(max(0, self.numbering.findData(selected)))
         self.numbering.blockSignals(False)
 
-    def _update_path_preview(self):
-        track = self._selected()
-        if not track or not self._source_kind:
+    def _selection_plan(self):
+        rows = self._selected_rows()
+        group = self._source_kind in ("album", "artist")
+        if group:
+            for row in range(self.table.rowCount()):
+                self.table.takeItem(row, 4)
+                self.table.takeItem(row, 5)
+        if not rows or not self._source_kind or any(not 0 <= row < len(self._tracks) for row in rows):
             self.path_preview.setText("Select a track to preview its destination.")
             return
+        tracks = [self._tracks[row] for row in rows]
         if not self.destination.text().strip():
             self.path_preview.setText("Choose an existing destination directory.")
             return
         try:
             root = Path(self.destination.text()).expanduser().resolve(strict=True)
-            plan = plan_paths(
-                root, [track], self._source_kind, self.preset.currentData(),
-                playlist_name=track.get("list_name"), filename=self.filename.currentData(),
-                numbering=self.numbering.currentData(), all_artists=self.all_artists.isChecked(),
+            plans = plan_paths(
+                root, tracks, self._source_kind, self.preset.currentData(),
+                filename=self.filename.currentData(), numbering=self.numbering.currentData(),
+                all_artists=self.all_artists.isChecked(),
                 split_compilations=self.split_compilations.isChecked(),
                 audio_format=self.audio_format.currentData(),
-            )[0]
-            text = f"Planned destination: {root / plan.relative}"
-            if plan.conflict:
-                text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
+            )
+            if group:
+                for row, plan in zip(rows, plans):
+                    self.table.setItem(row, 4, QTableWidgetItem(
+                        CONFLICTS.get(plan.conflict, "Destination unavailable.") if plan.conflict else "Ready"))
+                    self.table.setItem(row, 5, QTableWidgetItem(str(plan.relative)))
+            if len(plans) == 1:
+                plan = plans[0]
+                text = f"Planned destination: {root / plan.relative}"
+                if plan.conflict:
+                    text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
+            else:
+                conflicts = sum(bool(plan.conflict) for plan in plans)
+                text = (f"{len(plans)} selected · {conflicts} conflicts · Destination root: {root}. "
+                        "Review the relative paths in the table.")
             self.path_preview.setText(text)
-            return root, plan
+            return root, tracks, plans
         except ValueError as exc:
             self.path_preview.setText(f"Cannot plan destination: {exc}")
         except (OSError, RuntimeError):
             self.path_preview.setText("Cannot inspect destination directory.")
+
+    def _update_path_preview(self):
+        planned = self._selection_plan()
+        if planned is not None and len(planned[2]) == 1:
+            return planned[0], planned[2][0]
 
     def _selected_rows(self):
         return sorted(index.row() for index in self.table.selectionModel().selectedRows())
@@ -581,8 +617,9 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, column)
 
     def _settings_changed(self):
-        if self._source_kind == "playlist" and self._editor_ready():
-            self._clear_playlist_plan()
+        if self._source_kind in ("playlist", "album", "artist") and self._editor_ready():
+            if self._source_kind == "playlist":
+                self._clear_playlist_plan()
             self.authorized.setChecked(False)
         self._refresh()
 
@@ -641,7 +678,7 @@ class MainWindow(QMainWindow):
                     item = QTableWidgetItem(str(value))
                     self.table.setItem(row, column, item)
             if self._tracks:
-                if self._source_kind == "playlist":
+                if self._source_kind in ("playlist", "album"):
                     self.table.selectAll()
                 else:
                     self.table.selectRow(0)
@@ -669,24 +706,29 @@ class MainWindow(QMainWindow):
         if self._source_kind == "playlist":
             self._start_playlist_update()
             return
-        payload = self._single_payload()
-        if payload is not None:
+        payloads = self._download_payloads()
+        if not payloads:
+            return
+        if len(payloads) > 1:
+            if self._stage_jobs("download", payloads):
+                self._resume_queue()
+        else:
+            payload = payloads[0]
             destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
             self._run_single(payload, destination)
 
-    def _single_payload(self):
-        track = self._selected()
-        if not self._editor_ready() or not track or not self.authorized.isChecked():
+    def _download_payloads(self):
+        if not self._editor_ready() or not self.authorized.isChecked():
             return
         if sys.platform not in ("win32", "darwin"):
             self._editor_message("Organized publication is available only on the Windows and macOS development targets.")
             return
-        planned = self._update_path_preview()
-        if planned is None or planned[1].conflict:
-            self._editor_message("Resolve the destination conflict before downloading.")
+        planned = self._selection_plan()
+        if planned is None or any(plan.conflict for plan in planned[2]):
+            self._editor_message("Resolve the destination conflicts before downloading.")
             self._refresh()
             return
-        root, plan = planned
+        root, tracks, plans = planned
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
@@ -698,14 +740,15 @@ class MainWindow(QMainWindow):
             self._editor_message(ERRORS["ffmpeg_missing"])
             return
         audio_format, bitrate = self._audio_options()
-        return dict(authorized=True, root=str(destination.root), identity=list(destination.identity),
-                    relative=str(plan.relative), track=track, source_kind=self._source_kind,
-                    ffmpeg=ffmpeg, bitrate=bitrate,
-                    layout=dict(preset=self.preset.currentData(), playlist_name=track.get("list_name"),
-                                filename=self.filename.currentData(), numbering=self.numbering.currentData(),
-                                all_artists=self.all_artists.isChecked(),
-                                split_compilations=self.split_compilations.isChecked(),
-                                audio_format=audio_format))
+        return [dict(authorized=True, root=str(destination.root), identity=list(destination.identity),
+                     relative=str(plan.relative), track=track, source_kind=self._source_kind,
+                     ffmpeg=ffmpeg, bitrate=bitrate,
+                     layout=dict(preset=self.preset.currentData(), playlist_name=track.get("list_name"),
+                                 filename=self.filename.currentData(), numbering=self.numbering.currentData(),
+                                 all_artists=self.all_artists.isChecked(),
+                                 split_compilations=self.split_compilations.isChecked(),
+                                 audio_format=audio_format))
+                for track, plan in zip(tracks, plans)]
 
     def _run_single(self, payload, destination):
         self._mode = "download"

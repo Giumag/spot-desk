@@ -34,17 +34,27 @@ class JobQueue:
     def paused(self):
         return self._paused
 
-    def enqueue(self, kind, payload, *, first=False):
+    @staticmethod
+    def _confirmed(kind, payload):
         if kind not in {"download", "playlist"} or payload.get("authorized") is not True:
             raise ValueError("Download confirmation required")
         if kind == "playlist" and payload.get("operation") != "update":
             raise ValueError("Only confirmed playlist updates can be queued")
-        job = ConfirmedJob(kind, json.dumps(payload, allow_nan=False))
+        return ConfirmedJob(kind, json.dumps(payload, allow_nan=False))
+
+    def enqueue(self, kind, payload, *, first=False):
+        job = self._confirmed(kind, payload)
         if first:
             self._pending.appendleft(job)
         else:
             self._pending.append(job)
         return job
+
+    def enqueue_many(self, kind, payloads):
+        """Validate and snapshot the whole selection before modifying the queue."""
+        jobs = tuple(self._confirmed(kind, payload) for payload in payloads)
+        self._pending.extend(jobs)
+        return jobs
 
     def start_next(self):
         """Claim a job, not permission to bypass destination or plan checks."""

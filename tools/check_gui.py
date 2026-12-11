@@ -442,6 +442,7 @@ def check():
             assert not window._queue.pending
             assert target.read_bytes() == b"keep"
     check_live_enqueue(app, url)
+    check_multi_selection(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -558,6 +559,66 @@ def check_live_enqueue(app, url):
         window._preview.finished.emit({"event": "cancelled"})
         app.processEvents()
         assert not window.isVisible() and start.call_count == 3
+
+
+def check_multi_selection(app, url):
+    window = MainWindow()
+    window.show()
+    second = url.replace("0123456789ABCDEFGHIJKL", "ABCDEFGHIJKLMNOPQRSTUV")
+    third = url.replace("0123456789ABCDEFGHIJKL", "ZYXWVUTSRQPONMLKJIHGFE")
+    tracks = [
+        {"url": link, "title": title, "artists": ["Fixture"], "album": "Record",
+         "album_artist": "Fixture", "track_number": index, "duration": 120}
+        for index, (link, title) in enumerate([(url, "A"), (second, "B"), (third, "a")], 1)
+    ]
+
+    def preview(kind):
+        window.link.setText(url.replace("/track/", f"/{kind}/"))
+        with patch.object(window._preview, "start"):
+            window.preview_button.click()
+            window._preview.finished.emit({"event": "preview", "tracks": tracks, "unavailable_returned": 0})
+
+    with tempfile.TemporaryDirectory() as root, \
+            patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
+            patch("spotdesk.window.DownloadProcess.start") as start:
+        window.destination.setText(root)
+        preview("album")
+        assert window._selected_rows() == [0, 1, 2]
+        assert "3 selected" in window.path_preview.text()
+        assert window.table.item(1, 5).text() == str(Path("Fixture", "Record", "02 - B.mp3"))
+        window.authorized.setChecked(True)
+        window.preset.setCurrentIndex(window.preset.findData("flat"))
+        assert not window.authorized.isChecked()
+        window.authorized.setChecked(True)
+        assert "1 conflicts" in window.path_preview.text()
+        assert not window.enqueue_button.isEnabled() and not window.download_button.isEnabled()
+        assert not window._queue.pending and not start.called
+        window.preset.setCurrentIndex(window.preset.findData("auto"))
+        window.authorized.setChecked(True)
+        window.enqueue_button.click()
+        jobs = window._queue.pending
+        assert [job.payload()["track"]["url"] for job in jobs] == [url, second, third]
+        assert not start.called and len({job.payload()["relative"] for job in jobs}) == 3
+        assert not list(Path(root).iterdir())
+        window.queue_clear_button.click()
+
+        preview("artist")
+        assert window._selected_rows() == [0]
+        window.playlist_select_all.click()
+        assert window._selected_rows() == [0, 1, 2]
+        window.authorized.setChecked(True)
+        window.download_button.click()
+        assert start.call_count == 1 and len(window._queue.pending) == 2
+        assert window._queue.active.payload()["track"]["url"] == url
+        with patch.object(window._download, "cancel"):
+            window.cancel_button.click()
+        window._download.finished.emit({"event": "cancelled"})
+        app.processEvents()
+        assert start.call_count == 1 and window._queue.paused
+        assert len(window._queue.pending) == 2
+        window.queue_clear_button.click()
+        assert not list(Path(root).iterdir())
+    window.close()
 
 
 if __name__ == "__main__":
