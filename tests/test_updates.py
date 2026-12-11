@@ -151,6 +151,8 @@ class ReleaseCheckTests(unittest.TestCase):
         for encoding in (b"gzip", b"br", b"identity, gzip"):
             with self.subTest(encoding=encoding):
                 self.results.clear()
+                self.reply = FakeReply()
+                self.check.manager.get.return_value = self.reply
                 self.check.start()
                 self.reply.encoding = encoding
                 self.reply.finish(200, QNetworkReply.NetworkError.NoError, payload())
