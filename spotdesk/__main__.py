@@ -51,6 +51,19 @@ def smoke():
     from spotdesk.download_process import DownloadProcess
 
     app = QApplication([])
+    from PySide6.QtGui import QImage, QImageReader
+    formats = {bytes(value).decode("ascii").lower() for value in QImageReader.supportedImageFormats()}
+    if not {"png", "jpeg", "gif", "ico", "svg"} <= formats:
+        raise RuntimeError(f"Required Qt image formats missing: {formats}")
+    with tempfile.TemporaryDirectory() as images:
+        from pathlib import Path
+        image = QImage(16, 16, QImage.Format.Format_RGB32)
+        image.fill(0xff336699)
+        for extension in ("png", "jpg"):
+            path = Path(images) / ("sample." + extension)
+            if not image.save(str(path)) or QImage(str(path)).size() != image.size():
+                raise RuntimeError(f"Qt image round trip failed: {extension}")
+    print("PASS: retained Qt image formats and PNG/JPEG round trips.", flush=True)
     window = MainWindow()
     window.show()
     app.processEvents()

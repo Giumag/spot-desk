@@ -1055,3 +1055,43 @@ workflow; do not repeat the same RTF assumption.
 Pillow fixed stable version, Qt imageformats evidence, issue #43 runtime
 terms, installer prerequisite flow, corresponding sources and physical
 acceptance remain open. No public binary, release or owner runtime changes.
+
+### Qt imageformats exclusion (11 December 2026)
+
+- Official qtimageformats SDK archives and SPDX evidence retrieved on both
+  targets in run [48850505760](https://github.com/Giumag/spot-desk/actions/runs/48850505760),
+  after narrowing the package selector to exclude debug information
+  (failed initial run 48850424905). Exact pinned PySide6 wheel checksums
+  passed, but all five Windows and seven macOS SDK/wheel plugin pairs
+  differed in raw SHA-256. No wheel imageformats SBOM reference located.
+  Therefore the SDK SPDX files are not treated as exact wheel evidence.
+  Windows archive SHA-256 5f757033000aba6f7e60b0886333c2baf8fd81b94be0f4d7bd48e4732b094612;
+  macOS archive 3fb74cea5f8105f023082ddc0e4b62e6be5225cc431eab5a0c224f5a061cabd4.
+  Text artifacts 16559035970 and 16557771102 remain temporary evidence.
+- The GUI uses an SVG application icon, not Qt imageformats add-on
+  decoders; audio metadata and artwork are handled by the audio stack.
+  The pinned PyInstaller generated Analysis TOC is filtered before
+  COLLECT/BUNDLE, removing only the enumerated optional plugins:
+  qicns, qtga, qtiff, qwbmp, qwebp, plus qmacheif and qmacjp2 on macOS.
+  A changed input inventory fails the build. Retain qgif, qico, qjpeg,
+  qsvg and built-in PNG support. No installed wheel is modified.
+- Native probe [48851197715](https://github.com/Giumag/spot-desk/actions/runs/48851197715),
+  commit 76e20d3308f67dd9adf7ee71628b91d8b55226ff, Windows job
+  150216786281 and macOS job 150216785577, both passed. Actual frozen
+  window, icon resources, PNG/JPEG round trips, required image format
+  enumeration and guarded worker IPC passed. Final onedir and macOS
+  .app inventories contain only the four retained imageformats plugins.
+  Windows payload 156917593 bytes; macOS .app physical files 148337724
+  bytes (excluding links). Text evidence artifacts 16559825148 and
+  16557577135. Local macOS code signing is not notarization.
+- Adopt this exact scope in the regular diagnostic build and package
+  checks. This removes the unmatched optional plugins from the intended
+  distribution inventory; it does not establish full native provenance,
+  cover every decoder in Pillow/Qt, or approve distribution. No provider
+  trial, dependency change, installer publication or binary upload.
+
+Pillow source recipes at 13.0.0 still connect the Brotli decoder to the
+optional FreeType extension. The existing physical exclusion remains a
+mitigation, pending fixed stable upstream wheels or sufficient exact
+native build evidence. Do not equate absence of a marker with absence
+of statically linked code.
