@@ -77,7 +77,7 @@ REGISTRY_CHECK = (
 )
 FILES_CHECK = (
     r"$env:PSModulePath=$PSHOME+'\Modules';"
-    r"Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1') -ErrorAction Stop;"
+    "Import-Module Microsoft.PowerShell.Security;"
     "foreach($n in '" + "','".join(REQUIRED) + "')"
     "{$p=Join-Path ([Environment]::SystemDirectory) $n;"
     "$f=Get-Item -LiteralPath $p;"
