@@ -76,7 +76,7 @@ class FakeReply(QObject):
         return self.status
 
     def rawHeader(self, name):
-        return self.encoding if name.lower() == b"content-encoding" else b""
+        return self.encoding if name.lower() == "content-encoding" else b""
 
     def error(self):
         return self.code
@@ -113,7 +113,7 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertFalse(self.check.start())
         request = self.check.manager.get.call_args.args[0]
         self.assertEqual(request.url().toString(), API)
-        self.assertEqual(bytes(request.rawHeader(b"Accept-Encoding")), b"identity")
+        self.assertEqual(bytes(request.rawHeader("Accept-Encoding")), b"identity")
         self.assertEqual(request.attribute(QNetworkRequest.Attribute.RedirectPolicyAttribute),
                          QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
         self.assertTrue(self.check.timer.isActive())
