@@ -106,7 +106,7 @@ class ReleaseCheck(QObject):
         self.data.extend(bytes(reply.readAll()))
         result, release = "error", None
         try:
-            encoding = bytes(reply.rawHeader(b"Content-Encoding")).strip().lower()
+            encoding = bytes(reply.rawHeader("Content-Encoding")).strip().lower()
             if encoding not in (b"", b"identity"):
                 raise ValueError("Unexpected content encoding")
             if len(self.data) > MAX_RESPONSE:
