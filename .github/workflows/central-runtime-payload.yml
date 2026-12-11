@@ -1,0 +1,73 @@
+name: Central MSVC staged payload
+
+on:
+  push:
+    branches: [probe/m16-central-runtime-payload]
+    paths: ['.github/workflows/central-runtime-payload.yml', 'tools/stage_windows_runtime.py', 'tests/test_windows_runtime_stage.py', 'spotdesk/__main__.py']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: central-runtime-payload
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Synthetic staging regressions
+        run: python -m unittest discover -s tests -p test_windows_runtime_stage.py -v
+      - name: Install exact build inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r requirements-build-windows-x64.lock
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python tools/build_probe.py
+      - run: python tools/audit_bundle.py
+      - run: python tools/check_pillow_bundle.py
+      - name: Verify central MSVC identity without changing the runner runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = @('msvcp140.dll','msvcp140_1.dll','msvcp140_2.dll','vcruntime140.dll','vcruntime140_1.dll')
+          foreach ($name in $names) {
+            $file = Get-Item -LiteralPath (Join-Path "$env:SystemRoot/System32" $name)
+            $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw "Invalid central runtime signature: $name" }
+            $info = $file.VersionInfo
+            $version = [version]::new($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart,$info.FilePrivatePart)
+            if ($version -lt [version]'14.51.36247.0') { throw "Central runtime older than reviewed local DLL version: $name" }
+            Write-Host "System runtime: $name $version SHA256=$((Get-FileHash -LiteralPath $file.FullName).Hash) signer=$($sig.SignerCertificate.Subject)"
+          }
+      - name: Copy reviewed runtime-free payload to a fresh staging directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'central-payload/dist'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          python tools/stage_windows_runtime.py dist/SpotDeskProbe (Join-Path $stage 'SpotDeskProbe')
+          if ($LASTEXITCODE -ne 0) { throw 'Staging failed' }
+      - name: Verify actual staged GUI and guarded worker IPC with central runtime
+        env:
+          SPOTDESK_PROBE_CENTRAL_MSVC: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location (Join-Path $env:RUNNER_TEMP 'central-payload')
+          try {
+            python (Join-Path $env:GITHUB_WORKSPACE 'tools/check_desktop_bundle.py')
+            if ($LASTEXITCODE -ne 0) { throw 'Staged runtime smoke failed' }
+          } finally { Pop-Location }
+      - name: Record limits
+        run: echo "Diagnostic only; no runtime installation, no installer, no public binary, no license or clean-host clearance."
