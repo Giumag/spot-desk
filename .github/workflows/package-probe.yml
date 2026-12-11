@@ -11,6 +11,9 @@ on:
       - 'tools/check_pillow_bundle.py'
       - 'tools/record_build_evidence.py'
       - 'requirements-build.txt'
+      - 'requirements.txt'
+      - 'constraints.txt'
+      - 'requirements-build-*.lock'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,9 +29,9 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-            executable: SpotDeskProbe.exe
+            lock: requirements-build-windows-x64.lock
           - os: macos-15
-            executable: SpotDeskProbe
+            lock: requirements-build-macos-arm64.lock
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -43,8 +46,10 @@ jobs:
       - name: Install pinned build wheels
         run: >-
           python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
-          --ignore-installed --report build-pip.json -r requirements-build.txt
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r ${{ matrix.lock }}
       - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
       - run: python -m pip freeze
       - run: python tools/build_probe.py
       - name: Verify native desktop package and actual worker dispatch

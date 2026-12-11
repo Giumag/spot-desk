@@ -67,12 +67,41 @@ def output_files(bundle):
     return records
 
 
+def check_inputs(wheels):
+    """Ensure the platform lock still covers the declared runtime/build pins."""
+    from packaging.requirements import Requirement
+
+    root = Path(__file__).resolve().parents[1]
+    for filename in ("requirements.txt", "requirements-build.txt", "constraints.txt"):
+        for line in (root / filename).read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith(("#", "-")):
+                continue
+            requirement = Requirement(line)
+            if requirement.marker is not None and not requirement.marker.evaluate():
+                continue
+            name = normalized(requirement.name)
+            if name not in wheels:
+                if filename == "constraints.txt":
+                    continue
+                raise ValueError(f"Declared build input missing from lock: {name}")
+            if not requirement.specifier.contains(wheels[name]["version"], prereleases=True):
+                raise ValueError(f"Lock version differs from declared pin: {name}")
+    print("PASS: installed wheel versions match declared runtime and build inputs.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pip-report", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--check-inputs", action="store_true")
     args = parser.parse_args()
     wheels = wheel_inputs(json.loads(args.pip_report.read_text(encoding="utf-8")))
+    check_inputs(wheels)
+    if args.check_inputs:
+        return
+    if args.output is None:
+        parser.error("--output is required for build evidence")
     bundle = Path("dist") / ("SpotDeskProbe.app" if sys.platform == "darwin" else "SpotDeskProbe")
     records = output_files(bundle)
     evidence = {

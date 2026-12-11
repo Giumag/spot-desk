@@ -528,3 +528,26 @@ was performed; the existing distribution gates remain open.
 https://github.com/Giumag/spot-desk/actions/runs/48607488009
 https://github.com/Giumag/spot-desk/actions/runs/48606931535
 https://github.com/Giumag/spot-desk/pull/1
+
+## Exact desktop build evidence — 11 December 2026
+
+The native candidate packaging run 48778522300 tested merge commit
+6eaa68ad9acabdab3bfc54167bfd2e067098d78e and published only JSON evidence.
+Both downloaded ZIPs passed independent SHA-256, CRC and embedded JSON hash
+checks. Windows: 73 wheel inputs, 1,185 file entries, 164,804,380 bytes.
+macOS: 72 wheel inputs, 762 file/link entries, 150,258,214 physical file bytes.
+Both reported Qt 6.12.1, OpenSSL 3.5.9 and SQLite 3.50.4.
+
+- Windows: https://github.com/Giumag/spot-desk/actions/runs/48778522300/artifacts/16520097190
+  JSON SHA256 798ffd9f8728eb68ba4b7fa44fb44d09d0e1cb97d474aa72f051d8179417343b.
+- macOS: https://github.com/Giumag/spot-desk/actions/runs/48778522300/artifacts/16518274167
+  JSON SHA256 89adbf3360f083fcb3fc807e7cb8be9e1ef2b2cdab465c6563bcc7ddbdb1d0cd.
+
+The platform lock files preserve the exact observed wheel hashes in Git.
+They are input identities, not a claim of bitwise reproducible output or
+license clearance. The Windows MSVC DLL hashes differ across CPython,
+PySide6 and Shiboken. RapidFuzz's renamed runtime hash starts with the
+filename suffix a4c2229bdc2a2a630acdc095b4d86008; do not strip it or infer
+redistribution rights. The full native and source/notice review remains open.
+Both bundle inventories exclude optional Pillow font extension files; this
+is not proof that all static native Brotli copies are safe.
