@@ -1,7 +1,15 @@
-name: Native packaging probe
+name: Native desktop package probe
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/package-probe.yml'
+      - 'tools/build_probe.py'
+      - 'tools/audit_bundle.py'
+      - 'tools/check_desktop_bundle.py'
+      - 'tools/check_pillow_bundle.py'
+      - 'requirements-build.txt'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -31,27 +39,16 @@ jobs:
           python-version: '3.13.17'
       - name: Check native architecture
         run: python -c "import platform, sys; assert platform.machine().lower() == ('amd64' if sys.platform == 'win32' else 'arm64')"
-      - run: python -m pip install -r requirements-build.txt
+      - name: Install pinned build wheels
+        run: >-
+          python -m pip install --only-binary=:all: -r requirements-build.txt
       - run: python -m pip check
       - run: python -m pip freeze
       - run: python tools/build_probe.py
-      - name: Run frozen Windows probe with restricted runtime PATH
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binary = (Resolve-Path "dist/SpotDeskProbe/SpotDeskProbe.exe").Path
-          $env:PATH = "$env:SystemRoot\\System32;$env:SystemRoot"
-          Set-Location $env:RUNNER_TEMP
-          & $binary --smoke
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run frozen macOS probe from outside source directory
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          binary="$PWD/dist/SpotDeskProbe/${{ matrix.executable }}"
-          cd "$RUNNER_TEMP"
-          "$binary" --smoke
+      - name: Verify native desktop package and actual worker dispatch
+        run: python -m tools.check_desktop_bundle
       - name: Inventory actual frozen modules, native files and license metadata
         run: python tools/audit_bundle.py
+      - run: python tools/check_pillow_bundle.py
       - name: Record onedir size
         run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"
