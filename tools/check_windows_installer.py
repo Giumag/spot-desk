@@ -217,6 +217,7 @@ def main():
         print("PASS: changed shortcut and changed/foreign registry values refused", flush=True)
 
         # A missing known file is permitted during retry after partial removal.
+        original_uninstaller = uninstall.read_bytes()
         app.unlink()
         nested = dest / "_internal/keep-user-data.txt"
         nested.write_bytes(b"preserve nested data")
@@ -241,6 +242,22 @@ def main():
         if os.path.lexists(link) or registry() is not None:
             raise RuntimeError("Owned shell entries were not removed")
         print("PASS: fixed-folder NSIS candidate installed exact payload and uninstalled conservatively", flush=True)
+
+        # Model interruption after writing recovery metadata and one complete
+        # payload file, before creating any shell entries. Use the actual
+        # uninstaller, not a mock and not a destructive forced cleanup.
+        uninstall.write_bytes(original_uninstaller)
+        marker.write_bytes(original_marker)
+        app.write_bytes(original_app)
+        subprocess.run([str(uninstall), "/S"], cwd=root, check=True, timeout=120)
+        deadline = time.monotonic() + 30
+        while uninstall.exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Interrupted-install recovery not completed")
+            time.sleep(0.2)
+        if inventory(dest) != wanted or os.path.lexists(link) or registry() is not None:
+            raise RuntimeError("Interrupted-install recovery changed unrelated data")
+        print("PASS: actual uninstaller recovered a modeled partial payload without shell entries", flush=True)
 
 
 if __name__ == "__main__":
