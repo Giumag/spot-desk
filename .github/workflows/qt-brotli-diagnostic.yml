@@ -1,0 +1,32 @@
+name: Qt Network Brotli diagnostic (Windows only)
+
+on:
+  push:
+    branches: [probe/m16-qt-brotli-windows]
+
+permissions:
+  contents: read
+
+jobs:
+  qt-network:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install only reviewed Qt and PE parser wheels
+        shell: pwsh
+        run: |
+          $entries = Get-Content requirements-build-windows-x64.lock | Where-Object { $_ -match '^(pyside6-essentials|shiboken6|pefile)==' }
+          if ($entries.Count -ne 3) { throw "Expected three locked inputs" }
+          $entries | Set-Content qt-probe.lock -Encoding utf8
+          python -m venv .venv-qt-probe
+          .\.venv-qt-probe\Scripts\python.exe -m pip install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes -r qt-probe.lock
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv-qt-probe\Scripts\python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Inspect exact Qt Network DLL and valid loopback response
+        run: .\.venv-qt-probe\Scripts\python.exe -m tools.check_qt_network_brotli
