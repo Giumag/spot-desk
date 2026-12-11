@@ -100,6 +100,14 @@ def main():
     # Unexpected native files from unrelated installed software are a build
     # failure, even though allowed roots still require license review.
     if sys.platform == "win32":
+        native_rapidfuzz = [p.relative_to(bundle) for p in bundle.rglob("*")
+                            if p.is_file() and p.suffix.lower() in (".pyd", ".dll")
+                            and ("rapidfuzz" in str(p.relative_to(bundle)).lower()
+                                 or p.name.lower().startswith("msvcp140-a4c2229bdc2a2a630acdc095b4d86008"))]
+        if native_rapidfuzz or any(counts[n][kind] for n in counts if n.casefold() == "rapidfuzz"
+                                  for kind in ("BINARY", "EXTENSION")):
+            raise RuntimeError(f"Unexpected native RapidFuzz files: {native_rapidfuzz}")
+        print("PASS: RapidFuzz native extensions and renamed MSVC DLL absent.")
         roots = [Path(sys.base_prefix).resolve(),
                  (Path(os.environ["SystemRoot"]) / "System32").resolve()]
         foreign = [(name, source) for kind, name, source, _ in unresolved

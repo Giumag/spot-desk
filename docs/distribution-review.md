@@ -618,3 +618,42 @@ upload, release, OS protection bypass or paid service is authorized. The
 observed default destination in window.py is Music or home rather than
 Music/SpotDesk; correct this separately with confirmation-time root creation
 and path-safety tests, not by creating folders during preview.
+
+### Windows RapidFuzz reduction (diagnostic evidence, 2026-12-11)
+
+The pinned RapidFuzz 3.14.7 implementation supports a Python backend:
+https://github.com/rapidfuzz/RapidFuzz/blob/v3.14.7/src/rapidfuzz/fuzz.py .
+spotDL 4.6.0 calls the upstream `fuzz.ratio` via its cached formatter
+wrapper. No replacement scorer or spotDL fork is introduced.
+
+- [Comparison probe 48790873795](https://github.com/Giumag/spot-desk/actions/runs/48790873795):
+  the reviewed Windows wheel was installed by hash; all nine native files
+  were moved out of a disposable environment. All 289 synthetic score
+  comparisons and associated rankings matched. The measured 2,890 score
+  calls took 1.04 ms native and 12.76 ms Python on that runner.
+- [Frozen probe 48793918864](https://github.com/Giumag/spot-desk/actions/runs/48793918864):
+  a hash-locked Windows x64 onedir build after the same diagnostic
+  exclusion passed physical inventory, application smoke, the original
+  upstream formatter and worker IPC. No renamed RapidFuzz MSVC DLL or
+  RapidFuzz native extension remained. The output was 158,634,337 bytes.
+  Only text evidence was uploaded.
+- The proposed maintained build uses PyInstaller module exclusions rather
+  than altering installed wheels; Windows frozen entry points explicitly
+  select the supported Python implementation. The smoke and audit require
+  the scorer and the native exclusion. This differs from the disposable
+  diagnostic method and requires its own CI result. Source mode and macOS
+  retain the original behavior.
+- RapidFuzz Python code remains subject to its MIT notices. This does not
+  resolve the remaining Python/Qt MSVC copies, native source provenance,
+  Pillow/Qt/FFmpeg security gates, real provider matching or physical
+  desktop acceptance. No binary distribution is approved.
+
+The Qt update lookup mitigation was merged in PR #35
+(`0aca8609ee6ab2e11df429e3cb1087b5be320e93`): explicit
+`Accept-Encoding: identity`, rejection of unexpected response encodings
+and bounded response processing. Native loopback checks passed on Windows
+([48790580136](https://github.com/Giumag/spot-desk/actions/runs/48790580136))
+and macOS ARM64
+([48790604655](https://github.com/Giumag/spot-desk/actions/runs/48790604655)).
+This is application-path mitigation, not proof of a patched native Qt
+library.

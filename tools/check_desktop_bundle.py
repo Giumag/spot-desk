@@ -23,6 +23,8 @@ def main():
             assert struct.unpack("<H", file.read(2))[0] == 2, "Expected GUI subsystem"
         windows = Path(os.environ["SystemRoot"])
         paths = (windows / "System32", windows)
+        # A conflicting inherited setting must not select excluded native modules.
+        env["RAPIDFUZZ_IMPLEMENTATION"] = "cpp"
         print("PASS: native x64 Windows GUI subsystem.", flush=True)
     elif sys.platform == "darwin":
         bundle = dist / "SpotDeskProbe.app"
@@ -57,6 +59,8 @@ def main():
                      b"Protected download and verification worker dispatch OK"):
         if expected not in completed.stdout:
             raise RuntimeError("Missing application smoke evidence")
+    if sys.platform == "win32" and b"actual frozen upstream scorer uses Python RapidFuzz" not in completed.stdout:
+        raise RuntimeError("Missing frozen Windows Python scorer evidence")
     print("PASS: actual application entry and guarded worker IPC; no fixture dispatch.", flush=True)
 
 

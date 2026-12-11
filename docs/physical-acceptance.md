@@ -1,6 +1,6 @@
 # Physical desktop acceptance (M15)
 
-Status: preliminary macOS Phase A performed (see record below); Windows and Phase B pending. The controlled CI builds are not approved for distribution.
+Status: preliminary Phase A performed on macOS and Windows (see records below); Phase B pending. The controlled CI builds are not approved for distribution.
 Use a fresh checkout and a local development build only, on a machine you own.
 Do not upload the build or use real audio until dependency security review is
 complete. Do not disable antivirus, Gatekeeper or other OS security controls.
@@ -96,4 +96,18 @@ based on one host. The owner must report physical results; CI cannot provide the
 - Existing personal account at owner request (65 QSettings keys reported; no app data directory before launch). Not a clean-user or clean-host test. No settings reset. Phase A only; no managed dependency installation or live audio/provider test reported.
 - Frozen Finder startup: PASS, visible setup, no console or OS security warning reported. Consent prompt reported 96.9 MB. Cancel and close: PASS. Setup text clipped in dark mode (last line missing): FAIL, requires fix and visual retest.
 - Source-mode GUI (separate from frozen app): Italian and dark appearance visible, MP3/automatic bitrate and Music/SpotDesk proposed, explicit create-folder action visible. Owner reported PASS for resizing, FLAC/WAV bitrate behavior, light appearance, keyboard navigation and closing. Critical actions required vertical scrolling in screenshots; improve compactness. No proof of clean defaults, folder creation, persistent settings, native tray, actual managed startup, minimum OS or Phase B behavior.
-- No public executable or release. Windows physical checks pending. This record is owner-reported physical evidence, not CI success for PR #36.
+- No public executable or release. Windows physical checks are recorded below. This record is owner-reported physical evidence, not CI success for PR #36.
+
+### macOS setup visual retest
+
+- 11 December 2026: owner supplied a screenshot after the requested local rebuild of revision `336d2f94b6918cdd0b09b239b2eaea1bfc10d1c5`. English consent message fully visible in dark mode, including the final administrator-access sentence: PASS. No separate rebuild log or fresh cancellation report supplied for this retest.
+
+## Owner test record — Windows, 11 December 2026
+
+- Revision: `336d2f94b6918cdd0b09b239b2eaea1bfc10d1c5` (PR #37, before PR #36 integration).
+- Windows 11 Pro 10.0.26300, build 26300, AMD64, Intel Core i7-10700; Git 2.53.0.windows.2. CPython 3.13.17 AMD64 (updated from 3.13.0), OpenSSL 3.5.9, pip 26.2.2. Display scaling and system language not recorded.
+- Fresh checkout, clean tracked tree and venv; 73 reviewed Windows wheels installed with required hashes; pip check passed. PyInstaller 6.22.3 build exit 0; executable 21741719 bytes, entire bundle 157.17 MiB, build log elapsed approximately 93 seconds.
+- Existing personal account; zero stored application settings reported. Presence of preexisting data directory not separately reported. Not a clean-user or clean-host test. No settings reset or managed dependency installation reported.
+- Frozen setup screenshot: Italian consent fully visible in dark mode; 163.8 MB declared; owner reported PASS for cancel/exit, no console and no security warning on this host. No security bypass reported. No release-signing or SmartScreen reputation evidence.
+- Source GUI screenshot: Italian, dark appearance, MP3/automatic bitrate, Music/SpotDesk proposed, explicit create-folder action. Owner reported PASS for resizing, FLAC/WAV bitrate behavior, light appearance, keyboard navigation and closing. Owner confirmed critical controls require scrolling at smaller window size, as on macOS. Compact layout remains an open usability issue. No clean-host, Windows 10, managed installation or live-provider acceptance established.
+- No public executable or release; Phase B remains blocked by security/distribution review.
