@@ -1,0 +1,79 @@
+name: Trim optional Qt imageformats probe
+
+on:
+  push:
+    branches: [probe/m16-trim-qt-imageformats]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            lock: requirements-build-windows-x64.lock
+          - os: macos-15
+            lock: requirements-build-macos-arm64.lock
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - name: Check native architecture
+        run: python -c "import platform, sys; assert platform.machine().lower() == ('amd64' if sys.platform == 'win32' else 'arm64')"
+      - name: Install pinned build wheels
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r ${{ matrix.lock }}
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python -m pip freeze
+      - run: python tools/build_probe.py
+      - name: Verify native desktop package and actual worker dispatch
+        run: python -m tools.check_desktop_bundle
+      - name: Inventory actual frozen modules, native files and license metadata
+        run: python tools/audit_bundle.py
+      - run: python tools/check_pillow_bundle.py
+      - name: Assert optional Qt image plugins absent from final native output
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+          stems = {"qicns", "qtga", "qtiff", "qwbmp", "qwebp", "qmacheif", "qmacjp2"}
+          required = {"qgif", "qico", "qjpeg", "qsvg"}
+          roots = [Path("dist/SpotDeskProbe")]
+          if sys.platform == "darwin":
+              roots.append(Path("dist/SpotDeskProbe.app"))
+          for root in roots:
+              if not root.is_dir():
+                  raise RuntimeError(f"Missing output: {root}")
+              all_plugins = {p.stem.lower().removeprefix("lib") for p in root.rglob("*")
+                             if p.parent.name == "imageformats" and p.suffix.lower() in {".dll", ".dylib"}}
+              if all_plugins & stems or not required <= all_plugins:
+                  raise RuntimeError(f"Unexpected imageformats output {root}: {all_plugins}")
+              print("PASS: final imageformats inventory", root, sorted(all_plugins), flush=True)
+          PY
+      - name: Record onedir size
+        run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"
+      - name: Record actual wheel and package hashes
+        run: python -m tools.record_build_evidence --pip-report build-pip.json --output build-evidence.json
+      - name: Upload text evidence only (no executable, archive or wheel)
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-evidence-${{ matrix.os }}
+          path: build-evidence.json
+          if-no-files-found: error
+          retention-days: 7
