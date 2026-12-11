@@ -149,13 +149,18 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
+        self.download_tab = QWidget()
+        download_layout = QVBoxLayout(self.download_tab)
+        download_layout.setContentsMargins(6, 6, 6, 6)
+        download_layout.setSpacing(4)
         download_page = QWidget()
         layout = QVBoxLayout(download_page)
-        layout.setSpacing(6)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
         self.download_scroll = QScrollArea()
         self.download_scroll.setWidgetResizable(True)
         self.download_scroll.setWidget(download_page)
-        self.tabs.addTab(self.download_scroll, self._tr("Download"))
+        self.tabs.addTab(self.download_tab, self._tr("Download"))
 
         activity_page = QWidget()
         activity_layout = QVBoxLayout(activity_page)
@@ -172,7 +177,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.settings_scroll, self._tr("Settings"))
         intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
         intro.setWordWrap(True)
-        layout.addWidget(intro)
+        download_layout.addWidget(intro)
         row = QHBoxLayout()
         self.link = QLineEdit()
         self.link.setPlaceholderText("https://open.spotify.com/...")
@@ -182,7 +187,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.preview_button)
         self.preview_cancel = QPushButton(self._tr("Cancel preview"))
         row.addWidget(self.preview_cancel)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         row = QHBoxLayout()
         self.import_links_button = QPushButton(self._tr("Paste multiple links…"))
         self.imported_links = QComboBox()
@@ -192,15 +197,15 @@ class MainWindow(QMainWindow):
         row.addWidget(self.import_links_button)
         row.addWidget(self.imported_links, 1)
         row.addWidget(self.clear_imported_links)
-        row.addStretch(1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.import_links_button.clicked.connect(self._import_links)
         self.imported_links.activated.connect(self._choose_imported_link)
         self.clear_imported_links.clicked.connect(self._clear_imported_links)
         self.editor_status = QLabel()
         self.editor_status.setWordWrap(True)
         self.editor_status.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.editor_status)
+        download_layout.addWidget(self.editor_status)
+        self.editor_status.hide()
         self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination")])
@@ -220,7 +225,7 @@ class MainWindow(QMainWindow):
         self.empty_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_stack.addWidget(self.empty_preview)
         self.preview_stack.addWidget(self.table)
-        layout.addWidget(self.preview_stack, 1)
+
         playlist_actions = QHBoxLayout()
         self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
         self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
@@ -228,7 +233,7 @@ class MainWindow(QMainWindow):
         for button in (self.playlist_select_all, self.playlist_plan_button, self.playlist_export_button):
             playlist_actions.addWidget(button)
         playlist_actions.addStretch(1)
-        layout.addLayout(playlist_actions)
+
 
         row = QHBoxLayout()
         self.audio_format = QComboBox()
@@ -247,7 +252,7 @@ class MainWindow(QMainWindow):
         label.setBuddy(self.bitrate)
         row.addWidget(label)
         row.addWidget(self.bitrate, 1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
@@ -270,7 +275,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.destination, 1)
         row.addWidget(self.browse)
         row.addWidget(self.create_destination)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.preset = QComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
@@ -279,7 +284,7 @@ class MainWindow(QMainWindow):
         label.setBuddy(self.preset)
         row.addWidget(label)
         row.addWidget(self.preset, 1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
         layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
@@ -313,6 +318,9 @@ class MainWindow(QMainWindow):
         self.advanced_options.hide()
         layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
+        layout.addWidget(self.preview_stack, 1)
+        layout.addLayout(playlist_actions)
+        download_layout.addWidget(self.download_scroll, 1)
         self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
         self.path_preview.setReadOnly(True)
@@ -321,7 +329,7 @@ class MainWindow(QMainWindow):
         self.path_preview.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         # Keep long paths scrollable and copyable without growing the fixed footer.
         self.path_preview.setFixedHeight(
-            3 * self.path_preview.fontMetrics().lineSpacing()
+            2 * self.path_preview.fontMetrics().lineSpacing()
             + 2 * self.path_preview.frameWidth() + 10)
         self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
         self.playlist_note.setWordWrap(True)
@@ -390,7 +398,7 @@ class MainWindow(QMainWindow):
         retry_row.addWidget(self.playlist_retry_button)
         retry_row.addStretch(1)
         queue_layout.addLayout(retry_row)
-        activity_layout.addWidget(queue_group)
+        activity_layout.insertWidget(0, queue_group)
         if self._local_state is not None:
             history_group = QGroupBox(self._tr("History"))
             history_layout = QHBoxLayout(history_group)
@@ -416,11 +424,12 @@ class MainWindow(QMainWindow):
                 ("General", (("Language…", self._choose_language),)),
             ):
                 group = QGroupBox(self._tr(title))
-                group_layout = QVBoxLayout(group)
+                group_layout = QHBoxLayout(group)
                 for label, handler in items:
                     button = QPushButton(self._tr(label))
                     button.clicked.connect(handler)
-                    group_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+                    group_layout.addWidget(button)
+                group_layout.addStretch(1)
                 settings_layout.addWidget(group)
         updates_group = QGroupBox(self._tr("Updates"))
         updates_layout = QVBoxLayout(updates_group)
@@ -716,6 +725,7 @@ class MainWindow(QMainWindow):
     def _editor_message(self, message):
         if self._mode not in (None, "preview") or self._preview_concurrent:
             self.editor_status.setText(message)
+            self.editor_status.setVisible(bool(message))
         else:
             self.status.setText(message)
 
@@ -793,7 +803,9 @@ class MainWindow(QMainWindow):
                                              and self._playlist_retry_index() is not None)
         self._refresh_queue()
         self.cancel_button.setEnabled((self._mode is not None or self._preview_pending) and not self._closing)
+        self.cancel_button.setVisible(self._mode is not None or self._preview_pending)
         self.open_button.setEnabled(idle and self._result is not None)
+        self.open_button.setVisible(self._result is not None)
         self.progress.setVisible(self._mode is not None)
         if self._mode is not None and self._activity_started is None:
             self._activity_started = monotonic()
@@ -1122,6 +1134,7 @@ class MainWindow(QMainWindow):
     def _link_changed(self):
         self.imported_links.setCurrentIndex(self.imported_links.findData(self.link.text()))
         self.editor_status.clear()
+        self.editor_status.hide()
         self._tracks = []
         self._clear_playlist_plan()
         self._unavailable_returned = 0

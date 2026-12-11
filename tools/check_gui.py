@@ -16,7 +16,7 @@ def check():
     for size in (16, 32, 128):
         assert not window.windowIcon().pixmap(size, size).isNull()
     assert window.tabs.count() == 3
-    assert window.tabs.currentWidget() is window.download_scroll
+    assert window.tabs.currentWidget() is window.download_tab
     assert not hasattr(window, "authorized")
     assert window.preview_stack.currentWidget() is window.empty_preview
     assert window.download_actions.isVisible()
@@ -26,7 +26,7 @@ def check():
     assert not window.download_scroll.isAncestorOf(window.path_preview)
     window.tabs.setCurrentWidget(window.activity_scroll)
     assert not window.download_actions.isVisible() and window.empty_activity.isVisible()
-    window.tabs.setCurrentWidget(window.download_scroll)
+    window.tabs.setCurrentWidget(window.download_tab)
     assert window.download_actions.isVisible()
     assert not window.download_button.isEnabled()
     window.link.setText("not a Spotify URL")
@@ -151,7 +151,7 @@ def check():
         assert window._download is None
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start") as start:
-            window.tabs.setCurrentWidget(window.download_scroll)
+            window.tabs.setCurrentWidget(window.download_tab)
             window.download_button.click()
             assert window.tabs.currentWidget() is window.activity_scroll
             assert not window.download_actions.isVisible()
@@ -271,7 +271,7 @@ def check():
             assert window._download is None and not window._queue.pending
             assert not window.playlist_export_button.isEnabled()
             assert window.download_button.isEnabled()
-            window.tabs.setCurrentWidget(window.download_scroll)
+            window.tabs.setCurrentWidget(window.download_tab)
             with patch("spotdesk.window.monotonic", return_value=100):
                 window.download_button.click()
             assert window.tabs.currentWidget() is window.activity_scroll
@@ -503,10 +503,10 @@ def check_live_enqueue(app, url):
         finish_preview(url, "Live A")
         enqueue()
         first = window._queue.pending[0]
-        assert window.tabs.currentWidget() is window.download_scroll
+        assert window.tabs.currentWidget() is window.download_tab
         window.queue_start_button.click()
         assert window.tabs.currentWidget() is window.activity_scroll
-        window.tabs.setCurrentWidget(window.download_scroll)
+        window.tabs.setCurrentWidget(window.download_tab)
         active = window._download
         original_plan = window._active_plan
         original_clock = window._activity_started
@@ -550,7 +550,7 @@ def check_live_enqueue(app, url):
         finish_preview(third, "Unconfirmed preview")
         app.processEvents()
         assert window._queue.active is waiting and start.call_count == 2
-        assert window.tabs.currentWidget() is window.download_scroll
+        assert window.tabs.currentWidget() is window.download_tab
         assert start.call_args.args[1] == Destination.capture(second_root)
         assert start.call_args.kwargs["audio_format"] == "flac"
 
@@ -1126,6 +1126,18 @@ def check_compact_preview(app, url):
             assert window.path_preview.toPlainText() == message
             assert window.path_preview.height() == height
             assert window.path_preview.verticalScrollBar().maximum() > 0
+            # Primary settings and link stay outside the fallback scroller.
+            window.download_scroll.verticalScrollBar().setValue(
+                window.download_scroll.verticalScrollBar().maximum())
+            app.processEvents()
+            tab = window.download_tab
+            for control in (window.link, window.preview_button, window.audio_format,
+                            window.bitrate, window.destination, window.preset):
+                assert control.isVisible()
+                assert not window.download_scroll.isAncestorOf(control)
+                assert tab.rect().contains(control.rect().translated(
+                    control.mapTo(tab, control.rect().topLeft())))
+            assert window.activity_scroll.widget().layout().itemAt(0).widget().isAncestorOf(window.queue_start_button)
             central = window.centralWidget()
             for button in (window.download_button, window.enqueue_button):
                 assert button.isVisible()
