@@ -76,6 +76,8 @@ REGISTRY_CHECK = (
     "'){throw 'Runtime registration invalid'}"
 )
 FILES_CHECK = (
+    r"$env:PSModulePath=$PSHOME+'\Modules';"
+    "Import-Module Microsoft.PowerShell.Security;"
     "foreach($n in '" + "','".join(REQUIRED) + "')"
     "{$p=Join-Path ([Environment]::SystemDirectory) $n;"
     "$f=Get-Item -LiteralPath $p;"
