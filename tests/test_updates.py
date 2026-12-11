@@ -1,9 +1,12 @@
+import gzip
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+from threading import Thread
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from PySide6.QtCore import QCoreApplication, QObject, Signal
-from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer, Signal
+from PySide6.QtNetwork import QNetworkProxy, QNetworkReply, QNetworkRequest
 
 from spotdesk.updates import API, MAX_NOTES, MAX_RESPONSE, RELEASES, ReleaseCheck, parse_release
 
@@ -60,6 +63,7 @@ class FakeReply(QObject):
         self.code = QNetworkReply.NetworkError.NoError
         self.body = b""
         self.aborted = False
+        self.encoding = b""
 
     def setReadBufferSize(self, size):
         self.buffer_size = size
@@ -70,6 +74,9 @@ class FakeReply(QObject):
 
     def attribute(self, key):
         return self.status
+
+    def rawHeader(self, name):
+        return self.encoding if name.lower() == b"content-encoding" else b""
 
     def error(self):
         return self.code
@@ -106,6 +113,7 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertFalse(self.check.start())
         request = self.check.manager.get.call_args.args[0]
         self.assertEqual(request.url().toString(), API)
+        self.assertEqual(bytes(request.rawHeader(b"Accept-Encoding")), b"identity")
         self.assertEqual(request.attribute(QNetworkRequest.Attribute.RedirectPolicyAttribute),
                          QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
         self.assertTrue(self.check.timer.isActive())
@@ -139,10 +147,78 @@ class ReleaseCheckTests(unittest.TestCase):
         self.assertTrue(self.reply.aborted)
         self.assertEqual(self.results, [("error", None)])
 
+    def test_encoded_responses_rejected(self):
+        for encoding in (b"gzip", b"br", b"identity, gzip"):
+            with self.subTest(encoding=encoding):
+                self.results.clear()
+                self.check.start()
+                self.reply.encoding = encoding
+                self.reply.finish(200, QNetworkReply.NetworkError.NoError, payload())
+                self.assertEqual(self.results, [("error", None)])
+
+    def test_encoded_not_found_rejected(self):
+        self.check.start()
+        self.reply.encoding = b"br"
+        self.reply.finish(404, QNetworkReply.NetworkError.ContentNotFoundError)
+        self.assertEqual(self.results, [("error", None)])
+
     def test_http_failure_and_malformed_json(self):
         self.check.start()
         self.reply.finish(403, QNetworkReply.NetworkError.ContentAccessDenied)
         self.assertEqual(self.results, [("error", None)])
+
+
+class NativeReleaseCheckTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QCoreApplication.instance() or QCoreApplication([])
+
+    def test_wire_identity_and_unexpected_compression(self):
+        requests = []
+        plain = payload()
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.headers.get("Accept-Encoding"))
+                encoded = self.path == "/compressed"
+                body = gzip.compress(plain) if encoded else plain
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Encoding", "gzip" if encoded else "identity")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for route, expected in (("/plain", "available"), ("/compressed", "error")):
+                    with self.subTest(route=route):
+                        check = ReleaseCheck()
+                        check.manager.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
+                        results = []
+                        loop = QEventLoop()
+                        timeout = QTimer()
+                        timeout.setSingleShot(True)
+                        timeout.timeout.connect(loop.quit)
+                        check.finished.connect(lambda status, release: (results.append(status), loop.quit()))
+                        endpoint = f"http://127.0.0.1:{server.server_port}{route}"
+                        with patch("spotdesk.updates.API", endpoint):
+                            self.assertTrue(check.start())
+                            timeout.start(5000)
+                            if not results:
+                                loop.exec()
+                            timeout.stop()
+                            self.assertEqual(results, [expected])
+                        check.cancel()
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+        self.assertEqual(requests, ["identity", "identity"])
 
 
 if __name__ == "__main__":
