@@ -22,7 +22,7 @@ EXCLUDED = {
     "_internal/pyside6/vcruntime140.dll": "656637d48fd0a54d07dbde30db0a0c95fd78b6f5f14f152608e98fc437d5b4bf",
     "_internal/shiboken6/msvcp140.dll": "2fb24e1c0f24b4f151a9b1675438050f5c7e5e7c136d00405b49e94f1deead8a",
     "_internal/shiboken6/vcruntime140_1.dll": "55261fe7c673bcbe4e0623f798bac4e45f2187f44387a8c2bf3208a3402e99e6",
-    "_internal/shiboken6/vcruntime140.dll": "4e58698afb96bdb81a954f55861238577331da333c0bfdbb0b8b5d5bd722f7b",
+    "_internal/shiboken6/vcruntime140.dll": "4e58698afb96bdb81a954f55861238577331da333c0bcfdbb0b8b5d5bd722f7b",
 }
 RUNTIME_NAME = re.compile(r"(?:msvcp|msvcr|vcruntime|concrt|vcomp|vcamp)1[0-9]{2}.*\.dll$|ucrtbase.*\.dll$|api-ms-win-crt-.*\.dll$", re.I)
 
