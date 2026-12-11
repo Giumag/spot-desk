@@ -45,6 +45,7 @@ class ActivityPanel(QWidget):
         self.details.toggled.connect(self._show_details)
         self._show_details(False)
         self._rows = []
+        self._states = []
         self._results = {}
         self._position = 0
         self._current = None
@@ -60,6 +61,7 @@ class ActivityPanel(QWidget):
 
     def _start(self, rows, *, playlist):
         self._rows = rows
+        self._states = ["Waiting"] * len(rows)
         self._results.clear()
         self._position = 0
         self._current = None
@@ -99,6 +101,7 @@ class ActivityPanel(QWidget):
 
     def _set(self, position, state, *, report=True):
         index, title, _ = self._rows[position]
+        self._states[position] = state
         label = f"Track {index + 1}: {title} — {state}"
         item = self.tracks.item(position)
         if item.text() == label:
@@ -173,6 +176,12 @@ class ActivityPanel(QWidget):
         self.summary.setText(f"Last audio operation: {outcome}. Show activity details for track states.")
         self.log.appendPlainText(f"Audio operation: {outcome}.")
         self._refresh_open()
+        # A terminal summary has no URL, path, consent or worker payload.
+        if not self._rows:
+            return None
+        from spotdesk.local_state import STATES
+        return dict(title=self._rows[0][1][:200], outcome=outcome,
+                    counts={state: self._states.count(state) for state in STATES})
 
     def _refresh_open(self, *_):
         enabled = not self._running and self.tracks.currentRow() in self._results

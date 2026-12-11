@@ -458,6 +458,7 @@ def check():
     check_playlist_eta(app)
     check_track_activity(app)
     check_background(app)
+    check_local_state(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -872,6 +873,70 @@ def check_background(app):
         assert not window.isVisible() and not window._background
         assert not window._tray.isVisible() and not window._background_watch.isActive()
     print("PASS: background lifecycle, tray fallback, paused jobs, failed jobs and final exit (tray simulated).")
+
+
+def check_local_state(app, url):
+    from PySide6.QtCore import QSettings
+    from spotdesk.local_state import LocalState
+
+    with tempfile.TemporaryDirectory() as root:
+        path = str(Path(root) / "settings.ini")
+        def store():
+            return LocalState(QSettings(path, QSettings.Format.IniFormat))
+
+        window = MainWindow(store())
+        window.show()
+        window.destination.setText(root)
+        window._set_presets("playlist")
+        window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+        window.preset.setCurrentIndex(window.preset.findData("playlist-artist"))
+        window.numbering.setCurrentIndex(window.numbering.findData("playlist"))
+        window.authorized.setChecked(True)
+        window._save_defaults()
+        with patch("spotdesk.window.QInputDialog.getText", return_value=("My FLAC", True)):
+            window._save_personal_preset()
+        window.close()
+
+        other = MainWindow(store())
+        other.show()
+        assert other.destination.text() == root
+        assert other.audio_format.currentData() == "flac" and other.bitrate.currentData() == "disable"
+        assert not other.authorized.isChecked() and not other._queue.pending
+        other._set_presets("track")
+        assert other.preset.currentData() == "auto" and other.numbering.currentData() == "auto"
+        other._set_presets("playlist")
+        assert other.preset.currentData() == "playlist-artist"
+        assert other.numbering.currentData() == "playlist"
+        other.audio_format.setCurrentIndex(other.audio_format.findData("mp3"))
+        other.authorized.setChecked(True)
+        with patch("spotdesk.window.QInputDialog.getItem", return_value=("My FLAC", True)):
+            other._apply_personal_preset()
+        assert other.audio_format.currentData() == "flac" and not other.authorized.isChecked()
+
+        other.activity.start_single({"title": "Synthetic track", "url": url})
+        other._finish_activity("cancelled")
+        records = store().history()
+        assert len(records) == 1 and records[0]["outcome"] == "cancelled"
+        assert records[0]["counts"]["Outcome unconfirmed"] == 1
+        assert "url" not in records[0] and "path" not in records[0]
+        other.activity.start_single({"title": "Another track"})
+        other.status.setText("Completed: fixture")
+        with patch.object(other._local_state, "record", side_effect=OSError("fixture")):
+            other._finish_activity("completed")
+        assert other.activity.tracks.item(0).text().endswith("Completed")
+        assert other.status.text().startswith("Completed: fixture")
+        assert "Local history could not be saved" in other.status.text()
+        assert len(store().history()) == 1
+        marker = Path(root) / "audio.mp3"
+        marker.write_bytes(b"untouched")
+        with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            other._clear_history()
+        assert not store().history() and marker.read_bytes() == b"untouched"
+        assert "My FLAC" in store().presets() and store().defaults() is not None
+        other._reset_defaults()
+        assert store().defaults() is None and other.audio_format.currentData() == "mp3"
+        other.close()
+    print("PASS: local defaults, context-safe personal presets and terminal history (isolated settings).")
 
 
 if __name__ == "__main__":
