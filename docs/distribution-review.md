@@ -657,3 +657,126 @@ and macOS ARM64
 ([48790604655](https://github.com/Giumag/spot-desk/actions/runs/48790604655)).
 This is application-path mitigation, not proof of a patched native Qt
 library.
+
+
+## Targeted M16 native evidence (11 December 2026)
+
+Qt Network 6.12.1 was inspected on the exact hash-locked PySide6 Essentials
+and Shiboken wheels, without packaging or external media. The controlled
+HTTP loopback probes both advertised only gzip/deflate by default, passed
+the identity control and returned the valid Brotli response unchanged.
+Neither Qt Network binary contained the case-insensitive ASCII string
+"brotli" or imported a separate Brotli library directly.
+- Windows x64 [48820882966](https://github.com/Giumag/spot-desk/actions/runs/48820882966),
+  job 150109068492, probe eae09b7986874f005e797761a88d9d6f62b5a1c5:
+  Qt6Network.dll 1,753,912 bytes, SHA-256
+  95736d63efbe7a83af21c48302ee943e3b3b81e06da218c42e6db0d1ceeaa9c9.
+- macOS ARM64 [48822663037](https://github.com/Giumag/spot-desk/actions/runs/48822663037),
+  job 150115439486, probe 49aab417854f9cfafaefe0dfd11c8df5b7b36ae7:
+  QtNetwork 3,440,888 bytes, SHA-256
+  e1f43bf7c68e86f4a934982874570a21d58251e7242accd4eb565c47f729a1ba.
+These observations support the existing Qt update mitigation; they do not
+prove all linked or statically embedded components safe. Keep the identity
+request and reject unexpected compression. Obtain actual native SBOMs and
+match the framework build to the wheel and frozen inventory before clearance.
+
+The central MSVC diagnostic [48795969781](https://github.com/Giumag/spot-desk/actions/runs/48795969781),
+job 150021098680, used five Microsoft-signed System32 libraries version
+14.52.37029.0 after moving ten app-local copies out of disposable output.
+The highest observed private runtime was 14.51.36247.0 (CPython); Qt and
+Shiboken copies were 14.44.35211.0. Frozen startup and guarded IPC passed
+and five runtime libraries were observed loading from System32.
+
+The separate [vendor identity probe 48824400020](https://github.com/Giumag/spot-desk/actions/runs/48824400020),
+job 150121569416, commit 5d1c109d937868f092a2f7ce7cf90ae2421f9ac1, downloaded
+but did not execute the official x64 redistributable:
+- Microsoft permalink: https://aka.ms/vc14/vc_redist.x64.exe
+- Observed resolved path: https://download.visualstudio.microsoft.com/download/pr/abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe
+- Version 14.52.37025.0, 18,863,152 bytes, SHA-256
+  7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835.
+- Authenticode Valid; signer Microsoft Corporation, timestamp Microsoft
+  Time-Stamp Service. The probe deleted only its temporary download.
+- The vendor package exceeds the observed local DLL versions but is slightly
+  older than the previously tested System32 runtime. It is not the exact
+  tested runtime, not an approved production pin, and its URL retention is
+  unverified. No install or system runtime change was performed.
+- Microsoft explicitly restricts redistribution to licensed Visual Studio
+  users and applicable terms. Direct vendor provisioning is a candidate
+  approach, not automatic license or GPL compatibility clearance.
+  https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+  https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+  Review rights and terms and test on a clean disposable Windows target;
+  never downgrade or remove a shared system runtime. Owner decision required
+  if provisioning demands administrator privileges. No public binary.
+
+FFmpeg stable 9.1 and Pillow stable 13.0.0 remain the reviewed candidates;
+no pins changed. The Qt native SBOM, all applicable source/notice obligations,
+Pillow/FFmpeg security gates, clean-host installer, minimum OS validation and
+physical Phase B remain unresolved. No release authorization.
+
+
+## Remaining Qt provenance check (11 December 2026)
+
+Qt's public documentation describes SBOM output specific to native build
+configuration and platform:
+https://doc.qt.io/qt-6.12/sbom.html .
+The Qt for Python 6.12 release announcement explicitly states that SBOM
+documents were not ready for that release:
+https://www.qt.io/blog/qt-for-python-release-6.12-is-here .
+This statement concerns the 6.12 launch, not proof of absence of all
+metadata in the 6.12.1 wheels. The actual reviewed 6.12.1 binding SBOMs
+contain external Qt document references (recorded above). No matching
+native documents were obtained in this follow-up. Do not equate an
+unrelated Online Installer SBOM with a wheel build unless its external
+document checksum and build identity match.
+
+Microsoft's current supported redistributable documentation includes
+Windows 10 and 11 and requires a runtime at least as recent as the
+build tools. Redistribution rights remain subject to license terms:
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+. Direct acquisition from Microsoft remains a candidate; no production
+installer pin or OS support claim is authorized from this evidence alone.
+
+
+## FFmpeg filter applicability evidence (11 December 2026)
+
+Upstream still lists FFmpeg 9.1 (20 November 2026) as the current
+stable release; Pillow 13.0.0 remains stable. No release pin changed.
+https://ffmpeg.org/download.html
+https://github.com/python-pillow/Pillow/releases
+
+CVE-2026-135733 concerns insecure default binding by the opt-in zmq/azmq
+filters. The published upstream fix is commit
+d3f2940e0eac5288c040f5b04e264692b6c61cd4, confirmed by its commit
+message and changes to libavfilter/f_zmq.c and doc/filters.texi.
+https://security-tracker.debian.org/tracker/CVE-2026-135733
+https://github.com/FFmpeg/FFmpeg/commit/d3f2940e0eac5288c040f5b04e264692b6c61cd4
+
+Re-read original native candidate logs, without fetching or executing
+another binary:
+- Windows Gyan 9.1 Essentials, run 48763546287, job 149909338086:
+  ffmpeg and ffprobe configuration explicitly includes --enable-libzmq.
+- macOS Martin Riedl 9.1 build 1795207104, run 48764495693,
+  job 149912605308: neither ffmpeg nor ffprobe printed configuration
+  declares --enable-libzmq. This is not a native filter inventory.
+- Reviewed the exact spotDL v4.6.0 spotdl/utils/ffmpeg.py argument
+  builder: no filter graph by default, arbitrary ffmpeg_args only if
+  supplied. Its config defaults ffmpeg_args to None. SpotDesk's
+  download_probe.py supplies format, bitrate and verified FFmpeg path,
+  with dependency_runtime.downloader_options supplying only managed
+  yt-dlp JS runtime and FFmpeg location. The existing-audio verification
+  in duplicates.py selects the input demuxer and first audio stream,
+  whitelists pipe and emits null; no zmq/azmq invocation there.
+  https://github.com/spotDL/spotify-downloader/blob/v4.6.0/spotdl/utils/ffmpeg.py
+  https://github.com/spotDL/spotify-downloader/blob/v4.6.0/spotdl/utils/config.py
+
+These facts narrow the known CVE applicability for the ordinary SpotDesk
+conversion and verification paths; they do not prove all transitive
+yt-dlp invocations or untrusted media handling safe, or remove vulnerable
+code from Windows FFmpeg. Do not mark the CVE fixed or perform a live
+vulnerable-filter test. The next candidate must have verifiable patched
+source or verified absence of the affected component, durable provenance
+and successful native format/integration checks. Other FFmpeg native
+security issues remain separate. No real provider trial or distribution
+clearance.
