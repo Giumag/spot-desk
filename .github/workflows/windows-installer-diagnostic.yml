@@ -1,0 +1,55 @@
+name: Windows per-user installer diagnostic
+
+on:
+  push:
+    branches: [probe/m16-windows-installer]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install exact build inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r requirements-build-windows-x64.lock
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python tools/build_probe.py
+      - name: Verify and install candidate Inno Setup compiler on disposable runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+          $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          $file = Join-Path $env:RUNNER_TEMP 'inno-candidate.exe'
+          $compiler = Join-Path $env:RUNNER_TEMP 'inno-candidate'
+          if (Test-Path -LiteralPath $compiler) { throw 'Compiler target already exists' }
+          curl.exe --fail --silent --show-error --location --max-redirs 5 --connect-timeout 20 --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 14336568 --output $file $url
+          if ($LASTEXITCODE -ne 0) { throw 'Compiler download failed' }
+          if ((Get-Item -LiteralPath $file).Length -ne 14336568 -or (Get-FileHash -LiteralPath $file).Hash -ne $expected) { throw 'Compiler pin mismatch' }
+          $sig = Get-AuthenticodeSignature -LiteralPath $file
+          Write-Host "Compiler signature $($sig.Status), signer $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw 'Compiler signature not valid' }
+          $process = Start-Process -FilePath $file -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=`"$compiler`"") -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw 'Compiler setup failed' }
+          $iscc = Join-Path $compiler 'ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Compiler not installed as expected' }
+          Write-Host "Compiler file version: $((Get-Item -LiteralPath $iscc).VersionInfo.FileVersion)"
+          & $iscc /DDiagnosticBuild packaging/windows/installer-diagnostic.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic compilation failed' }
+      - name: Verify actual installed app and conservative uninstall
+        run: python -m tools.check_installer_diagnostic
+      - name: Record limits
+        run: echo "Disposable CI only. No binary upload, no live managed setup, no public installer or license clearance."
