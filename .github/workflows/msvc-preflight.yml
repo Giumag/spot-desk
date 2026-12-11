@@ -1,0 +1,22 @@
+name: MSVC read-only prerequisite probe
+
+on:
+  push:
+    branches: [probe/m16-msvc-preflight]
+    paths: ['tools/probe_msvc_preflight.ps1', '.github/workflows/msvc-preflight.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synthetic prerequisite decisions
+        shell: pwsh
+        run: ./tools/probe_msvc_preflight.ps1 -SelfTest
+      - name: Existing x64 central runtime without system changes
+        shell: pwsh
+        run: ./tools/probe_msvc_preflight.ps1
