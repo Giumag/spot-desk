@@ -300,7 +300,7 @@ IT = {
     "Elapsed: {time}": "Trascorso: {time}",
     " · Estimated remaining: about {minutes} min": " · Tempo rimanente stimato: circa {minutes} min",
     "Planned destination: {path}": "Destinazione prevista: {path}",
-    "\nConflict: ": "\nConflitto: ",
+    "Conflict: ": "Conflitto: ",
     "{count} selected · {conflicts} conflicts · Destination root: {root}. Review the relative paths in the table.": "{count} selezionati · {conflicts} conflitti · Cartella di destinazione: {root}. Controlla i percorsi relativi nella tabella.",
     "Cannot plan destination: {error}": "Impossibile pianificare la destinazione: {error}",
     "{count} unique links imported. Choose a link and click Preview.": "Importati {count} link unici. Scegli un link e premi Anteprima.",

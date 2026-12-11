@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import sys
+import tempfile
 import PyInstaller.__main__
 import yt_dlp
 
@@ -42,4 +43,26 @@ if __name__ == "__main__":
                        "distance.metrics_cpp_avx2", "fuzz_cpp", "fuzz_cpp_avx2",
                        "process_cpp_impl", "utils_cpp"):
             args.extend(["--exclude-module", f"rapidfuzz.{module}"])
-    PyInstaller.__main__.run(args)
+    # Use the same vector artwork for the window and both native bundle icons.
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
+
+    icon = root / "spotdesk" / "icon.svg"
+    renderer = QSvgRenderer(str(icon))
+    if not renderer.isValid():
+        raise RuntimeError("Invalid SpotDesk SVG icon")
+    image = QImage(1024, 1024, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer.render(painter)
+    finally:
+        painter.end()
+    with tempfile.TemporaryDirectory(prefix="spotdesk-icon-") as directory:
+        png = Path(directory) / "spotdesk.png"
+        if not image.save(str(png)):
+            raise RuntimeError("Could not render SpotDesk bundle icon")
+        args.extend(["--add-data", f"{icon}:spotdesk", "--icon", str(png)])
+        PyInstaller.__main__.run(args)
