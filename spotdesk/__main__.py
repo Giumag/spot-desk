@@ -54,6 +54,13 @@ def smoke():
         raise RuntimeError("Download must be disabled before preview and consent")
     window.close()
     print(f"Qt Widgets and spotDL {__version__} imports OK", flush=True)
+    from rapidfuzz import fuzz, process
+    from spotdl.utils.formatter import ratio
+    assert fuzz.ratio.__module__ == "rapidfuzz.fuzz_py"
+    assert ratio("Città di notte", "Città di notte") == 100.0
+    assert process.extractOne("abc", ["xyz", "abc"])[0] == "abc"
+    assert not any(name.startswith("rapidfuzz.") and str(getattr(mod, "__file__", "")).lower().endswith((".pyd", ".dll")) for name, mod in sys.modules.items())
+    print("PASS: actual frozen upstream scorer uses Python RapidFuzz.", flush=True)
 
     def verify(controller, start, expected):
         loop = QEventLoop()
