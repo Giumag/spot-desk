@@ -26,12 +26,13 @@ def main():
         return worker_main()
     if sys.argv[1:] == ["--smoke"]:
         return smoke()
-    if len(sys.argv) != 1:
+    managed = sys.argv[1:] == ["--managed-setup"] or (len(sys.argv) == 1 and getattr(sys, "frozen", False))
+    if len(sys.argv) != 1 and sys.argv[1:] != ["--managed-setup"]:
         print("Unknown arguments", file=sys.stderr)
         return 2
     from spotdesk.window import run
 
-    return run()
+    return run(managed=managed)
 
 
 def smoke():

@@ -23,6 +23,7 @@ import wave
 from spotdesk import download_probe
 from spotdesk.audio import BITRATES, audio_options, read_audio, source_url
 from spotdesk.duplicates import inspect_existing_audio
+from spotdesk.dependency_runtime import managed_ffmpeg
 from spotdesk.publication import Destination, publish_verified
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
@@ -101,7 +102,7 @@ def check_download(root, server, audio_format, bitrate):
 
     events_out = io.StringIO()
     with patch.object(download_probe, "download_track", side_effect=controlled_track):
-        status = download_probe.run_probe(URL, destination, "ffmpeg", events_out,
+        status = download_probe.run_probe(URL, destination, managed_ffmpeg() or "ffmpeg", events_out,
                                           audio_format=audio_format, bitrate=bitrate)
     events = [json.loads(line) for line in events_out.getvalue().splitlines()]
     print(json.dumps(events, indent=2), flush=True)

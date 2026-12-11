@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from spotdesk.activity import ActivityPanel
 from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
+from spotdesk.dependency_runtime import managed_ffmpeg
 from spotdesk.duplicates import unchanged_existing_audio
 from spotdesk.job_queue import JobQueue
 from spotdesk.links import normalize_spotify_link, normalize_spotify_links
@@ -57,6 +58,7 @@ ERRORS = {
     "metadata_failed": "Could not retrieve metadata. Check the link and connection.",
     "no_tracks": "No usable tracks were returned.",
     "ffmpeg_missing": "FFmpeg is missing in this development environment.",
+    "dependencies_invalid": "Local dependencies failed verification. Restart SpotDesk to repair setup.",
     "download_failed": "The audio operation failed. No successful result was confirmed.",
     "protection_failed": "Could not start the protected audio process.",
     "termination_failed": "Could not confirm process termination.",
@@ -768,7 +770,7 @@ class MainWindow(QMainWindow):
                 raise ValueError("Missing confirmation")
             destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
             destination.check()
-            if shutil.which("ffmpeg") != payload["ffmpeg"]:
+            if (managed_ffmpeg() or shutil.which("ffmpeg")) != payload["ffmpeg"]:
                 raise ValueError("FFmpeg changed")
             if job.kind == "download":
                 plan = plan_paths(destination.root, [payload["track"]],
@@ -1096,7 +1098,7 @@ class MainWindow(QMainWindow):
             self._editor_message(self._tr("Could not confirm the destination directory."))
             self._refresh()
             return
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = (managed_ffmpeg() or shutil.which("ffmpeg"))
         if not ffmpeg:
             self._editor_message(self._tr(ERRORS["ffmpeg_missing"]))
             return
@@ -1147,7 +1149,7 @@ class MainWindow(QMainWindow):
         if type(track.get("duration")) is not int or track["duration"] <= 0:
             self.status.setText(self._tr("Cannot verify the existing file without track duration metadata."))
             return
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = (managed_ffmpeg() or shutil.which("ffmpeg"))
         if not ffmpeg:
             self.status.setText(self._tr(ERRORS["ffmpeg_missing"]))
             return
@@ -1262,7 +1264,7 @@ class MainWindow(QMainWindow):
         if sys.platform not in ("win32", "darwin"):
             self.status.setText(self._tr("Playlist operations require a supported development target."))
             return
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = (managed_ffmpeg() or shutil.which("ffmpeg"))
         if not ffmpeg:
             self.status.setText(self._tr(ERRORS["ffmpeg_missing"]))
             return
@@ -1655,7 +1657,7 @@ class MainWindow(QMainWindow):
             self._refresh()
 
 
-def run():
+def run(*, managed=False):
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
@@ -1669,6 +1671,20 @@ def run():
     qt_translator = QTranslator(app)
     if language == "it" and qt_translator.load("qtbase_it", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(qt_translator)
+    if managed:
+        from spotdesk.setup_dialog import SetupDialog
+        from spotdesk.dependency_runtime import activate
+
+        app.setQuitOnLastWindowClosed(False)
+        setup = SetupDialog(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation), language)
+        if setup.exec() != QDialog.DialogCode.Accepted:
+            return 0
+        try:
+            activate(setup.path)
+        except (OSError, ValueError, KeyError):
+            QMessageBox.critical(None, "SpotDesk", translator(language)("Local dependencies failed verification. Restart SpotDesk to repair setup."))
+            return 1
+        app.setQuitOnLastWindowClosed(True)
     window = MainWindow(state, language=language)
     window.show()
     return app.exec()
