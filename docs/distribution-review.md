@@ -780,3 +780,44 @@ source or verified absence of the affected component, durable provenance
 and successful native format/integration checks. Other FFmpeg native
 security issues remain separate. No real provider trial or distribution
 clearance.
+
+
+## Frozen artifact correlation (11 December 2026)
+
+Windows Pillow 13.0.0 native linkage probe 48832443772, job 150150170768,
+commit 2743913b822bbd40ffaa568778a2e80a7bbcaaa1, installed only hash-locked
+Pillow and pefile. It inspected all eight native extensions, PE imports
+(including delayed imports), exports and ASCII marker counts. FreeType
+2.14.3 was reported by the installed wheel; only _imagingft contained
+FreeType markers (six). No extension, including the positive control,
+contained the tested Brotli markers. Thus a negative string scan is
+demonstrably not proof of no statically linked Brotli. Pillow 13.0.0
+setup.py and winbuild/build_prepare.py show static FreeType with Brotli
+enabled and explicit linkage in _imagingft:
+https://github.com/python-pillow/Pillow/blob/13.0.0/setup.py
+https://github.com/python-pillow/Pillow/blob/13.0.0/winbuild/build_prepare.py
+
+Downloaded both text-only build evidence ZIPs from native packaging run
+48828588631 (PR #39 head 0f14a07, recorded merge checkout
+5b3d8971bfececbea1fa78685ba0cdb8c8538a36); independently matched the ZIP
+SHA-256 values returned by GitHub.
+- Windows artifact 16545673134, SHA-256
+  467ed65eb0ef7b793ec509ddd5286b936c7fd6db8d204a961ddf82839d742751.
+  All five retained Pillow native modules match the diagnostic wheel
+  byte-for-byte (_avif, _imaging, _imagingcms, _imagingtk, _webp);
+  _imagingft is absent. Qt6Network.dll also matches the Windows loopback
+  diagnostic exactly (95736d63efbe7a83af21c48302ee943e3b3b81e06da218c42e6db0d1ceeaa9c9).
+- macOS artifact 16545832136, SHA-256
+  d957191e9167e742365fdd002153ec15790fd860329ae9ebc221075aeb061ceb.
+  Actual .app has five Pillow native extensions and thirteen Pillow dylibs;
+  no Pillow font-related files or Brotli dylibs. The actual ARM64 QtNetwork
+  framework binary is 1,705,952 bytes, SHA-256
+  105e5012d289e98eabf9e59c45c61ccb506f8c9617769d4f5b81faadf90c826c,
+  different from the original multiarchitecture wheel framework. Do not
+  claim byte identity on macOS; thinning and local signing occur in packaging.
+- Both reports expire 18 December 2026; this summary retains the identities
+  rather than relying on expiring artifacts alone.
+  https://github.com/Giumag/spot-desk/actions/runs/48828588631
+
+These strengthen the existing mitigations; native source/provenance and
+release clearance remain open. No binaries uploaded or dependencies repinned.
