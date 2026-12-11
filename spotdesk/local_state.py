@@ -98,6 +98,17 @@ class LocalState:
         self.settings.setValue(key, json.dumps(value, ensure_ascii=True, allow_nan=False))
         self._sync()
 
+    def language(self):
+        self._sync()
+        value = self.settings.value("language")
+        return value if value in ("system", "en", "it") else "system"
+
+    def save_language(self, value):
+        if value not in ("system", "en", "it"):
+            raise ValueError("Invalid language")
+        self.settings.setValue("language", value)
+        self._sync()
+
     def defaults(self):
         self._sync()
         try:

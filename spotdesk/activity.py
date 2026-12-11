@@ -7,32 +7,36 @@ from PySide6.QtWidgets import (
 )
 
 
+from spotdesk.i18n import translator
+
+
 class ActivityPanel(QWidget):
     """Report observed track states; never decide publication or retry."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, language="en"):
         super().__init__(parent)
+        self._tr = translator(language)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
-        self.summary.setAccessibleName("Current or last audio activity")
-        self.details = QCheckBox("Show activity details")
+        self.summary.setAccessibleName(self._tr("Current or last audio activity"))
+        self.details = QCheckBox(self._tr("Show activity details"))
         self.tracks = QListWidget()
-        self.tracks.setAccessibleName("Audio activity by unique track")
+        self.tracks.setAccessibleName(self._tr("Audio activity by unique track"))
         self.tracks.setMaximumHeight(120)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
-        self.log.setAccessibleName("Activity log, last 2000 events")
+        self.log.setAccessibleName(self._tr("Activity log, last 2000 events"))
         self.log.setMaximumBlockCount(2000)
         self.log.setMaximumHeight(100)
-        self.copy_log = QPushButton("Copy activity log (last 2000 events)")
+        self.copy_log = QPushButton(self._tr("Copy activity log (last 2000 events)"))
         self.copy_log.clicked.connect(lambda: QApplication.clipboard().setText(self.log.toPlainText()))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         for widget in (self.summary, self.details, self.tracks, self.log, self.copy_log):
             layout.addWidget(widget)
-        self.open_file = QPushButton("Open selected audio")
-        self.open_folder = QPushButton("Open its folder")
+        self.open_file = QPushButton(self._tr("Open selected audio"))
+        self.open_folder = QPushButton(self._tr("Open its folder"))
         self.open_actions = QWidget(self)
         actions = QHBoxLayout(self.open_actions)
         actions.setContentsMargins(0, 0, 0, 0)
@@ -72,9 +76,9 @@ class ActivityPanel(QWidget):
         self.tracks.clear()
         self.log.clear()
         for index, title, _ in rows:
-            self.tracks.addItem(f"Track {index + 1}: {title} — Waiting")
-        self.summary.setText(f"Audio activity: {len(rows)} unique track(s) waiting")
-        self.log.appendPlainText(f"Audio operation started: {len(rows)} unique track(s).")
+            self.tracks.addItem(self._tr("Track {index}: {title} — {state}", index=index + 1, title=title, state=self._tr("Waiting")))
+        self.summary.setText(self._tr("Audio activity: {count} unique track(s) waiting", count=len(rows)))
+        self.log.appendPlainText(self._tr("Audio operation started: {count} unique track(s).", count=len(rows)))
         self._refresh_open()
         self.show()
 
@@ -102,7 +106,7 @@ class ActivityPanel(QWidget):
     def _set(self, position, state, *, report=True):
         index, title, _ = self._rows[position]
         self._states[position] = state
-        label = f"Track {index + 1}: {title} — {state}"
+        label = self._tr("Track {index}: {title} — {state}", index=index + 1, title=title, state=self._tr(state))
         item = self.tracks.item(position)
         if item.text() == label:
             return
@@ -110,7 +114,7 @@ class ActivityPanel(QWidget):
         if report:
             self.summary.setText(label)
             # Fixed state descriptions only: no raw IPC, URLs, paths or titles.
-            self.log.appendPlainText(f"Track {index + 1}: {state}")
+            self.log.appendPlainText(self._tr("Track {index}: {state}", index=index + 1, state=self._tr(state)))
 
     def observe(self, index, counts, *, result=None):
         """Check paired start/finish events independently of timing estimates."""
@@ -144,7 +148,7 @@ class ActivityPanel(QWidget):
     def cancelling(self):
         if self._running and not self._cancelling:
             self._cancelling = True
-            self.log.appendPlainText("Cancellation requested.")
+            self.log.appendPlainText(self._tr("Cancellation requested."))
             if self._current is not None:
                 self._set(self._current, "Cancelling")
 
@@ -170,11 +174,11 @@ class ActivityPanel(QWidget):
             state = "Not attempted" if explicit_failure else "No start confirmed"
             for position in range(self._position, len(self._rows)):
                 self._set(position, state, report=False)
-            self.log.appendPlainText(f"{waiting} track(s): {state}.")
+            self.log.appendPlainText(self._tr("{count} track(s): {state}.", count=waiting, state=self._tr(state)))
         self._running = False
         self._current = None
-        self.summary.setText(f"Last audio operation: {outcome}. Show activity details for track states.")
-        self.log.appendPlainText(f"Audio operation: {outcome}.")
+        self.summary.setText(self._tr("Last audio operation: {outcome}. Show activity details for track states.", outcome=self._tr(outcome)))
+        self.log.appendPlainText(self._tr("Audio operation: {outcome}.", outcome=self._tr(outcome)))
         self._refresh_open()
         # A terminal summary has no URL, path, consent or worker payload.
         if not self._rows:
@@ -199,7 +203,7 @@ class ActivityPanel(QWidget):
         if path is None:
             self._results.pop(row, None)
             self._refresh_open()
-            self.summary.setText("The selected audio changed or is no longer available. Verify it again.")
+            self.summary.setText(self._tr("The selected audio changed or is no longer available. Verify it again."))
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent if folder else path))):
-            self.summary.setText("Could not open the selected result.")
+            self.summary.setText(self._tr("Could not open the selected result."))

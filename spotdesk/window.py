@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QScrollArea, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -20,6 +20,7 @@ from spotdesk.duplicates import unchanged_existing_audio
 from spotdesk.job_queue import JobQueue
 from spotdesk.links import normalize_spotify_link, normalize_spotify_links
 from spotdesk.local_state import DEFAULT_LAYOUT, LocalState, preset_name
+from spotdesk.i18n import translator, resolve_language
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
@@ -71,11 +72,13 @@ ERRORS = {
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, local_state=None):
+    def __init__(self, local_state=None, *, language="en"):
         super().__init__()
         self._local_state = local_state
+        self._language = resolve_language(language)
+        self._tr = translator(self._language)
         self._preferred_layout = dict(DEFAULT_LAYOUT)
-        self.setWindowTitle("SpotDesk — development preview")
+        self.setWindowTitle(self._tr("SpotDesk — development preview"))
         self.resize(800, 570)
         self._queue = JobQueue()
         self._queue_blocked = False
@@ -101,11 +104,11 @@ class MainWindow(QMainWindow):
         self._background_exit = QTimer(self)
         self._background_exit.setSingleShot(True)
         self._background_exit.timeout.connect(self._exit_after_notice)
-        quit_action = QAction("Quit SpotDesk", self)
+        quit_action = QAction(self._tr("Quit SpotDesk"), self)
         quit_action.setMenuRole(QAction.MenuRole.QuitRole)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self._request_exit)
-        self.menuBar().addMenu("File").addAction(quit_action)
+        self.menuBar().addMenu(self._tr("File")).addAction(quit_action)
         self._playlist_state_dir = Path(QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.GenericDataLocation)) / "SpotDesk" / "playlists"
         self._playlist_payload = None
@@ -125,26 +128,29 @@ class MainWindow(QMainWindow):
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
-        self.setCentralWidget(central)
-        intro = QLabel("Paste a public Spotify link (Share → Copy link).")
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(central)
+        self.setCentralWidget(scroll)
+        intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         row = QHBoxLayout()
         self.link = QLineEdit()
         self.link.setPlaceholderText("https://open.spotify.com/...")
-        self.link.setAccessibleName("Spotify link")
-        self.preview_button = QPushButton("Preview")
+        self.link.setAccessibleName(self._tr("Spotify link"))
+        self.preview_button = QPushButton(self._tr("Preview"))
         row.addWidget(self.link, 1)
         row.addWidget(self.preview_button)
-        self.preview_cancel = QPushButton("Cancel preview")
+        self.preview_cancel = QPushButton(self._tr("Cancel preview"))
         row.addWidget(self.preview_cancel)
         layout.addLayout(row)
         row = QHBoxLayout()
-        self.import_links_button = QPushButton("Paste multiple links…")
+        self.import_links_button = QPushButton(self._tr("Paste multiple links…"))
         self.imported_links = QComboBox()
-        self.imported_links.setAccessibleName("Imported Spotify links")
-        self.imported_links.setPlaceholderText("Choose an imported link to preview")
-        self.clear_imported_links = QPushButton("Clear imported links")
+        self.imported_links.setAccessibleName(self._tr("Imported Spotify links"))
+        self.imported_links.setPlaceholderText(self._tr("Choose an imported link to preview"))
+        self.clear_imported_links = QPushButton(self._tr("Clear imported links"))
         row.addWidget(self.import_links_button)
         row.addWidget(self.imported_links, 1)
         row.addWidget(self.clear_imported_links)
@@ -158,7 +164,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.editor_status)
         self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Title", "Artists", "Album", "Duration", "Status", "Destination"])
+        self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination")])
         self.table.setColumnHidden(4, True)
         self.table.setColumnHidden(5, True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -166,21 +172,25 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setAccessibleName("Previewed tracks")
+        self.table.setAccessibleName(self._tr("Previewed tracks"))
         layout.addWidget(self.table, 1)
 
         row = QHBoxLayout()
         self.audio_format = QComboBox()
-        self.audio_format.setAccessibleName("Audio format")
+        self.audio_format.setAccessibleName(self._tr("Audio format"))
         for value in BITRATES:
             self.audio_format.addItem(value.upper() if value != "opus" else "Opus", value)
         self.bitrate = QComboBox()
-        self.bitrate.setAccessibleName("Conversion bitrate")
-        self.bitrate.setToolTip("Conversion setting only; does not increase source quality. Existing verified files are kept.")
+        self.bitrate.setAccessibleName(self._tr("Conversion bitrate"))
+        self.bitrate.setToolTip(self._tr("Conversion setting only; does not increase source quality. Existing verified files are kept."))
         self._set_bitrates()
-        row.addWidget(QLabel("Format"))
+        label = QLabel(self._tr("Format"))
+        label.setBuddy(self.audio_format)
+        row.addWidget(label)
         row.addWidget(self.audio_format, 1)
-        row.addWidget(QLabel("Bitrate"))
+        label = QLabel(self._tr("Bitrate"))
+        label.setBuddy(self.bitrate)
+        row.addWidget(label)
         row.addWidget(self.bitrate, 1)
         layout.addLayout(row)
         row = QHBoxLayout()
@@ -188,68 +198,75 @@ class MainWindow(QMainWindow):
         music = Path.home() / "Music"
         self._default_destination = str(music if music.is_dir() else Path.home())
         self.destination.setText(self._default_destination)
-        self.destination.setAccessibleName("Destination folder")
-        self.browse = QPushButton("Browse…")
-        row.addWidget(QLabel("Destination"))
+        self.destination.setAccessibleName(self._tr("Destination folder"))
+        self.browse = QPushButton(self._tr("Browse…"))
+        label = QLabel(self._tr("Destination"))
+        label.setBuddy(self.destination)
+        row.addWidget(label)
         row.addWidget(self.destination, 1)
         row.addWidget(self.browse)
         layout.addLayout(row)
         self.preset = QComboBox()
-        self.preset.setAccessibleName("Folder preset")
-        self.preset.addItem(PRESETS["auto"], "auto")
+        self.preset.setAccessibleName(self._tr("Folder preset"))
+        self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
         row = QHBoxLayout()
-        row.addWidget(QLabel("Folder preset"))
+        label = QLabel(self._tr("Folder preset"))
+        label.setBuddy(self.preset)
+        row.addWidget(label)
         row.addWidget(self.preset, 1)
         layout.addLayout(row)
-        self.advanced_toggle = QCheckBox("Advanced naming options")
+        self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
         layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
         advanced = QVBoxLayout(self.advanced_options)
         advanced.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         self.filename = QComboBox()
-        self.filename.setAccessibleName("File name pattern")
+        self.filename.setAccessibleName(self._tr("File name pattern"))
         for value, label in (
             ("auto", "Automatic"), ("title", "Title"), ("artist-title", "Artist – Title"),
             ("number-title", "Number – Title"), ("number-artist-title", "Number – Artist – Title"),
         ):
-            self.filename.addItem(label, value)
+            self.filename.addItem(self._tr(label), value)
         self.numbering = QComboBox()
-        self.numbering.setAccessibleName("Track numbering")
-        self.numbering.setToolTip("Applies to automatic or numbered file names.")
+        self.numbering.setAccessibleName(self._tr("Track numbering"))
+        self.numbering.setToolTip(self._tr("Applies to automatic or numbered file names."))
         self._set_numbering(None)
-        row.addWidget(QLabel("File name"))
+        label = QLabel(self._tr("File name"))
+        label.setBuddy(self.filename)
+        row.addWidget(label)
         row.addWidget(self.filename, 1)
-        row.addWidget(QLabel("Numbering"))
+        label = QLabel(self._tr("Numbering"))
+        label.setBuddy(self.numbering)
+        row.addWidget(label)
         row.addWidget(self.numbering, 1)
         advanced.addLayout(row)
-        self.all_artists = QCheckBox("Use all track artists in names")
-        self.split_compilations = QCheckBox("Group by track artist instead of album artist")
+        self.all_artists = QCheckBox(self._tr("Use all track artists in names"))
+        self.split_compilations = QCheckBox(self._tr("Group by track artist instead of album artist"))
         advanced.addWidget(self.all_artists)
         advanced.addWidget(self.split_compilations)
         self.advanced_options.hide()
         layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
-        self.path_preview = QLabel("Select a track to preview its destination.")
-        self.path_preview.setAccessibleName("Planned destination")
+        self.path_preview = QLabel(self._tr("Select a track to preview its destination."))
+        self.path_preview.setAccessibleName(self._tr("Planned destination"))
         self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
         self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_preview.setWordWrap(True)
         layout.addWidget(self.path_preview)
-        note = QLabel("Audio comes from external sources, not Spotify. Playlist updates use a separate "
-                      "destination scope and never remove or replace existing audio.")
+        note = QLabel(self._tr("Audio comes from external sources, not Spotify. Playlist updates use a separate destination scope and never remove or replace existing audio."))
         note.setWordWrap(True)
         layout.addWidget(note)
-        self.authorized = QCheckBox("I have permission to download the matching audio source.")
+        self.authorized = QCheckBox(self._tr("I have permission to download the matching audio source."))
         layout.addWidget(self.authorized)
         row = QHBoxLayout()
-        self.download_button = QPushButton("Download selected track")
-        self.verify_button = QPushButton("Verify existing file")
-        self.playlist_plan_button = QPushButton("Analyze playlist")
-        self.playlist_export_button = QPushButton("Export M3U8")
-        self.playlist_select_all = QPushButton("Select all")
-        self.cancel_button = QPushButton("Cancel")
-        self.open_button = QPushButton("Open result folder")
+        self.download_button = QPushButton(self._tr("Download selected track"))
+        self.verify_button = QPushButton(self._tr("Verify existing file"))
+        self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
+        self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
+        self.playlist_select_all = QPushButton(self._tr("Select all"))
+        self.cancel_button = QPushButton(self._tr("Cancel"))
+        self.open_button = QPushButton(self._tr("Open result folder"))
         row.addWidget(self.download_button)
         row.addWidget(self.verify_button)
         row.addWidget(self.playlist_plan_button)
@@ -264,18 +281,18 @@ class MainWindow(QMainWindow):
         self.progress.hide()
         layout.addWidget(self.progress)
         self.elapsed = QLabel()
-        self.elapsed.setAccessibleName("Elapsed time")
+        self.elapsed.setAccessibleName(self._tr("Elapsed time"))
         self.elapsed.hide()
         layout.addWidget(self.elapsed)
-        self.activity = ActivityPanel(self)
+        self.activity = ActivityPanel(self, language=self._language)
         layout.addWidget(self.activity)
         queue_row = QHBoxLayout()
-        self.enqueue_button = QPushButton("Add to queue")
-        self.queue_start_button = QPushButton("Start / resume queue")
-        self.queue_clear_button = QPushButton("Clear waiting jobs")
-        self.queue_retry_button = QPushButton("Retry failed track…")
-        self.playlist_retry_button = QPushButton("Retry failed playlist track…")
-        self.playlist_retry_button.setToolTip("Analyze the same playlist with the original settings before retrying.")
+        self.enqueue_button = QPushButton(self._tr("Add to queue"))
+        self.queue_start_button = QPushButton(self._tr("Start / resume queue"))
+        self.queue_clear_button = QPushButton(self._tr("Clear waiting jobs"))
+        self.queue_retry_button = QPushButton(self._tr("Retry failed track…"))
+        self.playlist_retry_button = QPushButton(self._tr("Retry failed playlist track…"))
+        self.playlist_retry_button.setToolTip(self._tr("Analyze the same playlist with the original settings before retrying."))
         for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button,
                        self.queue_retry_button, self.playlist_retry_button):
             queue_row.addWidget(button)
@@ -284,7 +301,7 @@ class MainWindow(QMainWindow):
         self.queue_status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.queue_status)
         self.queue_list = QListWidget()
-        self.queue_list.setAccessibleName("Confirmed download jobs")
+        self.queue_list.setAccessibleName(self._tr("Confirmed download jobs"))
         self.queue_list.setMaximumHeight(84)
         layout.addWidget(self.queue_list)
         self.enqueue_button.clicked.connect(self._enqueue_selection)
@@ -295,7 +312,7 @@ class MainWindow(QMainWindow):
         self._elapsed_timer = QTimer(self)
         self._elapsed_timer.setInterval(1000)
         self._elapsed_timer.timeout.connect(self._update_elapsed)
-        self.status = QLabel("Ready. This is a development preview, not a release.")
+        self.status = QLabel(self._tr("Ready. This is a development preview, not a release."))
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -303,6 +320,10 @@ class MainWindow(QMainWindow):
         self.link.textChanged.connect(self._link_changed)
         self.preview_button.clicked.connect(self._start_preview)
         self.link.returnPressed.connect(self._start_preview)
+        self.link.setFocus()
+        self.preview_button.setShortcut(QKeySequence("Ctrl+Return"))
+        self.progress.setAccessibleName(self._tr("Operation progress"))
+        self.queue_status.setWordWrap(True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.authorized.toggled.connect(self._refresh)
         self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
@@ -329,20 +350,37 @@ class MainWindow(QMainWindow):
                     self._apply_layout(defaults["layout"])
                     self.destination.setText(defaults["destination"])
             except OSError:
-                self.status.setText("Could not read local preferences. Using defaults.")
+                self.status.setText(self._tr("Could not read local preferences. Using defaults."))
         self._refresh()
 
     def _setup_local_menu(self):
-        settings = self.menuBar().addMenu("Settings")
-        settings.addAction("Save current settings as defaults", self._save_defaults)
-        settings.addAction("Reset defaults", self._reset_defaults)
+        settings = self.menuBar().addMenu(self._tr("Settings"))
+        settings.addAction(self._tr("Save current settings as defaults"), self._save_defaults)
+        settings.addAction(self._tr("Reset defaults"), self._reset_defaults)
+        settings.addAction(self._tr("Language…"), self._choose_language)
         settings.addSeparator()
-        settings.addAction("Save personal preset…", self._save_personal_preset)
-        settings.addAction("Apply personal preset…", self._apply_personal_preset)
-        settings.addAction("Remove personal preset…", self._remove_personal_preset)
-        activity = self.menuBar().addMenu("Activity")
-        activity.addAction("View local history…", self._show_history)
-        activity.addAction("Clear local history…", self._clear_history)
+        settings.addAction(self._tr("Save personal preset…"), self._save_personal_preset)
+        settings.addAction(self._tr("Apply personal preset…"), self._apply_personal_preset)
+        settings.addAction(self._tr("Remove personal preset…"), self._remove_personal_preset)
+        activity = self.menuBar().addMenu(self._tr("Activity"))
+        activity.addAction(self._tr("View local history…"), self._show_history)
+        activity.addAction(self._tr("Clear local history…"), self._clear_history)
+
+    def _choose_language(self):
+        if self._has_work() or self._closing:
+            self._editor_message(self._tr("Finish current work before changing language."))
+            return
+        try:
+            options = ("system", "en", "it")
+            labels = [self._tr(label) for label in ("System language", "English", "Italiano")]
+            current = self._local_state.language()
+            selected, accepted = QInputDialog.getItem(self, self._tr("Language"),
+                self._tr("Choose the language for the next launch:"), labels, options.index(current), False)
+            if accepted and not self._has_work() and not self._closing:
+                self._local_state.save_language(options[labels.index(selected)])
+                self.status.setText(self._tr("Language saved. Restart SpotDesk when the current work is finished."))
+        except (ValueError, OSError) as error:
+            self._local_error(error)
 
     def _current_layout(self):
         return dict(audio_format=self.audio_format.currentData(), bitrate=self.bitrate.currentData(),
@@ -364,7 +402,12 @@ class MainWindow(QMainWindow):
         self._settings_changed()
 
     def _local_error(self, error):
-        QMessageBox.warning(self, "Local settings", str(error))
+        detail = self._tr(str(error))
+        if isinstance(error, OSError):
+            detail = self._tr("Could not save local settings. Check access to your user settings.")
+        elif self._language == "it" and detail == str(error):
+            detail = self._tr("Unexpected local setting or invalid value.")
+        QMessageBox.warning(self, self._tr("Local settings"), detail)
 
     def _save_defaults(self):
         if not self._editor_ready():
@@ -373,7 +416,7 @@ class MainWindow(QMainWindow):
             layout = self._current_layout()
             self._local_state.save_defaults(dict(destination=self.destination.text(), layout=layout))
             self._preferred_layout = layout
-            self._editor_message("Current settings saved as local defaults.")
+            self._editor_message(self._tr("Current settings saved as local defaults."))
         except (ValueError, OSError) as error:
             self._local_error(error)
 
@@ -384,37 +427,37 @@ class MainWindow(QMainWindow):
             self._local_state.clear_defaults()
             self._apply_layout(DEFAULT_LAYOUT)
             self.destination.setText(self._default_destination)
-            self._editor_message("Local defaults reset.")
+            self._editor_message(self._tr("Local defaults reset."))
         except OSError as error:
             self._local_error(error)
 
     def _save_personal_preset(self):
         if not self._editor_ready():
             return
-        name, accepted = QInputDialog.getText(self, "Save personal preset", "Preset name:")
+        name, accepted = QInputDialog.getText(self, self._tr("Save personal preset"), self._tr("Preset name:"))
         if not accepted or not self._editor_ready():
             return
         try:
             name = preset_name(name)
             existing = name in self._local_state.presets()
             if existing and QMessageBox.question(
-                self, "Replace preset?", "Replace the saved layout with the current settings?",
+                self, self._tr("Replace preset?"), self._tr("Replace the saved layout with the current settings?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
                 return
             if self._editor_ready():
                 self._local_state.save_preset(name, self._current_layout(), replace=existing)
-                self._editor_message("Personal preset saved locally.")
+                self._editor_message(self._tr("Personal preset saved locally."))
         except (ValueError, OSError) as error:
             self._local_error(error)
 
     def _choose_personal_preset(self):
         presets = self._local_state.presets()
         if not presets:
-            QMessageBox.information(self, "Personal presets", "No personal presets saved.")
+            QMessageBox.information(self, self._tr("Personal presets"), self._tr("No personal presets saved."))
             return None, None
-        name, accepted = QInputDialog.getItem(self, "Personal presets", "Choose a layout:",
+        name, accepted = QInputDialog.getItem(self, self._tr("Personal presets"), self._tr("Choose a layout:"),
                                               sorted(presets), 0, False)
         return (name, presets[name]) if accepted else (None, None)
 
@@ -430,7 +473,7 @@ class MainWindow(QMainWindow):
             ):
                 raise ValueError("This preset requires playlist context.")
             self._apply_layout(layout)
-            self._editor_message("Personal preset applied. Confirm the new destination preview before downloading.")
+            self._editor_message(self._tr("Personal preset applied. Confirm the new destination preview before downloading."))
         except (ValueError, OSError) as error:
             self._local_error(error)
 
@@ -438,7 +481,7 @@ class MainWindow(QMainWindow):
         try:
             name, _ = self._choose_personal_preset()
             if name is not None and QMessageBox.question(
-                self, "Remove preset?", "Remove this saved layout?",
+                self, self._tr("Remove preset?"), self._tr("Remove this saved layout?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) == QMessageBox.StandardButton.Yes:
@@ -453,30 +496,30 @@ class MainWindow(QMainWindow):
             self._local_error(error)
             return
         dialog = QDialog(self)
-        dialog.setWindowTitle("Local audio history")
+        dialog.setWindowTitle(self._tr("Local audio history"))
         dialog.resize(640, 380)
         layout = QVBoxLayout(dialog)
-        note = QLabel("Last 200 terminal audio operations. History does not verify that files still exist.")
+        note = QLabel(self._tr("Last 200 terminal audio operations. History does not verify that files still exist."))
         note.setWordWrap(True)
         layout.addWidget(note)
         items = QListWidget()
-        items.setAccessibleName("Local audio history")
+        items.setAccessibleName(self._tr("Local audio history"))
         items.setWordWrap(True)
         for entry in records:
-            counts = " · ".join(f"{n} {state.lower()}" for state, n in entry["counts"].items() if n)
+            counts = " · ".join(f"{n} {self._tr(state).lower()}" for state, n in entry["counts"].items() if n)
             items.addItem(f'{entry["at"][:19].replace("T", " ")} UTC · {entry["title"]} — '
-                          f'{entry["outcome"]} ({entry["seconds"]} s)\n{counts}')
+                          f'{self._tr(entry["outcome"])} ({entry["seconds"]} s)\n{counts}')
         if not records:
-            items.addItem("No local history.")
+            items.addItem(self._tr("No local history."))
         layout.addWidget(items)
-        close = QPushButton("Close")
+        close = QPushButton(self._tr("Close"))
         close.clicked.connect(dialog.accept)
         layout.addWidget(close)
         dialog.exec()
 
     def _clear_history(self):
         if QMessageBox.question(
-            self, "Clear local history?", "Remove saved activity history only? Audio files, playlists and presets are not changed.",
+            self, self._tr("Clear local history?"), self._tr("Remove saved activity history only? Audio files, playlists and presets are not changed."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes:
@@ -493,7 +536,7 @@ class MainWindow(QMainWindow):
                 self._local_state.record(summary, seconds)
             except (ValueError, OSError):
                 # A history write must never change the audio outcome.
-                self.status.setText(self.status.text() + " Local history could not be saved.")
+                self.status.setText(self.status.text() + self._tr(" Local history could not be saved."))
                 self._restore_from_tray()
 
     def _selected(self):
@@ -542,8 +585,8 @@ class MainWindow(QMainWindow):
         self.playlist_select_all.setVisible(playlist or group)
         self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked)
         self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
-        self.download_button.setText("Update selected tracks" if playlist else
-                                     "Download selected tracks" if len(selected) > 1 else "Download selected track")
+        self.download_button.setText(self._tr("Update selected tracks") if playlist else
+                                     self._tr("Download selected tracks") if len(selected) > 1 else self._tr("Download selected track"))
         if playlist:
             selected = self._selected_rows()
             planned = (self._playlist_payload is not None and self._playlist_scope is not None
@@ -556,7 +599,7 @@ class MainWindow(QMainWindow):
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if editing and not planned:
-                self.path_preview.setText("Analyze playlist to see verified files, missing tracks and conflicts.")
+                self.path_preview.setText(self._tr("Analyze playlist to see verified files, missing tracks and conflicts."))
         else:
             planned = self._selection_plan() if editing else None
             ready = planned is not None and all(not plan.conflict for plan in planned[2])
@@ -586,7 +629,7 @@ class MainWindow(QMainWindow):
             self._activity_started = monotonic()
             if self._mode == "playlist" and self._playlist_operation == "update":
                 self.progress.setRange(0, self._playlist_total)
-                self.progress.setFormat("%v / %m unique tracks processed")
+                self.progress.setFormat(self._tr("%v / %m unique tracks processed"))
                 self.progress.setValue(0)
             else:
                 self.progress.setRange(0, 0)
@@ -601,16 +644,18 @@ class MainWindow(QMainWindow):
     def _refresh_queue(self):
         active = self._queue.active
         pending = self._queue.pending
-        state = (" · process termination uncertain; restart and inspect before continuing"
-                 if self._queue_blocked else " · paused" if pending and self._queue.paused else "")
-        self.queue_status.setText(f"Queue: {int(active is not None)} active, {len(pending)} waiting{state}")
+        state = (self._tr(" · process termination uncertain; restart and inspect before continuing")
+                 if self._queue_blocked else self._tr(" · paused") if pending and self._queue.paused else "")
+        self.queue_status.setText(self._tr("Queue: {active} active, {waiting} waiting{state}",
+                                          active=int(active is not None), waiting=len(pending), state=state))
         labels = []
         for job in ((active,) if active else ()) + pending:
             payload = job.payload()
             name = (payload["playlist_name"] if job.kind == "playlist"
                     else payload["track"].get("title") or payload["track"]["url"])
             audio_format = payload["layout"]["audio_format"]
-            labels.append(f"{'Active' if job is active else 'Waiting'} · {name} · {audio_format.upper()}")
+            labels.append(self._tr("{state} · {name} · {format}", state=self._tr("Active" if job is active else "Waiting"),
+                                   name=name, format=audio_format.upper()))
         if labels != [self.queue_list.item(i).text() for i in range(self.queue_list.count())]:
             self.queue_list.clear()
             self.queue_list.addItems(labels)
@@ -633,14 +678,14 @@ class MainWindow(QMainWindow):
         try:
             self._queue.enqueue_many(kind, payloads)
         except (TypeError, ValueError):
-            self._editor_message("Could not save the confirmed job.")
+            self._editor_message(self._tr("Could not save the confirmed job."))
             return
         if self._queue.active is None:
             self._queue.pause()
         self.authorized.setChecked(False)
         count = len(payloads)
-        self._editor_message(f"Added {count} confirmed job(s). Start or resume the queue when ready."
-                             if self._queue.paused else f"Added {count} confirmed job(s) to the running queue.")
+        self._editor_message(self._tr("Added {count} confirmed job(s). Start or resume the queue when ready."
+                             if self._queue.paused else "Added {count} confirmed job(s) to the running queue.", count=count))
         self._refresh()
         return True
 
@@ -659,10 +704,10 @@ class MainWindow(QMainWindow):
             return
         payload = self._retry_job.payload()
         if QMessageBox.question(
-            self, "Confirm retry",
-            f"Retry only this failed track?\n{Path(payload['root']) / payload['relative']}\n"
+            self, self._tr("Confirm retry"),
+            self._tr("Retry only this failed track?") + f"\n{Path(payload['root']) / payload['relative']}\n"
             f"{payload['layout']['audio_format'].upper()} / {payload['bitrate']}\n"
-            "I confirm I have permission to download the matching audio source.",
+            + self._tr("I confirm I have permission to download the matching audio source."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -686,11 +731,11 @@ class MainWindow(QMainWindow):
             return
         path = Path(failure["context"]["root"]) / failure["relative"]
         if QMessageBox.question(
-            self, "Confirm playlist retry",
-            f"Retry only the failed track?\n{path}\n"
+            self, self._tr("Confirm playlist retry"),
+            self._tr("Retry only the failed track?") + f"\n{path}\n"
             f"{failure['context']['layout']['audio_format'].upper()} / {failure['context']['bitrate']}\n"
-            "Previously completed and not-attempted tracks will not be downloaded.\n"
-            "I confirm I have permission to download the matching audio source.",
+            + self._tr("Previously completed and not-attempted tracks will not be downloaded.") + "\n"
+            + self._tr("I confirm I have permission to download the matching audio source."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) != QMessageBox.StandardButton.Yes:
@@ -732,7 +777,7 @@ class MainWindow(QMainWindow):
                     raise ValueError("Confirmed path changed")
         except (ValueError, OSError, RuntimeError, TypeError, KeyError):
             self._queue.finish(job, "stale")
-            self.status.setText("Queued destination or plan changed. Preview and confirm again.")
+            self.status.setText(self._tr("Queued destination or plan changed. Preview and confirm again."))
             self._restore_from_tray()
             self._refresh()
             return
@@ -764,12 +809,12 @@ class MainWindow(QMainWindow):
             seconds = int(max(0, now - self._activity_started))
             hours, remainder = divmod(seconds, 3600)
             minutes, seconds = divmod(remainder, 60)
-            label = f"Elapsed: {hours:d}:{minutes:02d}:{seconds:02d}"
+            label = self._tr("Elapsed: {time}", time=f"{hours:d}:{minutes:02d}:{seconds:02d}")
             estimate = self._playlist_eta.remaining(now) if self._playlist_eta is not None else None
             if estimate is not None:
                 # Avoid second-by-second precision for an uncertain forecast.
                 minutes = max(1, (estimate + 59) // 60)
-                label += f" · Estimated remaining: about {minutes} min"
+                label += self._tr(" · Estimated remaining: about {minutes} min", minutes=minutes)
             self.elapsed.setText(label)
 
     def _set_bitrates(self):
@@ -777,11 +822,11 @@ class MainWindow(QMainWindow):
         self.bitrate.clear()
         rates = BITRATES[self.audio_format.currentData()]
         if rates:
-            self.bitrate.addItem("Automatic", "auto")
+            self.bitrate.addItem(self._tr("Automatic"), "auto")
             for rate in rates:
                 self.bitrate.addItem(rate[:-1] + " kbps", rate)
         else:
-            self.bitrate.addItem("Not applicable", "disable")
+            self.bitrate.addItem(self._tr("Not applicable"), "disable")
         self.bitrate.blockSignals(False)
 
     def _audio_format_changed(self):
@@ -807,7 +852,7 @@ class MainWindow(QMainWindow):
         self.preset.blockSignals(True)
         self.preset.clear()
         for value in available_presets(source_kind) if source_kind else ("auto",):
-            self.preset.addItem(PRESETS[value], value)
+            self.preset.addItem(self._tr(PRESETS[value]), value)
         self.preset.setCurrentIndex(max(0, self.preset.findData(self._preferred_layout["preset"])))
         self.preset.blockSignals(False)
         self._set_numbering(source_kind)
@@ -819,11 +864,11 @@ class MainWindow(QMainWindow):
         selected = self.numbering.currentData()
         self.numbering.blockSignals(True)
         self.numbering.clear()
-        self.numbering.addItem("Automatic", "auto")
-        self.numbering.addItem("Album track", "album")
+        self.numbering.addItem(self._tr("Automatic"), "auto")
+        self.numbering.addItem(self._tr("Album track"), "album")
         if source_kind == "playlist":
-            self.numbering.addItem("Playlist position", "playlist")
-        self.numbering.addItem("No number", "none")
+            self.numbering.addItem(self._tr("Playlist position"), "playlist")
+        self.numbering.addItem(self._tr("No number"), "none")
         self.numbering.setCurrentIndex(max(0, self.numbering.findData(selected)))
         self.numbering.blockSignals(False)
 
@@ -835,11 +880,11 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, 4)
                 self.table.takeItem(row, 5)
         if not rows or not self._source_kind or any(not 0 <= row < len(self._tracks) for row in rows):
-            self.path_preview.setText("Select a track to preview its destination.")
+            self.path_preview.setText(self._tr("Select a track to preview its destination."))
             return
         tracks = [self._tracks[row] for row in rows]
         if not self.destination.text().strip():
-            self.path_preview.setText("Choose an existing destination directory.")
+            self.path_preview.setText(self._tr("Choose an existing destination directory."))
             return
         try:
             root = Path(self.destination.text()).expanduser().resolve(strict=True)
@@ -853,23 +898,27 @@ class MainWindow(QMainWindow):
             if group:
                 for row, plan in zip(rows, plans):
                     self.table.setItem(row, 4, QTableWidgetItem(
-                        CONFLICTS.get(plan.conflict, "Destination unavailable.") if plan.conflict else "Ready"))
+                        self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")) if plan.conflict else self._tr("Ready")))
                     self.table.setItem(row, 5, QTableWidgetItem(str(plan.relative)))
             if len(plans) == 1:
                 plan = plans[0]
-                text = f"Planned destination: {root / plan.relative}"
+                text = self._tr("Planned destination: {path}", path=root / plan.relative)
                 if plan.conflict:
-                    text += "\nConflict: " + CONFLICTS.get(plan.conflict, "Destination unavailable.")
+                    text += self._tr("\nConflict: ") + self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable."))
             else:
                 conflicts = sum(bool(plan.conflict) for plan in plans)
-                text = (f"{len(plans)} selected · {conflicts} conflicts · Destination root: {root}. "
-                        "Review the relative paths in the table.")
+                text = self._tr("{count} selected · {conflicts} conflicts · Destination root: {root}. Review the relative paths in the table.",
+                                count=len(plans), conflicts=conflicts, root=root)
             self.path_preview.setText(text)
             return root, tracks, plans
         except ValueError as exc:
-            self.path_preview.setText(f"Cannot plan destination: {exc}")
+            detail = self._tr(str(exc))
+            if self._language == "it" and detail == str(exc):
+                self.path_preview.setText(self._tr("Cannot plan destination. Check the folder and naming settings."))
+            else:
+                self.path_preview.setText(self._tr("Cannot plan destination: {error}", error=detail))
         except (OSError, RuntimeError):
-            self.path_preview.setText("Cannot inspect destination directory.")
+            self.path_preview.setText(self._tr("Cannot inspect destination directory."))
 
     def _update_path_preview(self):
         planned = self._selection_plan()
@@ -909,26 +958,33 @@ class MainWindow(QMainWindow):
         self.authorized.setChecked(False)
         self._refresh()
 
+    def _tr_import_error(self, message):
+        prefix = "Invalid Spotify link on line "
+        if message.startswith(prefix) and message.endswith("."):
+            line = message[len(prefix):-1]
+            if line.isdecimal():
+                return self._tr("Invalid Spotify link on line {line}.", line=line)
+        return self._tr(message)
+
     def _import_links(self):
         if not self._editor_ready():
             return
         previous = "\n".join(self.imported_links.itemData(i) for i in range(self.imported_links.count()))
         text, accepted = QInputDialog.getMultiLineText(
-            self, "Import Spotify links", "Paste one public Spotify link per line. "
-            "Choose each imported link to preview and confirm separately.", previous)
+            self, self._tr("Import Spotify links"), self._tr("Paste one public Spotify link per line. Choose each imported link to preview and confirm separately."), previous)
         if not accepted or not self._editor_ready():
             return
         try:
             urls = normalize_spotify_links(text)
         except ValueError as exc:
-            self._editor_message(str(exc))
+            self._editor_message(self._tr_import_error(str(exc)))
             return
         self.imported_links.clear()
         for index, url in enumerate(urls, 1):
             self.imported_links.addItem(f"{index}. {url}", url)
         self.imported_links.setCurrentIndex(0)
         self.link.setText(urls[0])
-        self._editor_message(f"{len(urls)} unique links imported. Choose a link and click Preview.")
+        self._editor_message(self._tr("{count} unique links imported. Choose a link and click Preview.", count=len(urls)))
         self._refresh()
 
     def _choose_imported_link(self, index):
@@ -941,7 +997,7 @@ class MainWindow(QMainWindow):
             self._refresh()
 
     def _browse(self):
-        folder = QFileDialog.getExistingDirectory(self, "Choose destination", self.destination.text())
+        folder = QFileDialog.getExistingDirectory(self, self._tr("Choose destination"), self.destination.text())
         if folder:
             self.destination.setText(folder)
 
@@ -952,14 +1008,14 @@ class MainWindow(QMainWindow):
         try:
             url = normalize_spotify_link(self.link.text())
         except ValueError:
-            self._editor_message(ERRORS["invalid_link"])
+            self._editor_message(self._tr(ERRORS["invalid_link"]))
             return
         self._set_presets(url.split("/")[3])
         self._preview_concurrent = self._mode is not None
         self._preview_pending = True
         if not self._preview_concurrent:
             self._mode = "preview"
-        self._editor_message("Retrieving metadata…")
+        self._editor_message(self._tr("Retrieving metadata…"))
         self._refresh()
         self._preview.start(url)
 
@@ -988,13 +1044,13 @@ class MainWindow(QMainWindow):
             missing = result.get("unavailable_returned", 0)
             self._unavailable_returned = missing
             self._editor_message(
-                f"{len(self._tracks)} tracks returned; {missing} unusable returned entries. "
-                "The source may omit unavailable tracks."
+                self._tr("{count} tracks returned; {missing} unusable returned entries. The source may omit unavailable tracks.",
+                         count=len(self._tracks), missing=missing)
             )
         else:
             code = result.get("code", "unknown")
-            self._editor_message("Preview cancelled." if self._closing or result.get("event") == "cancelled"
-                                 else ERRORS.get(code, f"Preview failed ({code})."))
+            self._editor_message(self._tr("Preview cancelled.") if self._closing or result.get("event") == "cancelled"
+                                 else self._tr(ERRORS[code]) if code in ERRORS else self._tr("Preview failed ({code}).", code=code))
         self._preview_pending = False
         self._preview_concurrent = False
         # A preview needs a visible editor for review, not unattended exit.
@@ -1026,23 +1082,23 @@ class MainWindow(QMainWindow):
         if not self._editor_ready() or not self.authorized.isChecked():
             return
         if sys.platform not in ("win32", "darwin"):
-            self._editor_message("Organized publication is available only on the Windows and macOS development targets.")
+            self._editor_message(self._tr("Organized publication is available only on the Windows and macOS development targets."))
             return
         planned = self._selection_plan()
         if planned is None or any(plan.conflict for plan in planned[2]):
-            self._editor_message("Resolve the destination conflicts before downloading.")
+            self._editor_message(self._tr("Resolve the destination conflicts before downloading."))
             self._refresh()
             return
         root, tracks, plans = planned
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
-            self._editor_message("Could not confirm the destination directory.")
+            self._editor_message(self._tr("Could not confirm the destination directory."))
             self._refresh()
             return
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
-            self._editor_message(ERRORS["ffmpeg_missing"])
+            self._editor_message(self._tr(ERRORS["ffmpeg_missing"]))
             return
         audio_format, bitrate = self._audio_options()
         return [dict(authorized=True, root=str(destination.root), identity=list(destination.identity),
@@ -1067,7 +1123,7 @@ class MainWindow(QMainWindow):
         self._download.event.connect(self._download_event)
         self._download.finished.connect(self._download_finished)
         self.activity.start_single(payload["track"])
-        self.status.setText("Starting protected audio operation…")
+        self.status.setText(self._tr("Starting protected audio operation…"))
         self.authorized.setChecked(False)
         self._refresh()
         self._download.start(payload["track"]["url"], destination, payload["ffmpeg"],
@@ -1081,25 +1137,25 @@ class MainWindow(QMainWindow):
         if self._mode is not None or self._preview_pending or self._closing or not track:
             return
         if sys.platform not in ("win32", "darwin"):
-            self.status.setText("Local verification is available on the Windows and macOS development targets.")
+            self.status.setText(self._tr("Local verification is available on the Windows and macOS development targets."))
             return
         planned = self._update_path_preview()
         if planned is None or planned[1].conflict != "existing_path":
-            self.status.setText("There is no existing file to verify at this destination.")
+            self.status.setText(self._tr("There is no existing file to verify at this destination."))
             self._refresh()
             return
         if type(track.get("duration")) is not int or track["duration"] <= 0:
-            self.status.setText("Cannot verify the existing file without track duration metadata.")
+            self.status.setText(self._tr("Cannot verify the existing file without track duration metadata."))
             return
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
-            self.status.setText(ERRORS["ffmpeg_missing"])
+            self.status.setText(self._tr(ERRORS["ffmpeg_missing"]))
             return
         root, plan = planned
         try:
             destination = Destination.capture(root)
         except (ValueError, OSError, RuntimeError):
-            self.status.setText(ERRORS["verification_failed"])
+            self.status.setText(self._tr(ERRORS["verification_failed"]))
             return
         self._mode = "verify"
         self._active_plan = (destination, plan.relative)
@@ -1108,7 +1164,7 @@ class MainWindow(QMainWindow):
         self._download = DownloadProcess(self)
         self._download.finished.connect(self._verification_finished)
         self.activity.start_single(track, verification=True)
-        self.status.setText("Verifying existing audio…")
+        self.status.setText(self._tr("Verifying existing audio…"))
         self._refresh()
         self._download.start_verification(destination, plan.relative, track, ffmpeg,
                                           audio_format=plan.relative.suffix[1:])
@@ -1117,7 +1173,7 @@ class MainWindow(QMainWindow):
         reference = None
         outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "verified" and (self._cancel_requested or self._closing):
-            self.status.setText("Operation cancelled.")
+            self.status.setText(self._tr("Operation cancelled."))
         elif result.get("event") == "verified":
             try:
                 destination, expected = self._active_plan
@@ -1133,10 +1189,10 @@ class MainWindow(QMainWindow):
                 path = destination.root / actual
                 self._result = path.parent
                 reference = confirmed_result(destination, expected, actual, result["snapshot"])
-                self.status.setText(f"Skipped: existing audio verified at {path}. No download performed.")
+                self.status.setText(self._tr("Skipped: existing audio verified at {path}. No download performed.", path=path))
                 outcome = "skipped"
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
-                self.status.setText(ERRORS["verification_failed"])
+                self.status.setText(self._tr(ERRORS["verification_failed"]))
         else:
             self._show_terminal(result)
         self._download.deleteLater()
@@ -1153,14 +1209,14 @@ class MainWindow(QMainWindow):
             self._job_identity = item.get("job_identity")
         elif item.get("event") == "stage":
             label = STAGES.get(item.get("stage"), "Processing audio")
-            self.status.setText(label)
+            self.status.setText(self._tr(label))
             self.activity.stage(label)
 
     def _download_finished(self, result):
         reference = None
         outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "completed" and (self._cancel_requested or self._closing):
-            self.status.setText("Operation cancelled. No organized result was published.")
+            self.status.setText(self._tr("Operation cancelled. No organized result was published."))
         elif result.get("event") == "completed":
             try:
                 if (self._active_plan is None or not isinstance(self._job, str)
@@ -1177,19 +1233,19 @@ class MainWindow(QMainWindow):
                 self._result = path.parent
                 reference = confirmed_result(destination, relative, path.relative_to(destination.root),
                                              result["snapshot"], published=True)
-                message = f"Completed: {path}"
+                message = self._tr("Completed: {path}", path=path)
                 if retained:
-                    message += " (temporary result retained)"
+                    message += self._tr(" (temporary result retained)")
                 self.status.setText(message)
                 outcome = "completed"
             except FileExistsError:
-                self.status.setText(f"Destination conflict. Check the isolated job: {self._job}")
+                self.status.setText(self._tr("Destination conflict. Check the isolated job: {job}", job=self._job))
             except (ValueError, OSError, RuntimeError):
-                self.status.setText(f"Could not confirm organized result. Check destination and isolated job: {self._job}")
+                self.status.setText(self._tr("Could not confirm organized result. Check destination and isolated job: {job}", job=self._job))
         else:
             self._show_terminal(result)
         if self._job and (result.get("event") != "completed" or self._cancel_requested):
-            self.status.setText(self.status.text() + f" Last isolated workspace: {self._job}")
+            self.status.setText(self.status.text() + self._tr(" Last isolated workspace: {job}", job=self._job))
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
@@ -1204,11 +1260,11 @@ class MainWindow(QMainWindow):
                 or not self._tracks or self._source_kind != "playlist"):
             return
         if sys.platform not in ("win32", "darwin"):
-            self.status.setText("Playlist operations require a supported development target.")
+            self.status.setText(self._tr("Playlist operations require a supported development target."))
             return
         ffmpeg = shutil.which("ffmpeg")
         if not ffmpeg:
-            self.status.setText(ERRORS["ffmpeg_missing"])
+            self.status.setText(self._tr(ERRORS["ffmpeg_missing"]))
             return
         try:
             if not self.destination.text().strip():
@@ -1229,7 +1285,7 @@ class MainWindow(QMainWindow):
                                all_artists=self.all_artists.isChecked(),
                                split_compilations=self.split_compilations.isChecked()))
         except (ValueError, OSError, RuntimeError):
-            self.status.setText("Could not confirm the playlist or destination.")
+            self.status.setText(self._tr("Could not confirm the playlist or destination."))
             return
         self._clear_playlist_plan()
         self.authorized.setChecked(False)
@@ -1258,8 +1314,8 @@ class MainWindow(QMainWindow):
         if (self._mode is not None or self._preview_pending or self._closing or self._queue_blocked or not self.playlist_export_button.isEnabled()
                 or self._playlist_payload is None or self._playlist_scope is None):
             return
-        filename, accepted = QInputDialog.getText(self, "Export M3U8",
-                                                 "New playlist filename (existing files are preserved):",
+        filename, accepted = QInputDialog.getText(self, self._tr("Export M3U8"),
+                                                 self._tr("New playlist filename (existing files are preserved):"),
                                                  text="Playlist.m3u8")
         if not accepted:
             return
@@ -1282,9 +1338,9 @@ class MainWindow(QMainWindow):
         self._download = DownloadProcess(self)
         self._download.event.connect(self._playlist_event)
         self._download.finished.connect(self._playlist_finished)
-        self.status.setText({"plan": "Analyzing local playlist files…",
-                             "update": "Rechecking selected tracks…",
-                             "export": "Verifying playlist for export…"}[self._playlist_operation])
+        self.status.setText({"plan": self._tr("Analyzing local playlist files…"),
+                             "update": self._tr("Rechecking selected tracks…"),
+                             "export": self._tr("Verifying playlist for export…")}[self._playlist_operation])
         if self._playlist_operation == "update":
             self.activity.start_playlist(payload)
             self._playlist_retry = None
@@ -1320,9 +1376,11 @@ class MainWindow(QMainWindow):
                     raise ValueError("Invalid playlist entry")
                 entry = {key: item[key] for key in ("url", "relative", "state", "conflict")}
                 self._playlist_entries[index] = entry
-                label = {"existing": "Verified", "missing": "Missing", "conflict": "Conflict"}[entry["state"]]
+                label = {"existing": self._tr("Verified"), "missing": self._tr("Missing"), "conflict": self._tr("Conflict")}[entry["state"]]
                 if entry["conflict"]:
-                    label += ": " + entry["conflict"]
+                    label += ": " + self._tr(CONFLICTS.get(entry["conflict"],
+                        "Existing audio could not be verified." if entry["conflict"] == "previous_unverified"
+                        else "Destination unavailable."))
                 self.table.setItem(index, 4, QTableWidgetItem(label))
                 self.table.setItem(index, 5, QTableWidgetItem(str(Path(entry["relative"]))))
             elif self._playlist_operation == "update" and kind == "playlist_progress":
@@ -1338,7 +1396,7 @@ class MainWindow(QMainWindow):
                     self._job = raw
                 elif "stage" in item:
                     label = STAGES.get(item["stage"], "Processing audio")
-                    self.status.setText(label)
+                    self.status.setText(self._tr(label))
                     self.activity.stage(label)
                 else:
                     completed, skipped = item["completed"], item["skipped"]
@@ -1357,7 +1415,7 @@ class MainWindow(QMainWindow):
                         self._playlist_eta.observe(item.get("index"), self._playlist_counts, monotonic())
                         self._update_elapsed()
                     self.progress.setValue(completed + skipped)
-                    self.status.setText(f"{completed} downloaded; {skipped} verified and skipped.")
+                    self.status.setText(self._tr("{completed} downloaded; {skipped} verified and skipped.", completed=completed, skipped=skipped))
             else:
                 raise ValueError("Unexpected playlist event")
         except (ValueError, TypeError, KeyError, AttributeError):
@@ -1375,9 +1433,9 @@ class MainWindow(QMainWindow):
         if result.get("code") == "termination_failed":
             self._show_terminal(result)
         elif self._playlist_invalid:
-            self.status.setText("Invalid playlist response. Analyze again.")
+            self.status.setText(self._tr("Invalid playlist response. Analyze again."))
         elif cancelled:
-            self.status.setText("Operation cancelled. Previously published files are preserved; analyze again.")
+            self.status.setText(self._tr("Operation cancelled. Previously published files are preserved; analyze again."))
         elif result.get("event") == "playlist_done" and result.get("operation") == operation:
             try:
                 if operation == "plan":
@@ -1387,9 +1445,8 @@ class MainWindow(QMainWindow):
                     counts = {state: sum(e["state"] == state for e in self._playlist_entries)
                               for state in ("existing", "missing", "conflict")}
                     self.path_preview.setText(
-                        f'{counts["existing"]} verified · {counts["missing"]} missing · {counts["conflict"]} conflicts '
-                        "(rows, including repeats). Select tracks to update.")
-                    self.status.setText("Playlist analyzed. No files changed.")
+                        self._tr("{existing} verified · {missing} missing · {conflict} conflicts (rows, including repeats). Select tracks to update.", **counts))
+                    self.status.setText(self._tr("Playlist analyzed. No files changed."))
                     keep_plan = True
                 else:
                     payload = self._active_playlist_payload
@@ -1402,7 +1459,7 @@ class MainWindow(QMainWindow):
                             or operation == "update" and path != folder):
                         raise ValueError("Unexpected result")
                     if operation == "export":
-                        self.status.setText(f"Exported: {path}")
+                        self.status.setText(self._tr("Exported: {path}", path=path))
                         keep_plan = True
                     else:
                         completed, skipped = result["completed"], result["skipped"]
@@ -1410,12 +1467,12 @@ class MainWindow(QMainWindow):
                                 or (completed, skipped) != self._playlist_counts
                                 or completed + skipped != self._playlist_total):
                             raise ValueError("Incomplete playlist result")
-                        self.status.setText(f'Update completed: {result["completed"]} downloaded; '
-                                            f'{result["skipped"]} verified and skipped. Analyze again to refresh.')
+                        self.status.setText(self._tr("Update completed: {completed} downloaded; {skipped} verified and skipped. Analyze again to refresh.",
+                                                     completed=completed, skipped=skipped))
                     self._result = folder
                     outcome = "completed"
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
-                self.status.setText(ERRORS["playlist_failed"])
+                self.status.setText(self._tr(ERRORS["playlist_failed"]))
         else:
             self._show_terminal(result)
             if operation == "update":
@@ -1424,16 +1481,16 @@ class MainWindow(QMainWindow):
                     failure = self._playlist_retry
                     self._queue.pause()
                     self.status.setText(self.status.text() +
-                                        f" {failure['completed']} downloaded; {failure['skipped']} verified; "
-                                        f"1 failed; {failure['not_attempted']} not attempted. "
-                                        f"Failed path: {failure['relative']}")
+                                        self._tr(" {completed} downloaded; {skipped} verified; 1 failed; {not_attempted} not attempted. Failed path: {path}",
+                                                 completed=failure["completed"], skipped=failure["skipped"],
+                                                 not_attempted=failure["not_attempted"], path=failure["relative"]))
                 elif result.get("code") == "playlist_download_failed":
-                    self.status.setText("Invalid playlist failure evidence. Analyze again; retry unavailable.")
+                    self.status.setText(self._tr("Invalid playlist failure evidence. Analyze again; retry unavailable."))
                 elif type(result.get("completed")) is int:
                     self.status.setText(self.status.text() +
-                                        f' {result["completed"]} tracks recorded before the error.')
+                                        self._tr(" {completed} tracks recorded before the error.", completed=result["completed"]))
         if self._job is not None:
-            self.status.setText(self.status.text() + f" Last isolated workspace: {self._job}")
+            self.status.setText(self.status.text() + self._tr(" Last isolated workspace: {job}", job=self._job))
         self._job = None
         if not keep_plan:
             self._clear_playlist_plan()
@@ -1451,10 +1508,10 @@ class MainWindow(QMainWindow):
 
     def _show_terminal(self, result):
         if result.get("event") == "cancelled":
-            self.status.setText("Operation cancelled.")
+            self.status.setText(self._tr("Operation cancelled."))
         else:
             code = result.get("code", "unknown")
-            self.status.setText(ERRORS.get(code, f"Operation failed ({code})."))
+            self.status.setText(self._tr(ERRORS[code]) if code in ERRORS else self._tr("Operation failed ({code}).", code=code))
 
     def _idle(self):
         self._mode = None
@@ -1484,12 +1541,12 @@ class MainWindow(QMainWindow):
             self._update_elapsed()
             self._download.cancel()
         if self._mode:
-            self.status.setText("Cancelling…")
+            self.status.setText(self._tr("Cancelling…"))
 
     def _open_result(self):
         if self._result is not None and self._result.is_dir():
             if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._result))):
-                self.status.setText("Could not open the result directory.")
+                self.status.setText(self._tr("Could not open the result directory."))
 
     def _has_work(self):
         return bool(self._mode is not None or self._preview_pending
@@ -1505,8 +1562,8 @@ class MainWindow(QMainWindow):
             self._tray = QSystemTrayIcon(icon, self)
             self._tray.setToolTip("SpotDesk")
             menu = QMenu(self)
-            menu.addAction("Open SpotDesk", self._restore_from_tray)
-            menu.addAction("Quit SpotDesk", self._request_exit)
+            menu.addAction(self._tr("Open SpotDesk"), self._restore_from_tray)
+            menu.addAction(self._tr("Quit SpotDesk"), self._request_exit)
             self._tray.setContextMenu(menu)
             self._tray.activated.connect(self._tray_activated)
             self._tray.messageClicked.connect(self._restore_from_tray)
@@ -1549,7 +1606,7 @@ class MainWindow(QMainWindow):
             # No reliable notification route: show the result instead.
             self._restore_from_tray()
             return
-        self._tray.showMessage("SpotDesk", "Confirmed operations finished.",
+        self._tray.showMessage("SpotDesk", self._tr("Confirmed operations finished."),
                                QSystemTrayIcon.MessageIcon.Information, 5000)
         # Allow a brief opportunity to reopen from the notification.
         self._background_exit.start(5000)
@@ -1573,7 +1630,7 @@ class MainWindow(QMainWindow):
             return
         if self._mode is None and not self._preview_pending:
             if self._queue.pending and QMessageBox.question(
-                self, "Discard waiting jobs?", "Close SpotDesk and discard the waiting jobs?",
+                self, self._tr("Discard waiting jobs?"), self._tr("Close SpotDesk and discard the waiting jobs?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             ) != QMessageBox.StandardButton.Yes:
@@ -1586,7 +1643,7 @@ class MainWindow(QMainWindow):
             return
         event.ignore()
         if not self._closing and QMessageBox.question(
-            self, "Cancel operation?", "Cancel the active operation, discard waiting jobs and close SpotDesk?",
+            self, self._tr("Cancel operation?"), self._tr("Cancel the active operation, discard waiting jobs and close SpotDesk?"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes:
@@ -1602,6 +1659,16 @@ def run():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
-    window = MainWindow(LocalState(QSettings("SpotDesk", "SpotDesk")))
+    state = LocalState(QSettings("SpotDesk", "SpotDesk"))
+    try:
+        language = state.language()
+    except OSError:
+        language = "system"
+    language = resolve_language(language)
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+    qt_translator = QTranslator(app)
+    if language == "it" and qt_translator.load("qtbase_it", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(qt_translator)
+    window = MainWindow(state, language=language)
     window.show()
     return app.exec()
