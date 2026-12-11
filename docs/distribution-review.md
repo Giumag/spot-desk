@@ -713,3 +713,27 @@ FFmpeg stable 9.1 and Pillow stable 13.0.0 remain the reviewed candidates;
 no pins changed. The Qt native SBOM, all applicable source/notice obligations,
 Pillow/FFmpeg security gates, clean-host installer, minimum OS validation and
 physical Phase B remain unresolved. No release authorization.
+
+
+## Remaining Qt provenance check (11 December 2026)
+
+Qt's public documentation describes SBOM output specific to native build
+configuration and platform:
+https://doc.qt.io/qt-6.12/sbom.html .
+The Qt for Python 6.12 release announcement explicitly states that SBOM
+documents were not ready for that release:
+https://www.qt.io/blog/qt-for-python-release-6.12-is-here .
+This statement concerns the 6.12 launch, not proof of absence of all
+metadata in the 6.12.1 wheels. The actual reviewed 6.12.1 binding SBOMs
+contain external Qt document references (recorded above). No matching
+native documents were obtained in this follow-up. Do not equate an
+unrelated Online Installer SBOM with a wheel build unless its external
+document checksum and build identity match.
+
+Microsoft's current supported redistributable documentation includes
+Windows 10 and 11 and requires a runtime at least as recent as the
+build tools. Redistribution rights remain subject to license terms:
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+. Direct acquisition from Microsoft remains a candidate; no production
+installer pin or OS support claim is authorized from this evidence alone.
