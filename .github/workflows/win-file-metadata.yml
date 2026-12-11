@@ -1,0 +1,23 @@
+name: M13 Windows binary metadata diagnosis
+on:
+  push:
+    branches: [probe/m13-win-file-metadata]
+    paths:
+      - '.github/workflows/win-file-metadata.yml'
+      - 'tools/check_win_file_metadata.py'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m tools.check_managed_setup
+      - run: python -m tools.check_win_file_metadata
