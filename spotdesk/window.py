@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QScrollArea, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -128,7 +128,10 @@ class MainWindow(QMainWindow):
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
-        self.setCentralWidget(central)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(central)
+        self.setCentralWidget(scroll)
         intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -221,8 +224,8 @@ class MainWindow(QMainWindow):
         self.filename = QComboBox()
         self.filename.setAccessibleName(self._tr("File name pattern"))
         for value, label in (
-            ("auto", self._tr("Automatic")), ("title", self._tr("Title")), ("artist-title", self._tr("Artist – Title")),
-            ("number-title", self._tr("Number – Title")), ("number-artist-title", self._tr("Number – Artist – Title")),
+            ("auto", "Automatic"), ("title", "Title"), ("artist-title", "Artist – Title"),
+            ("number-title", "Number – Title"), ("number-artist-title", "Number – Artist – Title"),
         ):
             self.filename.addItem(self._tr(label), value)
         self.numbering = QComboBox()
@@ -319,6 +322,8 @@ class MainWindow(QMainWindow):
         self.link.returnPressed.connect(self._start_preview)
         self.link.setFocus()
         self.preview_button.setShortcut(QKeySequence("Ctrl+Return"))
+        self.progress.setAccessibleName(self._tr("Operation progress"))
+        self.queue_status.setWordWrap(True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.authorized.toggled.connect(self._refresh)
         self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
@@ -397,9 +402,12 @@ class MainWindow(QMainWindow):
         self._settings_changed()
 
     def _local_error(self, error):
-        QMessageBox.warning(self, self._tr("Local settings"),
-                            self._tr(str(error)) if isinstance(error, ValueError)
-                            else self._tr("Could not save local settings. Check access to your user settings."))
+        detail = self._tr(str(error))
+        if isinstance(error, OSError):
+            detail = self._tr("Could not save local settings. Check access to your user settings.")
+        elif self._language == "it" and detail == str(error):
+            detail = self._tr("Unexpected local setting or invalid value.")
+        QMessageBox.warning(self, self._tr("Local settings"), detail)
 
     def _save_defaults(self):
         if not self._editor_ready():
@@ -904,7 +912,11 @@ class MainWindow(QMainWindow):
             self.path_preview.setText(text)
             return root, tracks, plans
         except ValueError as exc:
-            self.path_preview.setText(self._tr("Cannot plan destination: {error}", error=self._tr(str(exc))))
+            detail = self._tr(str(exc))
+            if self._language == "it" and detail == str(exc):
+                self.path_preview.setText(self._tr("Cannot plan destination. Check the folder and naming settings."))
+            else:
+                self.path_preview.setText(self._tr("Cannot plan destination: {error}", error=detail))
         except (OSError, RuntimeError):
             self.path_preview.setText(self._tr("Cannot inspect destination directory."))
 

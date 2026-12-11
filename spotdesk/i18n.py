@@ -16,6 +16,7 @@ def translator(language):
 
 
 IT = {
+    "Operation progress": "Avanzamento operazione",
     "SpotDesk — development preview": "SpotDesk — anteprima di sviluppo",
     "Quit SpotDesk": "Esci da SpotDesk",
     "File": "File",

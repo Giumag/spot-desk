@@ -951,6 +951,8 @@ def check_italian(app, url):
         window.show()
         assert window.preview_button.text() == "Anteprima"
         assert window.link.accessibleName() == "Link Spotify"
+        assert window.progress.accessibleName() == "Avanzamento operazione"
+        assert window.centralWidget().widgetResizable()
         assert window.authorized.text().startswith("Ho il permesso")
         assert window.queue_status.text().startswith("Coda:")
         assert window.audio_format.currentData() == "mp3"
