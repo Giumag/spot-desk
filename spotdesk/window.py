@@ -21,6 +21,7 @@ from spotdesk.links import normalize_spotify_link
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
+from spotdesk.playlist_retry import failed_track, retry_index
 from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
 
 
@@ -60,6 +61,7 @@ ERRORS = {
     "playlist_busy": "Another SpotDesk playlist operation is active. Analyze again after it finishes.",
     "playlist_conflict": "Playlist destination conflict. Existing files were not replaced.",
     "playlist_failed": "Could not confirm the playlist operation. Check the destination and analyze again.",
+    "playlist_download_failed": "A playlist track failed before publication. Analyze the same playlist and settings again to retry only that track.",
     "playlist_record_failed": "Audio was published, but its playlist association could not be confirmed. Files were preserved. Analyze again before changing anything.",
 }
 
@@ -72,6 +74,7 @@ class MainWindow(QMainWindow):
         self._queue = JobQueue()
         self._queue_blocked = False
         self._retry_job = None
+        self._playlist_retry = None
         self._active_playlist_payload = None
         self._tracks = []
         self._source_kind = None
@@ -234,8 +237,10 @@ class MainWindow(QMainWindow):
         self.queue_start_button = QPushButton("Start / resume queue")
         self.queue_clear_button = QPushButton("Clear waiting jobs")
         self.queue_retry_button = QPushButton("Retry failed track…")
+        self.playlist_retry_button = QPushButton("Retry failed playlist track…")
+        self.playlist_retry_button.setToolTip("Analyze the same playlist with the original settings before retrying.")
         for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button,
-                       self.queue_retry_button):
+                       self.queue_retry_button, self.playlist_retry_button):
             queue_row.addWidget(button)
         layout.addLayout(queue_row)
         self.queue_status = QLabel()
@@ -249,6 +254,7 @@ class MainWindow(QMainWindow):
         self.queue_start_button.clicked.connect(self._resume_queue)
         self.queue_clear_button.clicked.connect(self._clear_queue)
         self.queue_retry_button.clicked.connect(self._retry_failed)
+        self.playlist_retry_button.clicked.connect(self._retry_playlist_track)
         self._elapsed_timer = QTimer(self)
         self._elapsed_timer.setInterval(1000)
         self._elapsed_timer.timeout.connect(self._update_elapsed)
@@ -354,6 +360,9 @@ class MainWindow(QMainWindow):
         self.queue_clear_button.setEnabled(bool(self._queue.pending) and not self._closing)
         self.queue_retry_button.setVisible(self._retry_job is not None)
         self.queue_retry_button.setEnabled(idle and self._retry_job is not None and not self._queue_blocked)
+        self.playlist_retry_button.setVisible(self._playlist_retry is not None)
+        self.playlist_retry_button.setEnabled(idle and not self._queue_blocked
+                                             and self._playlist_retry_index() is not None)
         self._refresh_queue()
         self.cancel_button.setEnabled((self._mode is not None or self._preview_pending) and not self._closing)
         self.open_button.setEnabled(idle and self._result is not None)
@@ -425,6 +434,7 @@ class MainWindow(QMainWindow):
             return
         # Continuing other jobs is an explicit choice, not a retry.
         self._retry_job = None
+        self._playlist_retry = None
         self._queue.resume()
         self._dispatch_next()
         self._refresh()
@@ -447,6 +457,37 @@ class MainWindow(QMainWindow):
         self._queue.resume()
         self._dispatch_next(pause_after_claim=True)
         self._refresh()
+
+    def _playlist_retry_index(self):
+        return retry_index(self._playlist_retry, self._playlist_payload,
+                           self._playlist_scope, self._playlist_entries)
+
+    def _retry_playlist_track(self):
+        if not self.playlist_retry_button.isEnabled():
+            return
+        failure = self._playlist_retry
+        index = self._playlist_retry_index()
+        if index is None:
+            return
+        path = Path(failure["context"]["root"]) / failure["relative"]
+        if QMessageBox.question(
+            self, "Confirm playlist retry",
+            f"Retry only the failed track?\n{path}\n"
+            f"{failure['context']['layout']['audio_format'].upper()} / {failure['context']['bitrate']}\n"
+            "Previously completed and not-attempted tracks will not be downloaded.\n"
+            "I confirm I have permission to download the matching audio source.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        if (self._mode is not None or self._preview_pending or self._closing or self._queue_blocked
+                or self._playlist_retry is not failure or self._playlist_retry_index() != index):
+            return
+        payload = dict(self._playlist_payload, operation="update", selected=[index],
+                       entries=self._playlist_entries, authorized=True, **self._playlist_scope)
+        # Never resume unrelated jobs on a selective retry.
+        self._queue.pause()
+        self._run_playlist(payload)
 
     def _clear_queue(self):
         self._queue.discard_pending()
@@ -492,6 +533,7 @@ class MainWindow(QMainWindow):
             self._queue_blocked = True
             self._queue.pause()
             self._retry_job = None
+            self._playlist_retry = None
         if job is not None:
             self._queue.finish(job, outcome)
             if (job.kind == "download" and outcome == "failed"
@@ -967,6 +1009,7 @@ class MainWindow(QMainWindow):
                              "update": "Rechecking selected tracks…",
                              "export": "Verifying playlist for export…"}[self._playlist_operation])
         if self._playlist_operation == "update":
+            self._playlist_retry = None
             self._clear_playlist_plan()
             self.authorized.setChecked(False)
         self._refresh()
@@ -1084,9 +1127,20 @@ class MainWindow(QMainWindow):
                 self.status.setText(ERRORS["playlist_failed"])
         else:
             self._show_terminal(result)
-            if operation == "update" and type(result.get("completed")) is int:
-                self.status.setText(self.status.text() +
-                                    f' {result["completed"]} tracks recorded before the error.')
+            if operation == "update":
+                self._playlist_retry = failed_track(self._active_playlist_payload, result, self._playlist_counts)
+                if self._playlist_retry is not None:
+                    failure = self._playlist_retry
+                    self._queue.pause()
+                    self.status.setText(self.status.text() +
+                                        f" {failure['completed']} downloaded; {failure['skipped']} verified; "
+                                        f"1 failed; {failure['not_attempted']} not attempted. "
+                                        f"Failed path: {failure['relative']}")
+                elif result.get("code") == "playlist_download_failed":
+                    self.status.setText("Invalid playlist failure evidence. Analyze again; retry unavailable.")
+                elif type(result.get("completed")) is int:
+                    self.status.setText(self.status.text() +
+                                        f' {result["completed"]} tracks recorded before the error.')
         if self._job is not None:
             self.status.setText(self.status.text() + f" Last isolated workspace: {self._job}")
         self._job = None
