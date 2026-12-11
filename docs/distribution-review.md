@@ -737,3 +737,46 @@ https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/
 https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
 . Direct acquisition from Microsoft remains a candidate; no production
 installer pin or OS support claim is authorized from this evidence alone.
+
+
+## FFmpeg filter applicability evidence (11 December 2026)
+
+Upstream still lists FFmpeg 9.1 (20 November 2026) as the current
+stable release; Pillow 13.0.0 remains stable. No release pin changed.
+https://ffmpeg.org/download.html
+https://github.com/python-pillow/Pillow/releases
+
+CVE-2026-135733 concerns insecure default binding by the opt-in zmq/azmq
+filters. The published upstream fix is commit
+d3f2940e0eac5288c040f5b04e264692b6c61cd4, confirmed by its commit
+message and changes to libavfilter/f_zmq.c and doc/filters.texi.
+https://security-tracker.debian.org/tracker/CVE-2026-135733
+https://github.com/FFmpeg/FFmpeg/commit/d3f2940e0eac5288c040f5b04e264692b6c61cd4
+
+Re-read original native candidate logs, without fetching or executing
+another binary:
+- Windows Gyan 9.1 Essentials, run 48763546287, job 149909338086:
+  ffmpeg and ffprobe configuration explicitly includes --enable-libzmq.
+- macOS Martin Riedl 9.1 build 1795207104, run 48764495693,
+  job 149912605308: neither ffmpeg nor ffprobe printed configuration
+  declares --enable-libzmq. This is not a native filter inventory.
+- Reviewed the exact spotDL v4.6.0 spotdl/utils/ffmpeg.py argument
+  builder: no filter graph by default, arbitrary ffmpeg_args only if
+  supplied. Its config defaults ffmpeg_args to None. SpotDesk's
+  download_probe.py supplies format, bitrate and verified FFmpeg path,
+  with dependency_runtime.downloader_options supplying only managed
+  yt-dlp JS runtime and FFmpeg location. The existing-audio verification
+  in duplicates.py selects the input demuxer and first audio stream,
+  whitelists pipe and emits null; no zmq/azmq invocation there.
+  https://github.com/spotDL/spotify-downloader/blob/v4.6.0/spotdl/utils/ffmpeg.py
+  https://github.com/spotDL/spotify-downloader/blob/v4.6.0/spotdl/utils/config.py
+
+These facts narrow the known CVE applicability for the ordinary SpotDesk
+conversion and verification paths; they do not prove all transitive
+yt-dlp invocations or untrusted media handling safe, or remove vulnerable
+code from Windows FFmpeg. Do not mark the CVE fixed or perform a live
+vulnerable-filter test. The next candidate must have verifiable patched
+source or verified absence of the affected component, durable provenance
+and successful native format/integration checks. Other FFmpeg native
+security issues remain separate. No real provider trial or distribution
+clearance.
