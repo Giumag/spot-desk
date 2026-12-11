@@ -1,7 +1,8 @@
 """Current/last audio operation, independent of the editable preview."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QLabel, QListWidget, QPlainTextEdit,
+    QApplication, QCheckBox, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -30,22 +31,36 @@ class ActivityPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         for widget in (self.summary, self.details, self.tracks, self.log, self.copy_log):
             layout.addWidget(widget)
+        self.open_file = QPushButton("Open selected audio")
+        self.open_folder = QPushButton("Open its folder")
+        self.open_actions = QWidget(self)
+        actions = QHBoxLayout(self.open_actions)
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.addWidget(self.open_file)
+        actions.addWidget(self.open_folder)
+        layout.insertWidget(3, self.open_actions)
+        self.open_file.clicked.connect(lambda: self._open_selected(False))
+        self.open_folder.clicked.connect(lambda: self._open_selected(True))
+        self.tracks.currentRowChanged.connect(self._refresh_open)
         self.details.toggled.connect(self._show_details)
         self._show_details(False)
         self._rows = []
+        self._results = {}
         self._position = 0
         self._current = None
         self._counts = (0, 0)
         self._running = False
         self._cancelling = False
+        self._refresh_open()
         self.hide()
 
     def _show_details(self, checked):
-        for widget in (self.tracks, self.log, self.copy_log):
+        for widget in (self.tracks, self.open_actions, self.log, self.copy_log):
             widget.setVisible(checked)
 
     def _start(self, rows, *, playlist):
         self._rows = rows
+        self._results.clear()
         self._position = 0
         self._current = None
         self._counts = (0, 0)
@@ -58,6 +73,7 @@ class ActivityPanel(QWidget):
             self.tracks.addItem(f"Track {index + 1}: {title} — Waiting")
         self.summary.setText(f"Audio activity: {len(rows)} unique track(s) waiting")
         self.log.appendPlainText(f"Audio operation started: {len(rows)} unique track(s).")
+        self._refresh_open()
         self.show()
 
     @staticmethod
@@ -93,7 +109,7 @@ class ActivityPanel(QWidget):
             # Fixed state descriptions only: no raw IPC, URLs, paths or titles.
             self.log.appendPlainText(f"Track {index + 1}: {state}")
 
-    def observe(self, index, counts):
+    def observe(self, index, counts, *, result=None):
         """Check paired start/finish events independently of timing estimates."""
         if (not self._running or not self._playlist or self._position >= len(self._rows)
                 or type(index) is not int or index != self._rows[self._position][0]):
@@ -112,6 +128,8 @@ class ActivityPanel(QWidget):
         if counts != expected:
             raise ValueError("Unexpected track completion counts")
         self._set(self._current, "Completed" if state == "missing" else "Verified and skipped")
+        if result is not None:
+            self._results[self._current] = result
         self._counts = counts
         self._position += 1
         self._current = None
@@ -127,7 +145,7 @@ class ActivityPanel(QWidget):
             if self._current is not None:
                 self._set(self._current, "Cancelling")
 
-    def finish(self, outcome, *, failed_index=None):
+    def finish(self, outcome, *, failed_index=None, result=None):
         if not self._running:
             return
         explicit_failure = (self._playlist and outcome == "failed"
@@ -136,6 +154,8 @@ class ActivityPanel(QWidget):
         if self._current is not None:
             if not self._playlist and outcome in ("completed", "skipped"):
                 state = "Completed" if outcome == "completed" else "Verified and skipped"
+                if result is not None:
+                    self._results[self._current] = result
             elif explicit_failure:
                 state = "Failed before publication"
             else:
@@ -152,3 +172,25 @@ class ActivityPanel(QWidget):
         self._current = None
         self.summary.setText(f"Last audio operation: {outcome}. Show activity details for track states.")
         self.log.appendPlainText(f"Audio operation: {outcome}.")
+        self._refresh_open()
+
+    def _refresh_open(self, *_):
+        enabled = not self._running and self.tracks.currentRow() in self._results
+        self.open_file.setEnabled(enabled)
+        self.open_folder.setEnabled(enabled)
+
+    def _open_selected(self, folder):
+        if self._running:
+            return
+        row = self.tracks.currentRow()
+        result = self._results.get(row)
+        if result is None:
+            return
+        path = result.checked_path()
+        if path is None:
+            self._results.pop(row, None)
+            self._refresh_open()
+            self.summary.setText("The selected audio changed or is no longer available. Verify it again.")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent if folder else path))):
+            self.summary.setText("Could not open the selected result.")

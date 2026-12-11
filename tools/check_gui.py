@@ -108,6 +108,17 @@ def check():
             window._download.finished.emit(verified)
             assert window.status.text().startswith("Skipped:")
             assert window.open_button.isEnabled()
+            window.activity.details.setChecked(True)
+            window.activity.tracks.setCurrentRow(0)
+            assert window.activity.open_file.isEnabled()
+            with patch("spotdesk.activity.QDesktopServices.openUrl", return_value=True) as opened:
+                window.activity.open_file.click()
+                assert Path(opened.call_args.args[0].toLocalFile()) == expected
+                expected.write_bytes(b"changed after verification")
+                window.activity.open_file.click()
+                assert opened.call_count == 1 and not window.activity.open_file.isEnabled()
+                expected.write_bytes(b"sentinel")
+            window.activity.details.setChecked(False)
             assert not window.download_button.isEnabled()
         assert expected.read_bytes() == b"sentinel"
         expected.unlink()

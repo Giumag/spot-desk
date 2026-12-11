@@ -25,6 +25,7 @@ from spotdesk.playlist_update import _valid_path
 from spotdesk.playlist_eta import PlaylistETA
 from spotdesk.playlist_retry import failed_track, retry_index
 from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
+from spotdesk.result_file import confirmed_result, playlist_result
 
 
 PRESETS = {
@@ -913,6 +914,7 @@ class MainWindow(QMainWindow):
                                           audio_format=plan.relative.suffix[1:])
 
     def _verification_finished(self, result):
+        reference = None
         outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "verified" and (self._cancel_requested or self._closing):
             self.status.setText("Operation cancelled.")
@@ -930,6 +932,7 @@ class MainWindow(QMainWindow):
                 destination.check()
                 path = destination.root / actual
                 self._result = path.parent
+                reference = confirmed_result(destination, expected, actual, result["snapshot"])
                 self.status.setText(f"Skipped: existing audio verified at {path}. No download performed.")
                 outcome = "skipped"
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
@@ -939,7 +942,7 @@ class MainWindow(QMainWindow):
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
-        self.activity.finish(outcome)
+        self.activity.finish(outcome, result=reference)
         self._finish_queued("failed", result)
         self.authorized.setChecked(False)
         self._idle()
@@ -954,6 +957,7 @@ class MainWindow(QMainWindow):
             self.activity.stage(label)
 
     def _download_finished(self, result):
+        reference = None
         outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "completed" and (self._cancel_requested or self._closing):
             self.status.setText("Operation cancelled. No organized result was published.")
@@ -971,6 +975,8 @@ class MainWindow(QMainWindow):
                                                   snapshot=result["snapshot"],
                                                   audio_format=relative.suffix[1:])
                 self._result = path.parent
+                reference = confirmed_result(destination, relative, path.relative_to(destination.root),
+                                             result["snapshot"], published=True)
                 message = f"Completed: {path}"
                 if retained:
                     message += " (temporary result retained)"
@@ -989,7 +995,7 @@ class MainWindow(QMainWindow):
         self._active_plan = None
         self._job = None
         self._job_identity = None
-        self.activity.finish(outcome)
+        self.activity.finish(outcome, result=reference)
         self._finish_queued(outcome, result)
         self._idle()
 
@@ -1141,7 +1147,11 @@ class MainWindow(QMainWindow):
                             or completed < previous_completed or skipped < previous_skipped
                             or completed + skipped > self._playlist_total):
                         raise ValueError("Invalid progress counts")
-                    self.activity.observe(item.get("index"), (completed, skipped))
+                    index = item.get("index")
+                    reference = (playlist_result(self._active_playlist_payload, index, item.get("result"))
+                                 if type(index) is int and index >= 0
+                                 and completed + skipped > previous_completed + previous_skipped else None)
+                    self.activity.observe(index, (completed, skipped), result=reference)
                     self._playlist_counts = (completed, skipped)
                     if self._playlist_eta is not None:
                         self._playlist_eta.observe(item.get("index"), self._playlist_counts, monotonic())
