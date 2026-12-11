@@ -65,6 +65,10 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn(delete, script)
         self.assertIn("CurrentUser", script)
         self.assertIn("SpotDeskLinkSHA256", script)
+        self.assertLess(script.index(r'WriteUninstaller "$INSTDIR\Uninstall.exe"'),
+                        script.index(r'File /r "payload\*"'))
+        self.assertLess(script.index('File "SpotDesk.install-marker"'),
+                        script.index(r'File /r "payload\*"'))
         self.assertNotIn("DeleteSubKeyTree", script)
         self.assertLess(script.index(ps_command(SHELL_FRESH_CHECK)), script.index(create))
         self.assertLess(script.index(ps_command(shell_registry_check(entries))),
