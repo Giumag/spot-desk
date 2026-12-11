@@ -31,6 +31,10 @@ def _download_command(track, destination, ffmpeg, *, audio_format="mp3", bitrate
             *(str(value) for value in destination.identity)]
 
 
+class TrackDownloadFailed(ValueError):
+    """Explicit child failure before any organized publication."""
+
+
 def download_one(track, destination, ffmpeg, emit, *, audio_format="mp3", bitrate=None):
     """Run a fresh child only after the parent has entered its guarded tree."""
     command = _download_command(track, destination, ffmpeg, audio_format=audio_format, bitrate=bitrate)
@@ -46,8 +50,9 @@ def download_one(track, destination, ffmpeg, emit, *, audio_format="mp3", bitrat
                 if (kind == "started" and job is None and isinstance(event.get("job"), str)
                         and _valid_stat_tuple(event.get("job_identity"), 2)):
                     job = Destination(Path(event["job"]), tuple(event["job_identity"]))
-                    if job.root.parent != destination.root or not job.root.name.startswith("spotdesk-probe-"):
-                        raise ValueError("Unexpected job path")
+                    if (job.root.parent != destination.root or not job.root.name.startswith("spotdesk-probe-")
+                            or event.get("url") != track["url"]):
+                        raise ValueError("Unexpected job path or track")
                     job.check()
                     emit("playlist_progress", workspace=str(job.root))
                 elif kind == "stage" and job is not None:
@@ -60,6 +65,12 @@ def download_one(track, destination, ffmpeg, emit, *, audio_format="mp3", bitrat
             child.kill()
             raise
         code = child.wait()
+    if (code == 1 and terminal is not None and terminal.get("event") == "error"
+            and terminal.get("code") == "download_failed" and job is not None
+            and terminal.get("job") == str(job.root)):
+        destination.check()
+        job.check()
+        raise TrackDownloadFailed("Child reported download failure in its isolated workspace")
     if (code != 0 or terminal is None or terminal.get("event") != "completed"
             or job is None or not isinstance(terminal.get("path"), str)
             or not _valid_stat_tuple(terminal.get("snapshot"), 6)):
@@ -159,8 +170,20 @@ def run_playlist(payload, output):
 
             if not _previous_absent(destination.root, entry.relative, audio_format=audio_format):
                 raise FileExistsError("Destination appeared")
-            job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit,
-                                                    audio_format=audio_format, bitrate=bitrate)
+            try:
+                job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit,
+                                                        audio_format=audio_format, bitrate=bitrate)
+            except TrackDownloadFailed:
+                # A child error cannot justify a retry if the scope or target
+                # changed, or if publication/association is uncertain.
+                scope.check()
+                if not _previous_absent(destination.root, entry.relative, audio_format=audio_format):
+                    raise FileExistsError("Destination appeared during failed download")
+                remaining = {entries[i].url for i in selected} - seen
+                emit("error", code="playlist_download_failed", completed=completed, skipped=skipped,
+                     failed_index=index, failed_url=entry.url, not_attempted=len(remaining),
+                     scope_identity=list(scope.child.identity))
+                return 1
             scope.check()
             job.check()
             source = Path(reported)
