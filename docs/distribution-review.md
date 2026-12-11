@@ -821,3 +821,53 @@ SHA-256 values returned by GitHub.
 
 These strengthen the existing mitigations; native source/provenance and
 release clearance remain open. No binaries uploaded or dependencies repinned.
+
+## Native installer diagnostic — 11 December 2026
+
+PR #41 was squash merged at 8fbfc8212b5676c03bc13f7173daccf26cf729e7.
+Native packaging run 48833593087 tested merge checkout 4ff6520490e5555fe04985fda2fd9418c31a9ad9:
+Windows job 150165734422 verified embedded icon sizes 16/24/32/48/64/128/256,
+macOS job 150165731156 verified the ICNS resource, ARM64 architecture,
+local signature and actual app Pillow exclusions. Both passed guarded
+worker smoke checks. No runtime changes or release approval.
+
+Windows per-user installer branch probe/m16-windows-installer, head
+5f17a50b4888a254d6ab0a6e358a8a78eadf61fb:
+- Initial run 48835261807 compiled and verified the installed payload and
+  Start menu shortcut but failed in the diagnostic Python script (case of
+  SYSTEMROOT in a copied environment dictionary).
+- Corrected run [48836099836](https://github.com/Giumag/spot-desk/actions/runs/48836099836),
+  job 150163164427, passed. Exact Inno Setup 7.1.1 vendor x64 compiler
+  installer, SHA-256 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0,
+  was size/hash checked and Authenticode Valid (Pyrsys B.V.). Compilation,
+  silent Italian per-user installation, all payload hashes, Start menu
+  shortcut, frozen imports and guarded worker dispatch passed. Uninstall
+  removed tracked payload and shortcut and preserved both unrelated
+  sentinel files (inside and outside the installation).
+- Generated diagnostic installer 68,375,811 bytes, SHA-256
+  83371540c05a423ce2b515e1be21217ab9a8decd2d746da2eadabd1e05a1470e.
+  No binary uploaded. Compiler setup file version output was 0.0.0.0;
+  version identity is based on the verified upstream release asset.
+- This is a disposable Windows Server 2022 runner, not clean Windows 10/11,
+  interactive standard-user acceptance, upgrade coverage or approval of
+  app-local MSVC redistribution. The diagnostic x64compatible setting
+  also permits emulation; it is not the final platform restriction.
+
+Inno Setup 7.1.1 license and README were read at the exact upstream tag:
+https://github.com/jrsoftware/issrc/blob/is-7_1_1/license.txt
+https://github.com/jrsoftware/issrc/blob/is-7_1_1/README.md
+The license permits use and redistribution subject to preserving existing
+notices and website addresses, accurate attribution and marking modifications.
+The vendor explicitly offers free non-commercial use and requests commercial
+users purchase a license:
+https://jrsoftware.org/inno-setup/donate
+https://jrsoftware.org/inno-setup/purchase
+This is consistent with the current non-commercial zero-budget project.
+The generated setup contains Setup/SetupLdr runtime code, not just SpotDesk
+files. The upstream README identifies precompiled compression components
+including LZMA decoders used by Setup and SetupLdr and 7-Zip decoder code
+used by Setup. Review actual selected runtime components and applicable
+third-party/Delphi runtime terms before production distribution; do not
+infer clearance from the main Inno license alone. Keep installer tooling
+and its notices distinct from the GPL-3.0-only combined application.
+No production compiler pin or installer release is approved.
