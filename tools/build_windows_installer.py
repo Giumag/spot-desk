@@ -259,14 +259,16 @@ def render_script(entries):
         "  StrCmp $0 0 safe_section", "  unsafe_section:",
         "  SetErrorLevel 1", "  Abort", "  safe_section:",
         "  ClearErrors", '  SetOutPath "$INSTDIR"', "  IfErrors install_failed",
-        "  SetOverwrite off", r'  File /r "payload\*"', "  IfErrors install_failed",
+        "  SetOverwrite off",
+        # Make recovery possible before extracting the application payload.
+        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
+        '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
+        r'  File /r "payload\*"', "  IfErrors install_failed",
     ]
     for p in dirs:
         lines.extend(['  CreateDirectory "$INSTDIR\\' + p + '"', "  IfErrors install_failed"])
     lines += [
         '  File "NSIS-COPYING.txt"', "  IfErrors install_failed",
-        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
-        '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
         # Check again immediately before creating any shell entries.
         "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors install_failed",
         "  StrCmp $0 0 +2", "  Goto install_failed",
@@ -279,7 +281,7 @@ def render_script(entries):
         "  ClearErrors", ps_command(SHELL_RECORD_LINK), "  IfErrors install_failed",
         "  StrCmp $0 0 +2", "  Goto install_failed",
         "  Goto install_done", "  install_failed:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Keep the folder intact and review it before retrying." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. If Uninstall.exe is available, try it before reinstalling. Changed files or unsafe entries require inspection. Do not delete unrelated files." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  install_done:",
         "SectionEnd", "Function un.onInit", "  SetShellVarContext current",
         f'  StrCmp $INSTDIR "{ROOT}" +3', "  SetErrorLevel 1", "  Abort",
