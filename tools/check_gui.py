@@ -444,6 +444,7 @@ def check():
     check_live_enqueue(app, url)
     check_multi_selection(app, url)
     check_imported_links(app, url)
+    check_playlist_eta(app)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -678,6 +679,45 @@ def check_imported_links(app, url):
         active.finished.emit({"event": "cancelled"})
         app.processEvents()
         assert start.call_count == 1 and not window._queue.pending
+    window.close()
+
+
+def check_playlist_eta(app):
+    window = MainWindow()
+    window.show()
+    tracks = [{"url": "https://open.spotify.com/track/" + letter * 22, "duration": 120}
+              for letter in "ABCDE"]
+    entries = [dict(url=track["url"], state="missing", relative=f"SpotDesk-fixture/{index}.mp3")
+               for index, track in enumerate(tracks)]
+    with tempfile.TemporaryDirectory() as root, \
+            patch("spotdesk.window.DownloadProcess.start_playlist"), \
+            patch("spotdesk.window.monotonic", return_value=100) as clock:
+        window._run_playlist(dict(operation="update", tracks=tracks, entries=entries,
+                                  selected=list(range(5)), root=root, folder="SpotDesk-fixture"))
+
+        def progress(index, completed, when):
+            clock.return_value = when
+            window._download.event.emit(dict(event="playlist_progress", index=index,
+                                             completed=completed, skipped=0))
+
+        for index in range(3):
+            progress(index, index, 100 + 50 * index)
+            progress(index, index + 1, 145 + 50 * index)
+            assert ("Estimated remaining" in window.elapsed.text()) == (index == 2)
+        assert window.progress.value() == 3 and window.progress.maximum() == 5
+        assert window.elapsed.text().endswith("Estimated remaining: about 2 min")
+        progress(3, 3, 250)
+        clock.return_value = 300
+        window._update_elapsed()
+        assert "Estimated remaining" not in window.elapsed.text()
+        progress(3, 4, 301)
+        assert window.progress.value() == 4 and "Estimated remaining" in window.elapsed.text()
+        with patch.object(window._download, "cancel"):
+            window.cancel_button.click()
+        assert "Estimated remaining" not in window.elapsed.text()
+        window._download.finished.emit({"event": "cancelled"})
+        assert window._mode is None and not window._elapsed_timer.isActive()
+        assert window._playlist_eta is None and not list(Path(root).iterdir())
     window.close()
 
 
