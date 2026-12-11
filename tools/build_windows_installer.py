@@ -140,19 +140,26 @@ def shell_values(entries):
 
 def shell_register(entries):
     return (
-        SHELL_ENTRY + SHELL_KEY + shell_values(entries) +
-        "if(-not $e -or $h.OpenSubKey($k)){throw 'Shell registration collision'};" +
-        LINK_HASH +
-        "$v['SpotDeskLinkSHA256']=$b;$r=$h.CreateSubKey($k);"
+        SHELL_KEY + shell_values(entries) +
+        "if($h.OpenSubKey($k)){throw 'Shell registration collision'};"
+        "$r=$h.CreateSubKey($k);"
         "try{foreach($n in $v.Keys){$r.SetValue($n,$v[$n],'String')}}finally{$r.Dispose()}"
     )
+
+
+SHELL_RECORD_LINK = (
+    SHELL_ENTRY + SHELL_KEY +
+    "if(-not $e){throw 'Missing shortcut'};" + LINK_HASH +
+    "$r=$h.OpenSubKey($k,$true);if(-not $r){throw 'Missing registration'};"
+    "try{$r.SetValue('SpotDeskLinkSHA256',$b,'String')}finally{$r.Dispose()}"
+)
 
 
 def shell_registry_check(entries):
     return (
         SHELL_KEY + shell_values(entries) +
         "$r=$h.OpenSubKey($k);if($r){try{"
-        "if($r.SubKeyCount -or $r.ValueCount -ne 5 -or $r.GetValue('SpotDeskLinkSHA256') -notmatch '^[A-Fa-f0-9]{64}
+        "if($r.SubKeyCount -or $r.ValueCount -ne 5 -or $r.GetValueKind('SpotDeskLinkSHA256') -ne 'String' -or $r.GetValue('SpotDeskLinkSHA256') -notmatch '^[A-Fa-f0-9]{64}
     if any(c in code for c in ('"', chr(96), '\n', '\r')):
         raise ValueError("Unexpected PowerShell quoting")
     command = (r'"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" '
@@ -265,9 +272,11 @@ def render_script(entries):
         "  StrCmp $0 0 +2", "  Goto install_failed",
         "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors install_failed",
         "  StrCmp $0 0 +2", "  Goto install_failed",
+        "  ClearErrors", ps_command(shell_register(entries)), "  IfErrors install_failed",
+        "  StrCmp $0 0 +2", "  Goto install_failed",
         r'  CreateShortCut "$SMPROGRAMS\SpotDesk.lnk" "$INSTDIR\SpotDeskProbe.exe"',
         "  IfErrors install_failed",
-        "  ClearErrors", ps_command(shell_register(entries)), "  IfErrors install_failed",
+        "  ClearErrors", ps_command(SHELL_RECORD_LINK), "  IfErrors install_failed",
         "  StrCmp $0 0 +2", "  Goto install_failed",
         "  Goto install_done", "  install_failed:",
         '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Keep the folder intact and review it before retrying." /SD IDOK',
