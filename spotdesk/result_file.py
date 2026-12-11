@@ -1,6 +1,6 @@
 """Read-only references to confirmed audio results, not authorization to write."""
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import unicodedata
 
 from spotdesk.duplicates import unchanged_existing_audio
@@ -35,8 +35,9 @@ def confirmed_result(destination, expected, actual, snapshot, *, published=False
     try:
         expected, actual = Path(expected), Path(actual)
         normalized = lambda path: tuple(unicodedata.normalize("NFC", p) for p in path.parts)
-        if (expected.anchor or actual.anchor or normalized(expected) != normalized(actual)
-                or not _valid_stat_tuple(snapshot, 6)):
+        if (expected.anchor or actual.anchor or PureWindowsPath(str(actual)).anchor
+                or not actual.parts or any(p in {".", ".."} or "\\" in p or ":" in p for p in actual.parts)
+                or normalized(expected) != normalized(actual) or not _valid_stat_tuple(snapshot, 6)):
             return None
         destination.check()
         if published:
