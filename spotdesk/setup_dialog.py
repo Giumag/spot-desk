@@ -61,7 +61,7 @@ class SetupDialog(QDialog):
         layout.addWidget(self.message)
         layout.addWidget(self.progress)
         layout.addLayout(buttons)
-        QTimer.singleShot(0, lambda: self.start(False))
+        QTimer.singleShot(0, lambda: self.start(False) if self.isVisible() else None)
 
     def start(self, download):
         if self.task is not None:
@@ -80,8 +80,11 @@ class SetupDialog(QDialog):
             return
         self.progress.setRange(0, 1000)
         self.progress.setValue(received * 1000 // total)
-        self.message.setText(self.tr_text("Downloaded {received} / {total} MB. Verifying files…",
-                                         received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}"))
+        message = self.tr_text("Downloaded {received} / {total} MB.",
+                               received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}")
+        if received == total:
+            message += " " + self.tr_text("Verifying files…")
+        self.message.setText(message)
 
     def finished_task(self):
         task = self.task
