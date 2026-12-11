@@ -21,6 +21,7 @@ from spotdesk.links import normalize_spotify_link, normalize_spotify_links
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
+from spotdesk.playlist_eta import PlaylistETA
 from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
 
 
@@ -92,6 +93,7 @@ class MainWindow(QMainWindow):
         self._playlist_operation = None
         self._playlist_total = None
         self._playlist_counts = (0, 0)
+        self._playlist_eta = None
         self._activity_started = None
         self._unavailable_returned = 0
         self._preview_pending = False
@@ -518,10 +520,17 @@ class MainWindow(QMainWindow):
 
     def _update_elapsed(self):
         if self._activity_started is not None:
-            seconds = int(max(0, monotonic() - self._activity_started))
+            now = monotonic()
+            seconds = int(max(0, now - self._activity_started))
             hours, remainder = divmod(seconds, 3600)
             minutes, seconds = divmod(remainder, 60)
-            self.elapsed.setText(f"Elapsed: {hours:d}:{minutes:02d}:{seconds:02d}")
+            label = f"Elapsed: {hours:d}:{minutes:02d}:{seconds:02d}"
+            estimate = self._playlist_eta.remaining(now) if self._playlist_eta is not None else None
+            if estimate is not None:
+                # Avoid second-by-second precision for an uncertain forecast.
+                minutes = max(1, (estimate + 59) // 60)
+                label += f" · Estimated remaining: about {minutes} min"
+            self.elapsed.setText(label)
 
     def _set_bitrates(self):
         self.bitrate.blockSignals(True)
@@ -1004,6 +1013,7 @@ class MainWindow(QMainWindow):
         self._playlist_operation = payload["operation"]
         self._active_playlist_payload = payload
         self._playlist_counts = (0, 0)
+        self._playlist_eta = PlaylistETA(payload) if self._playlist_operation == "update" else None
         self._playlist_total = (len({payload["entries"][index]["url"] for index in payload["selected"]})
                                 if self._playlist_operation == "update" else None)
         self._playlist_invalid = False
@@ -1075,15 +1085,21 @@ class MainWindow(QMainWindow):
                             or completed + skipped > self._playlist_total):
                         raise ValueError("Invalid progress counts")
                     self._playlist_counts = (completed, skipped)
+                    if self._playlist_eta is not None:
+                        self._playlist_eta.observe(item.get("index"), self._playlist_counts, monotonic())
+                        self._update_elapsed()
                     self.progress.setValue(completed + skipped)
                     self.status.setText(f"{completed} downloaded; {skipped} verified and skipped.")
             else:
                 raise ValueError("Unexpected playlist event")
         except (ValueError, TypeError, KeyError, AttributeError):
             self._playlist_invalid = True
+            self._playlist_eta = None
+            self._update_elapsed()
             self._download.cancel()
 
     def _playlist_finished(self, result):
+        self._playlist_eta = None
         operation = self._playlist_operation
         cancelled = self._cancel_requested or self._closing or result.get("event") == "cancelled"
         keep_plan = False
@@ -1175,6 +1191,8 @@ class MainWindow(QMainWindow):
             self._preview.cancel()
         elif self._mode in ("download", "verify", "playlist"):
             self._cancel_requested = True
+            self._playlist_eta = None
+            self._update_elapsed()
             self._download.cancel()
         if self._mode:
             self.status.setText("Cancelling…")
