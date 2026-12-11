@@ -19,6 +19,36 @@ def main():
     dest = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "SpotDesk"
     if os.path.lexists(dest):
         raise RuntimeError("Refusing to touch an existing installation")
+    import winreg
+
+    key_path = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SpotDesk"
+    access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+    powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    programs = Path(subprocess.check_output(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+         "[Environment]::GetFolderPath('Programs')"], text=True, timeout=30
+    ).strip())
+    if not programs.is_absolute() or not programs.is_dir():
+        raise RuntimeError("Expected current-user Programs directory")
+    link = programs / "SpotDesk.lnk"
+
+    def registry():
+        try:
+            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, access)
+        except FileNotFoundError:
+            return None
+        with key:
+            subkeys, count, _ = winreg.QueryInfoKey(key)
+            return subkeys, {name: (value, kind)
+                             for name, value, kind in (winreg.EnumValue(key, i) for i in range(count))}
+
+    def set_value(name, value):
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                            winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+    if os.path.lexists(link) or registry() is not None:
+        raise RuntimeError("Refusing to touch existing shell entries")
     with tempfile.TemporaryDirectory(prefix="spotdesk-installer-test-", dir=os.environ["RUNNER_TEMP"]) as folder:
         root = Path(folder)
         setup = root / "SpotDesk-Setup-Candidate.exe"
@@ -58,7 +88,46 @@ def main():
             raise RuntimeError("Redirected install destination not preserved")
         dest.rmdir()
         print("PASS: redirected destination rejected", flush=True)
+
+        link.write_bytes(b"unrelated shortcut")
+        result = run_setup(check=False)
+        if result.returncode == 0 or dest.exists() or link.read_bytes() != b"unrelated shortcut" or registry() is not None:
+            raise RuntimeError("Existing shortcut not preserved")
+        link.unlink()
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key_path, 0,
+                                winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY):
+            pass
+        result = run_setup(check=False)
+        if result.returncode == 0 or dest.exists() or os.path.lexists(link) or registry() != (0, {}):
+            raise RuntimeError("Existing empty registry key not preserved")
+        set_value("DisplayName", "unrelated application")
+        before = registry()
+        result = run_setup(check=False)
+        if result.returncode == 0 or dest.exists() or os.path.lexists(link) or registry() != before:
+            raise RuntimeError("Existing registry data not preserved")
+        winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER, key_path, winreg.KEY_WOW64_64KEY, 0)
+        print("PASS: existing shortcut and registry entries refused without modification", flush=True)
+
         run_setup()
+        original_link = link.read_bytes()
+        expected_registry = (0, {
+            "DisplayName": ("SpotDesk", winreg.REG_SZ),
+            "InstallLocation": (str(dest), winreg.REG_SZ),
+            "UninstallString": ('"' + str(dest / "Uninstall.exe") + '"', winreg.REG_SZ),
+            "SpotDeskOwner": (hashlib.sha256(marker_bytes(expected)).hexdigest(), winreg.REG_SZ),
+            "SpotDeskLinkSHA256": (hashlib.sha256(original_link).hexdigest().upper(), winreg.REG_SZ),
+        })
+        if registry() != expected_registry:
+            raise RuntimeError("Incorrect per-user uninstall registration")
+        link_env = os.environ.copy()
+        link_env["SPOTDESK_TEST_LINK"] = str(link)
+        target = subprocess.check_output(
+            [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+             "(New-Object -ComObject WScript.Shell).CreateShortcut($env:SPOTDESK_TEST_LINK).TargetPath"],
+            env=link_env, text=True, timeout=30).strip()
+        if Path(target) != dest / "SpotDeskProbe.exe":
+            raise RuntimeError("Incorrect Start Menu shortcut target")
+        print("PASS: current-user Start Menu target and uninstall registration verified", flush=True)
         installed = inventory(dest)
         actual = dict(installed)
         uninstall = dest / "Uninstall.exe"
@@ -124,6 +193,29 @@ def main():
             raise RuntimeError("Locked file refusal changed files")
         print("PASS: modified, locked and tampered-marker uninstall refusals", flush=True)
 
+        link.write_bytes(b"replacement user shortcut")
+        refuse_uninstall()
+        if inventory(dest) != installed or link.read_bytes() != b"replacement user shortcut" or registry() != expected_registry:
+            raise RuntimeError("Changed shortcut refusal changed data")
+        link.write_bytes(original_link)
+        set_value("DisplayName", "unrelated application")
+        before = registry()
+        refuse_uninstall()
+        if inventory(dest) != installed or registry() != before or link.read_bytes() != original_link:
+            raise RuntimeError("Changed registry refusal changed data")
+        set_value("DisplayName", "SpotDesk")
+        set_value("KeepUserData", "unrelated registry value")
+        before = registry()
+        refuse_uninstall()
+        if inventory(dest) != installed or registry() != before or link.read_bytes() != original_link:
+            raise RuntimeError("Foreign registry value refusal changed data")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                            winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as key:
+            winreg.DeleteValue(key, "KeepUserData")
+        if registry() != expected_registry:
+            raise RuntimeError("Registry test restoration failed")
+        print("PASS: changed shortcut and changed/foreign registry values refused", flush=True)
+
         # A missing known file is permitted during retry after partial removal.
         app.unlink()
         nested = dest / "_internal/keep-user-data.txt"
@@ -146,6 +238,8 @@ def main():
             raise RuntimeError("Uninstall or original payload verification failed")
         if sentinel.read_bytes() != b"external data":
             raise RuntimeError("Outside data changed")
+        if os.path.lexists(link) or registry() is not None:
+            raise RuntimeError("Owned shell entries were not removed")
         print("PASS: fixed-folder NSIS candidate installed exact payload and uninstalled conservatively", flush=True)
 
 
