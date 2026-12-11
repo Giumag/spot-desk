@@ -1,0 +1,52 @@
+name: MSVC vendor prerequisite evidence (Windows only)
+on:
+  push:
+    branches: [probe/m16-msvc-vendor-evidence]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Inspect official x64 redistributable without executing it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://aka.ms/vc14/vc_redist.x64.exe'
+          $path = Join-Path $env:RUNNER_TEMP 'vc_redist.x64.exe'
+          try {
+            $final = curl.exe --fail --silent --show-error --location --max-redirs 5 --connect-timeout 20 --max-time 180 --proto '=https' --proto-redir '=https' --max-filesize 67108864 --output $path --write-out '%{url_effective}' $url
+            if ($LASTEXITCODE -ne 0) { throw 'Vendor download failed' }
+            $uri = [uri]$final
+            if ($uri.Scheme -ne 'https' -or $uri.Host -notin @('aka.ms','download.visualstudio.microsoft.com','download.microsoft.com')) {
+              throw "Unexpected vendor download host: $($uri.Host)"
+            }
+            $file = Get-Item -LiteralPath $path
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            $v = $file.VersionInfo
+            $version = [version]::new($v.FileMajorPart,$v.FileMinorPart,$v.FileBuildPart,$v.FilePrivatePart)
+            [ordered]@{
+              source = $url
+              final_host = $uri.Host
+              final_url_path = $uri.GetLeftPart([System.UriPartial]::Path)
+              bytes = $file.Length
+              sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+              file_version = $version.ToString()
+              product_version = $v.ProductVersion
+              product = $v.ProductName
+              signature_status = $sig.Status.ToString()
+              signer = $sig.SignerCertificate.Subject
+              signer_thumbprint = $sig.SignerCertificate.Thumbprint
+              timestamp_signer = $sig.TimeStamperCertificate.Subject
+              previous_tested_system_runtime = '14.52.37029.0'
+              highest_observed_local_runtime = '14.51.36247.0'
+            } | ConvertTo-Json
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+              throw 'Authenticode publisher validation failed'
+            }
+            if ($version -lt [version]'14.51.36247.0') { throw 'Vendor package version is below observed local runtime version' }
+            Write-Host 'PASS: vendor package identity and Authenticode evidence; installer was not executed.'
+          } finally {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+          }
