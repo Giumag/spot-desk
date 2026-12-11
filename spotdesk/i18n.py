@@ -27,6 +27,7 @@ IT = {
     "SpotDesk update": "Aggiornamento SpotDesk",
     "Open the official GitHub release to review and download it manually.": "Apri la release ufficiale su GitHub per consultarla e scaricarla manualmente.",
     "Open GitHub release": "Apri release GitHub",
+    "Could not open the official release page.": "Impossibile aprire la pagina ufficiale della release.",
     "SpotDesk setup": "Configurazione di SpotDesk",
     "Checking local dependencies…": "Verifica delle dipendenze locali…",
     "Install dependencies": "Installa dipendenze",

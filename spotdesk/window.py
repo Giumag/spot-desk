@@ -393,7 +393,8 @@ class MainWindow(QMainWindow):
         notice.addButton(QMessageBox.StandardButton.Close)
         notice.exec()
         if notice.clickedButton() is visit:
-            QDesktopServices.openUrl(QUrl(release.url))
+            if not QDesktopServices.openUrl(QUrl(release.url)):
+                self.status.setText(self._tr("Could not open the official release page."))
 
     def _setup_local_menu(self):
         settings = self.menuBar().addMenu(self._tr("Settings"))
