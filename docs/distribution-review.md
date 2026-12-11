@@ -901,3 +901,92 @@ LGPL/CPL linking exception (distinct from the modern public-domain decoder).
 Native application security/provenance, MSVC rights, corresponding source,
 notices and physical acceptance remain release gates. No public binary or
 live-provider trial is authorized.
+
+
+### Exact Qt native SBOM correlation (11 December 2026)
+
+[Run 48844612652](https://github.com/Giumag/spot-desk/actions/runs/48844612652)
+on probe/m16-qt-native-sbom at eb19b3fb79725ac40fb27778653757385bed3071
+passed on both matrix entries (Windows job 150193472978; macOS job
+150193472398). This is an upstream archive inspection, not an application
+rebuild. The native SPDX documents were retrieved from the official Qt
+online installer repository and matched to the four external-document
+SHA-1 references already identified in the hash-locked PySide6 wheels.
+The downloaded text-only artifact ZIPs were independently opened,
+CRC checked and SHA-256 verified.
+
+| Target | Module | External document SHA-1 | Retrieved document SHA-256 |
+| --- | --- | --- | --- |
+| Windows x64 | qtbase | 8c005e709e0bdb92e1bb0f0d78c1859853b1a342 | bdf74711244d6a6771e5971952caabee9b16a62d066b7493545e977cf1982474 |
+| Windows x64 | qtsvg | 3592234ab66664c49b22a4747e745bea7dbb2a1f | 712c9e44a4974a843e3458538943d9cc21e9bc8d0bd7b355f9e4e9d721b1463a |
+| macOS ARM64 | qtbase | 65290f9dfa9c6970efb2a47e7ee84d54615d499b | 6be4de3c2f27ec8837bb9195353a8c12f264d51a6a261449a96e67bcf31f0e73 |
+| macOS ARM64 | qtsvg | 5656724a4de17501735c7385759721435edc57f6 | d1eb6efbc0b28f34fe1288170aa694d8ae217aa0a07a96f5f8bc3b0d0183e2d5 |
+
+Reproducible retrieval coordinates (each archive contains
+sbom/qtbase-6.12.1.spdx or sbom/qtsvg-6.12.1.spdx respectively):
+
+- Windows index:
+  https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/
+  package qt.qt6.6121.win64_msvc2022_64, version 6.12.1-0-202611180427.
+  Archive suffixes qtbase-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z
+  and qtsvg-Windows-Windows_11_24H2-MSVC2022-Windows-Windows_11_24H2-X86_64.7z;
+  SHA-256 respectively 7e96dac9569f350c4e328be9f4a53ed18175ebfeec3e997cdd16832582ceb71e
+  and a45551f4e5876ad1b2cd8d969967f78f5040f3c31cf9991892a3da130b8ee739.
+- macOS index:
+  https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121/
+  package qt.qt6.6121.clang_64, version 6.12.1-0-202611180803.
+  Archive suffixes qtbase-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64.7z
+  and qtsvg-MacOS-MacOS_26-Clang-MacOS-MacOS_26-X86_64-ARM64.7z;
+  SHA-256 respectively e62976c77ce878b1aa04eac204a5e77eafe08cba7aae7fbf545f00b7df12978c
+  and ea786535052c13deea2a54124572df363a5c29d4de0908995f13ce2130df3860.
+
+The corresponding upstream module commits are qtbase
+5af1a37e31a869cd6eb8a73d82e2c71a450e6634 and qtsvg
+ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00. The exact document availability
+gap for these two modules on both platforms is resolved.
+
+All four complete SPDX texts contain zero case-insensitive Brotli matches.
+The Qt Network DEPENDS_ON relationships identify Core, PlatformModuleInternal,
+zlib and public suffix data/libpsl on Windows; macOS additionally identifies
+system resolver and GSSAPI dependencies. The bundled FreeType 2.15.0
+relationships identify zlib, libpng and font attribution records, not Brotli.
+This independently corroborates the existing Qt binary/HTTP mitigation
+evidence. It is not a proof of absence of every vulnerable component.
+For example, the qtbase inventory includes bundled PCRE2 10.49, FreeType
+2.15.0 (FTL OR GPL-2.0-only) and HarfBuzz 15.1.0; Windows identifies bundled
+zlib 1.4 while macOS identifies system WrapZLIB 1.2.12 with license NOASSERTION.
+The SDK also lists components not necessarily shipped by SpotDesk; correlate
+with the actual frozen file/linked-code inventory before selecting notices
+and source. Do not treat source download locations as complete corresponding
+source or a blanket license clearance. Qt imageformats, other native
+dependencies, source/build material, notices and security review remain open.
+
+Text artifact ZIP SHA-256:
+Windows (16554174467) 4c909d68db38cbe1bca5942a867767aa5f492bd293438349b6b013cee6cb5ecb;
+macOS (16554384368) cb0af47ece3cbbae4ee7d5d05ac4686945d4268b2cf6061f9c44aeec240cf2a8.
+The CI artifacts expire; use the recorded upstream coordinates and hashes
+rather than assuming permanent artifact availability.
+
+### MSVC vendor terms follow-up (11 December 2026)
+
+The conservative candidate remains central Microsoft runtime provisioning,
+not redistribution of app-local proprietary DLLs. The GNU GPL FAQ
+(https://www.gnu.org/licenses/gpl-faq.html#WindowsRuntimeAndGPL) addresses
+dynamic linking to the Windows runtime as a system library and advises
+against distributing the DLLs with the program. Microsoft redistribution
+permissions remain a separate question:
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+
+On probe/m16-msvc-license-terms, the vendor DOCX retrieval failed with HTTP
+404 ([48844379561](https://github.com/Giumag/spot-desk/actions/runs/48844379561)).
+The follow-up read-only extraction at cbb4d4c1e2858e3be47b9c207e9c544911ce2bae
+([48844764427](https://github.com/Giumag/spot-desk/actions/runs/48844764427),
+job 150194014851) verified the previously recorded exact 18,863,152-byte
+Microsoft-signed redistributable and its SHA-256; WiX dark extracted its
+attached MSI/CAB packages and bootstrapper UX metadata, but no embedded RTF
+was found. The job failed its license-evidence assertion. Neither job
+establishes permission to redistribute, install silently, or accept terms
+for a user. No vendor executable was run, no runtime installed and no
+SpotDesk package rebuilt. Inspect the bootstrapper license URL metadata
+or obtain authoritative end-user terms before choosing a prerequisite
+workflow; do not repeat the same RTF assumption.
