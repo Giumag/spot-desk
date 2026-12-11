@@ -6,11 +6,11 @@ from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QStandardPaths, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QMenu, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -89,6 +89,20 @@ class MainWindow(QMainWindow):
         self._cancel_requested = False
         self._result = None
         self._closing = False
+        self._explicit_exit = False
+        self._background = False
+        self._tray = None
+        self._background_watch = QTimer(self)
+        self._background_watch.setInterval(1000)
+        self._background_watch.timeout.connect(self._check_tray)
+        self._background_exit = QTimer(self)
+        self._background_exit.setSingleShot(True)
+        self._background_exit.timeout.connect(self._exit_after_notice)
+        quit_action = QAction("Quit SpotDesk", self)
+        quit_action.setMenuRole(QAction.MenuRole.QuitRole)
+        quit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        quit_action.triggered.connect(self._request_exit)
+        self.menuBar().addMenu("File").addAction(quit_action)
         self._playlist_state_dir = Path(QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.GenericDataLocation)) / "SpotDesk" / "playlists"
         self._playlist_payload = None
@@ -542,6 +556,7 @@ class MainWindow(QMainWindow):
         except (ValueError, OSError, RuntimeError, TypeError, KeyError):
             self._queue.finish(job, "stale")
             self.status.setText("Queued destination or plan changed. Preview and confirm again.")
+            self._restore_from_tray()
             self._refresh()
             return
         if job.kind == "playlist":
@@ -563,6 +578,8 @@ class MainWindow(QMainWindow):
             if (job.kind == "download" and outcome == "failed"
                     and result.get("event") == "error" and result.get("code") == "download_failed"):
                 self._retry_job = job
+        if outcome != "completed" or self._queue_blocked:
+            self._restore_from_tray()
 
     def _update_elapsed(self):
         if self._activity_started is not None:
@@ -799,6 +816,8 @@ class MainWindow(QMainWindow):
                                  else ERRORS.get(code, f"Preview failed ({code})."))
         self._preview_pending = False
         self._preview_concurrent = False
+        # A preview needs a visible editor for review, not unattended exit.
+        self._restore_from_tray()
         if self._mode in (None, "preview"):
             self._idle()
         else:
@@ -1263,8 +1282,13 @@ class MainWindow(QMainWindow):
             return
         if self._closing:
             QTimer.singleShot(0, self.close)
-        elif self._queue.pending and not self._queue.paused:
+        elif self._queue.pending and not self._queue.paused and not self._queue_blocked:
             QTimer.singleShot(0, self._dispatch_next)
+        elif self._background:
+            if self._queue.pending or self._queue_blocked:
+                self._restore_from_tray()
+            else:
+                self._notify_and_exit()
 
     def _cancel(self):
         if self._queue.active is not None or self._queue.pending:
@@ -1286,7 +1310,86 @@ class MainWindow(QMainWindow):
             if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._result))):
                 self.status.setText("Could not open the result directory.")
 
+    def _has_work(self):
+        return bool(self._mode is not None or self._preview_pending
+                    or self._queue.active is not None or self._queue.pending)
+
+    def _hide_in_background(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return False
+        if self._tray is None:
+            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            if icon.isNull():
+                return False
+            self._tray = QSystemTrayIcon(icon, self)
+            self._tray.setToolTip("SpotDesk")
+            menu = QMenu(self)
+            menu.addAction("Open SpotDesk", self._restore_from_tray)
+            menu.addAction("Quit SpotDesk", self._request_exit)
+            self._tray.setContextMenu(menu)
+            self._tray.activated.connect(self._tray_activated)
+            self._tray.messageClicked.connect(self._restore_from_tray)
+        self._tray.show()
+        self._background = True
+        self._background_watch.start()
+        self.hide()
+        return True
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
+                      QSystemTrayIcon.ActivationReason.DoubleClick):
+            self._restore_from_tray()
+
+    def _stop_background(self):
+        self._background = False
+        self._background_watch.stop()
+        self._background_exit.stop()
+        if self._tray is not None:
+            self._tray.hide()
+
+    def _restore_from_tray(self):
+        if not self._background:
+            return
+        self._stop_background()
+        self.show()
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _check_tray(self):
+        if self._background and not QSystemTrayIcon.isSystemTrayAvailable():
+            self._restore_from_tray()
+
+    def _notify_and_exit(self):
+        if self._has_work() or not self._background:
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable() or not QSystemTrayIcon.supportsMessages():
+            # No reliable notification route: show the result instead.
+            self._restore_from_tray()
+            return
+        self._tray.showMessage("SpotDesk", "Confirmed operations finished.",
+                               QSystemTrayIcon.MessageIcon.Information, 5000)
+        # Allow a brief opportunity to reopen from the notification.
+        self._background_exit.start(5000)
+
+    def _exit_after_notice(self):
+        if self._background and not self._has_work() and self.close():
+            QApplication.quit()
+
+    def _request_exit(self):
+        self._restore_from_tray()
+        self._explicit_exit = True
+        try:
+            self.close()
+        finally:
+            self._explicit_exit = False
+
     def closeEvent(self, event):
+        if (not self._closing and not self._explicit_exit and self._has_work()
+                and self._hide_in_background()):
+            event.ignore()
+            return
         if self._mode is None and not self._preview_pending:
             if self._queue.pending and QMessageBox.question(
                 self, "Discard waiting jobs?", "Close SpotDesk and discard the waiting jobs?",
@@ -1297,6 +1400,7 @@ class MainWindow(QMainWindow):
                 return
             self._queue.pause()
             self._queue.discard_pending()
+            self._stop_background()
             event.accept()
             return
         event.ignore()
