@@ -459,6 +459,7 @@ def check():
     check_track_activity(app)
     check_background(app)
     check_local_state(app, url)
+    check_default_destination(app, url)
     check_italian(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
@@ -938,6 +939,79 @@ def check_local_state(app, url):
         assert store().defaults() is None and other.audio_format.currentData() == "mp3"
         other.close()
     print("PASS: local defaults, context-safe personal presets and terminal history (isolated settings).")
+
+
+def check_default_destination(app, url):
+    from PySide6.QtCore import QStandardPaths
+
+    with tempfile.TemporaryDirectory() as root:
+        music = Path(root) / "Musica"
+        music.mkdir()
+        expected = music.resolve() / "SpotDesk"
+        with patch.object(QStandardPaths, "writableLocation", return_value=str(music)):
+            window = MainWindow()
+            window.show()
+            app.processEvents()
+            assert Path(window.destination.text()) == expected
+            assert window.create_destination.isVisible()
+            assert not expected.exists()
+            with patch.object(window._preview, "start"):
+                window.link.setText(url)
+                window.preview_button.click()
+                window._preview.finished.emit({"event": "preview", "tracks": [
+                    {"url": url, "title": "Synthetic track", "artists": ["Fixture"], "duration": 120}
+                ], "unavailable_returned": 0})
+            assert not expected.exists()
+            assert "Create the default destination" in window.path_preview.text()
+            window.authorized.setChecked(True)
+            assert not window.download_button.isEnabled()
+            window.create_destination.click()
+            assert expected.is_dir() and not list(expected.iterdir())
+            assert not window.create_destination.isVisible()
+            assert not window.authorized.isChecked()
+            assert window.path_preview.text().endswith(str(expected / "Fixture - Synthetic track.mp3"))
+            window.close()
+
+            other = MainWindow()
+            other.show()
+            assert Path(other.destination.text()) == expected
+            assert not other.create_destination.isVisible()
+            other.close()
+
+        # A conflicting file must not be overwritten or treated as a directory.
+        expected.rmdir()
+        expected.write_bytes(b"untouched")
+        with patch.object(QStandardPaths, "writableLocation", return_value=str(music)):
+            conflict = MainWindow()
+            conflict.show()
+            assert not conflict.create_destination.isVisible()
+            try:
+                conflict._destination_root()
+            except (ValueError, OSError):
+                pass
+            else:
+                raise AssertionError("A conflicting file was accepted")
+            conflict._create_default_destination()
+            assert expected.read_bytes() == b"untouched"
+            conflict.close()
+        expected.unlink()
+
+        # If the original Music directory was replaced, do not create the child.
+        with patch.object(QStandardPaths, "writableLocation", return_value=str(music)):
+            changed = MainWindow()
+            changed.show()
+            music.rename(music.with_name("Original"))
+            music.mkdir()
+            changed._create_default_destination()
+            assert not expected.exists()
+            changed.close()
+
+        with patch.object(QStandardPaths, "writableLocation", return_value=""):
+            fallback = MainWindow()
+            assert Path(fallback.destination.text()) == Path.home()
+            assert not fallback.create_destination.isVisible()
+            fallback.close()
+    print("PASS: native Music default, explicit exclusive creation, preview and conflict safety.")
 
 
 def check_italian(app, url):
