@@ -10,7 +10,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QScrollArea, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QScrollArea, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -81,7 +81,7 @@ class MainWindow(QMainWindow):
         self._tr = translator(self._language)
         self._preferred_layout = dict(DEFAULT_LAYOUT)
         self.setWindowTitle(self._tr("SpotDesk — development preview"))
-        self.resize(800, 570)
+        self.resize(800, 600)
         self._queue = JobQueue()
         self._queue_blocked = False
         self._retry_job = None
@@ -138,11 +138,33 @@ class MainWindow(QMainWindow):
         self._preview.finished.connect(self._preview_finished)
 
         central = QWidget(self)
-        layout = QVBoxLayout(central)
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(central)
-        self.setCentralWidget(scroll)
+        outer = QVBoxLayout(central)
+        self.tabs = QTabWidget(central)
+        self.tabs.setAccessibleName(self._tr("Main sections"))
+        outer.addWidget(self.tabs, 1)
+        self.setCentralWidget(central)
+
+        download_page = QWidget()
+        layout = QVBoxLayout(download_page)
+        layout.setSpacing(6)
+        self.download_scroll = QScrollArea()
+        self.download_scroll.setWidgetResizable(True)
+        self.download_scroll.setWidget(download_page)
+        self.tabs.addTab(self.download_scroll, self._tr("Download"))
+
+        activity_page = QWidget()
+        activity_layout = QVBoxLayout(activity_page)
+        self.activity_scroll = QScrollArea()
+        self.activity_scroll.setWidgetResizable(True)
+        self.activity_scroll.setWidget(activity_page)
+        self.tabs.addTab(self.activity_scroll, self._tr("Activity"))
+
+        settings_page = QWidget()
+        settings_layout = QVBoxLayout(settings_page)
+        self.settings_scroll = QScrollArea()
+        self.settings_scroll.setWidgetResizable(True)
+        self.settings_scroll.setWidget(settings_page)
+        self.tabs.addTab(self.settings_scroll, self._tr("Settings"))
         intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -184,6 +206,7 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setAccessibleName(self._tr("Previewed tracks"))
+        self.table.setMinimumHeight(100)
         layout.addWidget(self.table, 1)
 
         row = QHBoxLayout()
@@ -275,11 +298,9 @@ class MainWindow(QMainWindow):
         self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_preview.setWordWrap(True)
         layout.addWidget(self.path_preview)
-        note = QLabel(self._tr("Audio comes from external sources, not Spotify. Playlist updates use a separate destination scope and never remove or replace existing audio."))
+        note = QLabel(self._tr("Audio comes from external sources, not Spotify. By choosing Download or Add to queue, you confirm you have permission to download the matching audio source. Playlist updates use a separate destination scope and never remove or replace existing audio."))
         note.setWordWrap(True)
         layout.addWidget(note)
-        self.authorized = QCheckBox(self._tr("I have permission to download the matching audio source."))
-        layout.addWidget(self.authorized)
         row = QHBoxLayout()
         self.download_button = QPushButton(self._tr("Download selected track"))
         self.verify_button = QPushButton(self._tr("Verify existing file"))
@@ -293,38 +314,65 @@ class MainWindow(QMainWindow):
         row.addWidget(self.playlist_plan_button)
         row.addWidget(self.playlist_export_button)
         row.addWidget(self.playlist_select_all)
-        row.addWidget(self.cancel_button)
-        row.addStretch()
-        row.addWidget(self.open_button)
+        self.enqueue_button = QPushButton(self._tr("Add to queue"))
+        row.addWidget(self.enqueue_button)
         layout.addLayout(row)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.hide()
-        layout.addWidget(self.progress)
+        outer.addWidget(self.progress)
         self.elapsed = QLabel()
         self.elapsed.setAccessibleName(self._tr("Elapsed time"))
         self.elapsed.hide()
-        layout.addWidget(self.elapsed)
+        outer.addWidget(self.elapsed)
         self.activity = ActivityPanel(self, language=self._language)
-        layout.addWidget(self.activity)
+        activity_layout.addWidget(self.activity)
         queue_row = QHBoxLayout()
-        self.enqueue_button = QPushButton(self._tr("Add to queue"))
         self.queue_start_button = QPushButton(self._tr("Start / resume queue"))
         self.queue_clear_button = QPushButton(self._tr("Clear waiting jobs"))
         self.queue_retry_button = QPushButton(self._tr("Retry failed track…"))
         self.playlist_retry_button = QPushButton(self._tr("Retry failed playlist track…"))
         self.playlist_retry_button.setToolTip(self._tr("Analyze the same playlist with the original settings before retrying."))
-        for button in (self.enqueue_button, self.queue_start_button, self.queue_clear_button,
+        for button in (self.queue_start_button, self.queue_clear_button,
                        self.queue_retry_button, self.playlist_retry_button):
             queue_row.addWidget(button)
-        layout.addLayout(queue_row)
+        activity_layout.addLayout(queue_row)
         self.queue_status = QLabel()
         self.queue_status.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.queue_status)
+        activity_layout.addWidget(self.queue_status)
         self.queue_list = QListWidget()
         self.queue_list.setAccessibleName(self._tr("Confirmed download jobs"))
         self.queue_list.setMaximumHeight(84)
-        layout.addWidget(self.queue_list)
+        activity_layout.addWidget(self.queue_list)
+        if self._local_state is not None:
+            for label, handler in (("View local history…", self._show_history),
+                                   ("Clear local history…", self._clear_history)):
+                button = QPushButton(self._tr(label))
+                button.clicked.connect(handler)
+                activity_layout.addWidget(button)
+        activity_layout.addStretch(1)
+
+        if self._local_state is not None:
+            settings_note = QLabel(self._tr("Configure the next download in Download. Save those settings here to reuse them."))
+            settings_note.setWordWrap(True)
+            settings_layout.addWidget(settings_note)
+            for label, handler in (
+                ("Save current settings as defaults", self._save_defaults),
+                ("Reset defaults", self._reset_defaults),
+                ("Language…", self._choose_language),
+                ("Save personal preset…", self._save_personal_preset),
+                ("Apply personal preset…", self._apply_personal_preset),
+                ("Remove personal preset…", self._remove_personal_preset),
+            ):
+                button = QPushButton(self._tr(label))
+                button.clicked.connect(handler)
+                settings_layout.addWidget(button)
+        update_button = QPushButton(self._update_action.text())
+        update_button.clicked.connect(self._update_action.trigger)
+        self._update_action.changed.connect(lambda: update_button.setEnabled(self._update_action.isEnabled()))
+        settings_layout.addWidget(update_button)
+        settings_layout.addWidget(QLabel(self._tr("Version: {version}", version=__version__)))
+        settings_layout.addStretch(1)
         self.enqueue_button.clicked.connect(self._enqueue_selection)
         self.queue_start_button.clicked.connect(self._resume_queue)
         self.queue_clear_button.clicked.connect(self._clear_queue)
@@ -337,7 +385,12 @@ class MainWindow(QMainWindow):
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.status)
+        outer.addWidget(self.status)
+        footer = QHBoxLayout()
+        footer.addWidget(self.cancel_button)
+        footer.addStretch(1)
+        footer.addWidget(self.open_button)
+        outer.addLayout(footer)
         self.link.textChanged.connect(self._link_changed)
         self.preview_button.clicked.connect(self._start_preview)
         self.link.returnPressed.connect(self._start_preview)
@@ -346,7 +399,6 @@ class MainWindow(QMainWindow):
         self.progress.setAccessibleName(self._tr("Operation progress"))
         self.queue_status.setWordWrap(True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
-        self.authorized.toggled.connect(self._refresh)
         self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
         self.bitrate.currentIndexChanged.connect(self._audio_settings_changed)
         self.destination.textChanged.connect(self._settings_changed)
@@ -452,7 +504,6 @@ class MainWindow(QMainWindow):
         self.split_compilations.setChecked(layout["split_compilations"])
         self.preset.setCurrentIndex(max(0, self.preset.findData(layout["preset"])))
         self.numbering.setCurrentIndex(max(0, self.numbering.findData(layout["numbering"])))
-        self.authorized.setChecked(False)
         self._settings_changed()
 
     def _local_error(self, error):
@@ -667,11 +718,10 @@ class MainWindow(QMainWindow):
             self.playlist_export_button.setEnabled(False)
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
-        self.authorized.setEnabled(editing and has_tracks)
-        confirmed = editing and ready and self.authorized.isChecked() and not self._queue_blocked
-        self.download_button.setEnabled(idle and confirmed and not self._queue.pending)
+        can_confirm = editing and ready and not self._queue_blocked
+        self.download_button.setEnabled(idle and can_confirm and not self._queue.pending)
         # A playlist requires separate protected analysis; other selections use read-only planning.
-        self.enqueue_button.setEnabled(confirmed and (idle or not playlist))
+        self.enqueue_button.setEnabled(can_confirm and (idle or not playlist))
         self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
                                            and not self._queue_blocked)
         self.queue_clear_button.setEnabled(bool(self._queue.pending) and not self._closing)
@@ -741,7 +791,6 @@ class MainWindow(QMainWindow):
             return
         if self._queue.active is None:
             self._queue.pause()
-        self.authorized.setChecked(False)
         count = len(payloads)
         self._editor_message(self._tr("Added {count} confirmed job(s). Start or resume the queue when ready."
                              if self._queue.paused else "Added {count} confirmed job(s) to the running queue.", count=count))
@@ -755,7 +804,7 @@ class MainWindow(QMainWindow):
         self._retry_job = None
         self._playlist_retry = None
         self._queue.resume()
-        self._dispatch_next()
+        self._dispatch_next(show_activity=True)
         self._refresh()
 
     def _retry_failed(self):
@@ -774,7 +823,7 @@ class MainWindow(QMainWindow):
         self._queue.enqueue("download", payload, first=True)
         self._retry_job = None
         self._queue.resume()
-        self._dispatch_next(pause_after_claim=True)
+        self._dispatch_next(pause_after_claim=True, show_activity=True)
         self._refresh()
 
     def _playlist_retry_index(self):
@@ -812,7 +861,7 @@ class MainWindow(QMainWindow):
         self._queue.discard_pending()
         self._refresh()
 
-    def _dispatch_next(self, *, pause_after_claim=False):
+    def _dispatch_next(self, *, pause_after_claim=False, show_activity=False):
         if self._mode is not None or self._preview_pending or self._closing or self._queue_blocked:
             return
         job = self._queue.start_next()
@@ -843,9 +892,9 @@ class MainWindow(QMainWindow):
         if job.kind == "playlist":
             # The protected worker rechecks scope, entries, selection and consent
             # before any mutation, including after another job changes the scope.
-            self._run_playlist(payload)
+            self._run_playlist(payload, show_activity=show_activity)
         else:
-            self._run_single(payload, destination)
+            self._run_single(payload, destination, show_activity=show_activity)
 
     def _finish_queued(self, outcome, result):
         job = self._queue.active
@@ -893,8 +942,6 @@ class MainWindow(QMainWindow):
         self._audio_settings_changed()
 
     def _audio_settings_changed(self):
-        if self._editor_ready():
-            self.authorized.setChecked(False)
         self._settings_changed()
 
     def _audio_options(self):
@@ -999,14 +1046,11 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, column)
 
     def _settings_changed(self):
-        if self._source_kind in ("playlist", "album", "artist") and self._editor_ready():
-            if self._source_kind == "playlist":
-                self._clear_playlist_plan()
-            self.authorized.setChecked(False)
+        if self._source_kind == "playlist" and self._editor_ready():
+            self._clear_playlist_plan()
         self._refresh()
 
     def _selection_changed(self):
-        self.authorized.setChecked(False)
         self._refresh()
 
     def _link_changed(self):
@@ -1017,7 +1061,6 @@ class MainWindow(QMainWindow):
         self._unavailable_returned = 0
         self._set_presets(None)
         self.table.setRowCount(0)
-        self.authorized.setChecked(False)
         self._refresh()
 
     def _tr_import_error(self, message):
@@ -1090,7 +1133,6 @@ class MainWindow(QMainWindow):
     def _create_default_destination(self):
         if not self._editor_ready() or not self._default_needs_creation():
             return
-        self.authorized.setChecked(False)
         try:
             create_child_directory(self._default_parent, "SpotDesk")
         except (ValueError, OSError, RuntimeError):
@@ -1165,7 +1207,8 @@ class MainWindow(QMainWindow):
             self._refresh()
 
     def _start_download(self):
-        if (self._mode is not None or self._preview_pending or self._closing
+        # The enabled action confirms the current selection and path preview.
+        if (not self.download_button.isEnabled() or self._mode is not None or self._preview_pending or self._closing
                 or self._queue.pending or self._queue_blocked):
             return
         if self._source_kind == "playlist":
@@ -1183,7 +1226,7 @@ class MainWindow(QMainWindow):
             self._run_single(payload, destination)
 
     def _download_payloads(self):
-        if not self._editor_ready() or not self.authorized.isChecked():
+        if not self._editor_ready() or self._queue_blocked:
             return
         if sys.platform not in ("win32", "darwin"):
             self._editor_message(self._tr("Organized publication is available only on the Windows and macOS development targets."))
@@ -1215,7 +1258,7 @@ class MainWindow(QMainWindow):
                                  audio_format=audio_format))
                 for track, plan in zip(tracks, plans)]
 
-    def _run_single(self, payload, destination):
+    def _run_single(self, payload, destination, *, show_activity=True):
         self._mode = "download"
         self._clear_playlist_plan()
         self._active_plan = (destination, Path(payload["relative"]))
@@ -1227,8 +1270,9 @@ class MainWindow(QMainWindow):
         self._download.event.connect(self._download_event)
         self._download.finished.connect(self._download_finished)
         self.activity.start_single(payload["track"])
+        if show_activity:
+            self.tabs.setCurrentWidget(self.activity_scroll)
         self.status.setText(self._tr("Starting protected audio operation…"))
-        self.authorized.setChecked(False)
         self._refresh()
         self._download.start(payload["track"]["url"], destination, payload["ffmpeg"],
                              authorized=payload["authorized"],
@@ -1304,7 +1348,6 @@ class MainWindow(QMainWindow):
         self._active_plan = None
         self._finish_activity(outcome, result=reference)
         self._finish_queued("failed", result)
-        self.authorized.setChecked(False)
         self._idle()
 
     def _download_event(self, item):
@@ -1392,7 +1435,6 @@ class MainWindow(QMainWindow):
             self.status.setText(self._tr("Could not confirm the playlist or destination."))
             return
         self._clear_playlist_plan()
-        self.authorized.setChecked(False)
         self._playlist_payload = payload
         self._playlist_entries = [None] * len(self._tracks)
         self._run_playlist(payload)
@@ -1406,7 +1448,7 @@ class MainWindow(QMainWindow):
 
     def _playlist_update_payload(self):
         if (self._mode is not None or self._preview_pending or self._closing or self._playlist_payload is None
-                or self._playlist_scope is None or not self.authorized.isChecked()):
+                or self._playlist_scope is None or self._queue_blocked):
             return
         selected = self._selected_rows()
         if not selected or any(self._playlist_entries[index]["state"] == "conflict" for index in selected):
@@ -1427,7 +1469,7 @@ class MainWindow(QMainWindow):
                        **self._playlist_scope)
         self._run_playlist(payload)
 
-    def _run_playlist(self, payload):
+    def _run_playlist(self, payload, *, show_activity=True):
         self._mode = "playlist"
         self._playlist_operation = payload["operation"]
         self._active_playlist_payload = payload
@@ -1447,9 +1489,10 @@ class MainWindow(QMainWindow):
                              "export": self._tr("Verifying playlist for export…")}[self._playlist_operation])
         if self._playlist_operation == "update":
             self.activity.start_playlist(payload)
+            if show_activity:
+                self.tabs.setCurrentWidget(self.activity_scroll)
             self._playlist_retry = None
             self._clear_playlist_plan()
-            self.authorized.setChecked(False)
         self._refresh()
         self._download.start_playlist(payload)
 
@@ -1606,8 +1649,6 @@ class MainWindow(QMainWindow):
             self._finish_activity(outcome, failed_index=result.get("failed_index")
                                  if self._playlist_retry is not None else None)
         self._finish_queued(outcome, result)
-        if operation != "update":
-            self.authorized.setChecked(False)
         self._idle()
 
     def _show_terminal(self, result):
