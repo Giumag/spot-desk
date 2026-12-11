@@ -111,6 +111,13 @@ def audio():
     activate(directory)
     validate_runtime(managed_ffmpeg())
     os.environ["DENO_DIR"] = str(directory.parent.parent / "ci-deno-cache")
+    from tools.check_download import check_dependencies
+
+    check_dependencies()
+    # Regression: Windows path metadata became incomplete after execution.
+    # Prove the same installed generation is still verifiable before child IPC.
+    assert validate_runtime(managed_ffmpeg()) == managed_ffmpeg()
+    print("PASS: verified all dependency handles again after executable use", flush=True)
     for module in ("tools.check_download", "tools.check_playlist_gui"):
         subprocess.run([sys.executable, "-m", module], check=True, timeout=600)
     print("PASS: managed workers, upstream loopback and GUI queue/playlist integration", flush=True)

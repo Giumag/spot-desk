@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import stat
+import os
+import msvcrt
 
 _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
 _create = _kernel.CreateFileW
@@ -42,6 +44,37 @@ def _open(path, *, directory):
         yield handle
     finally:
         _close(handle)
+
+
+@contextmanager
+def open_regular_read(path):
+    """Read an ordinary file without following a reparse point or sharing writes/deletes.
+
+    The native handle supplies authoritative metadata even when path stat
+    falls back to incomplete directory-entry metadata.
+    """
+    handle = _create(str(path), 0x80000000, 1, None, 3,
+                     0x02000000 | 0x00200000, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    fd = None
+    try:
+        attrs = (wintypes.DWORD * 2)()
+        if not _query(handle, 9, ctypes.byref(attrs), ctypes.sizeof(attrs)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if attrs[0] & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY):
+            raise ValueError("Redirected or unexpected filesystem entry")
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+        handle = None  # The CRT owns the handle from this point.
+        stream = os.fdopen(fd, "rb")
+        fd = None
+        with stream:
+            yield stream
+    finally:
+        if fd is not None:
+            os.close(fd)
+        if handle is not None:
+            _close(handle)
 
 
 def hold_directory(path):

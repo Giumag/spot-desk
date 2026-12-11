@@ -84,6 +84,24 @@ def _check_root(root, identity):
 
 
 def _verify_file(path, size, digest, cancelled):
+    if os.name == "nt":
+        # CPython's Windows path stat can fall back to directory metadata
+        # without reliable link counts when a file is in use. Do not waive
+        # the link-count check: inspect the native no-follow read handle.
+        from spotdesk.windows_publication import open_regular_read
+
+        with open_regular_read(path) as stream:
+            before = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                    or getattr(before, "st_file_attributes", 0) & 0x400
+                    or before.st_size != size):
+                raise ValueError("Unexpected binary handle metadata")
+            _copy_verified(stream, None, size, digest, cancelled=cancelled)
+            after = os.fstat(stream.fileno())
+            if (_identity(after), after.st_nlink, after.st_size, after.st_mtime_ns) != (
+                    _identity(before), before.st_nlink, before.st_size, before.st_mtime_ns):
+                raise ValueError("Dependency changed during verification")
+        return
     before = _ordinary(path, directory=False)
     if before.st_size != size:
         raise ValueError("Unexpected binary size")
