@@ -61,7 +61,17 @@ class SetupDialog(QDialog):
         layout.addWidget(self.message)
         layout.addWidget(self.progress)
         layout.addLayout(buttons)
+        self._set_message(self.message.text())
         QTimer.singleShot(0, lambda: self.start(False) if self.isVisible() else None)
+
+    def _set_message(self, text):
+        self.message.setText(text)
+        # Reserve the wrapped height at the narrowest allowed dialog width.
+        # The asynchronous consent/error text is longer than the initial label.
+        margins = self.layout().contentsMargins()
+        width = self.minimumWidth() - margins.left() - margins.right()
+        self.message.setMinimumHeight(self.message.heightForWidth(width))
+        self.layout().activate()
 
     def start(self, download):
         if self.task is not None:
@@ -69,7 +79,7 @@ class SetupDialog(QDialog):
         self.action.setEnabled(False)
         self.cancel.setEnabled(True)
         self.progress.setRange(0, 0)
-        self.message.setText(self.tr_text("Checking local dependencies…"))
+        self._set_message(self.tr_text("Checking local dependencies…"))
         self.task = SetupTask(self.base, download, self)
         self.task.progress.connect(self.show_progress)
         self.task.finished.connect(self.finished_task)
@@ -84,7 +94,7 @@ class SetupDialog(QDialog):
                                received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}")
         if received == total:
             message += " " + self.tr_text("Verifying files…")
-        self.message.setText(message)
+        self._set_message(message)
 
     def finished_task(self):
         task = self.task
@@ -100,13 +110,13 @@ class SetupDialog(QDialog):
         self.progress.setRange(0, 1000)
         self.progress.setValue(0)
         if task.error:
-            self.message.setText(self.tr_text(
+            self._set_message(self.tr_text(
                 "Setup could not finish ({error}). Check your connection, available disk space and user folder permissions, then retry.",
                 error=task.error))
             self.action.setText(self.tr_text("Retry"))
         else:
             total = sum(asset.size for asset in native_assets())
-            self.message.setText(self.tr_text(
+            self._set_message(self.tr_text(
                 "SpotDesk needs FFmpeg, FFprobe and Deno. Download {size} MB to your user data folder? No administrator access is required.",
                 size=f"{total / 1e6:.1f}"))
         self.action.setEnabled(True)
@@ -115,7 +125,7 @@ class SetupDialog(QDialog):
         if self.task is not None:
             self.task.cancelled.set()
             self.cancel.setEnabled(False)
-            self.message.setText(self.tr_text("Cancelling setup…"))
+            self._set_message(self.tr_text("Cancelling setup…"))
             return
         super().reject()
 
