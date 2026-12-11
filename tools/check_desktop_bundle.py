@@ -33,7 +33,10 @@ def main():
         binary = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
                        check=True, timeout=120)
-        subprocess.run(["/usr/bin/lipo", "-verify_arch", "arm64", str(binary)], check=True)
+        architectures = subprocess.check_output(["/usr/bin/lipo", str(binary), "-archs"], text=True).split()
+        if architectures != ["arm64"]:
+            raise RuntimeError(f"Unexpected executable architectures: {architectures}")
+        print("Verified architecture:", architectures[0], flush=True)
         paths = tuple(Path(p) for p in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
         print("PASS: macOS ARM64 app, local code signature (not notarization).", flush=True)
         physical = [p for p in bundle.rglob("*") if p.is_file() and not p.is_symlink()]
