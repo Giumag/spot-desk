@@ -12,7 +12,7 @@ from unittest.mock import patch
 from mutagen.id3 import ID3, WOAS
 from mutagen.flac import FLAC
 from spotdesk.playlist_scope import PlaylistBusy, playlist_mutation_lock
-from spotdesk.playlist_worker import run_playlist
+from spotdesk.playlist_worker import TrackDownloadFailed, download_one, run_playlist
 from spotdesk.publication import Destination, _file_snapshot, create_child_directory
 
 PLAYLIST = "https://open.spotify.com/playlist/" + "P" * 22
@@ -224,6 +224,73 @@ class PlaylistWorkerTests(unittest.TestCase):
             self.assertEqual(preserved.read_bytes(), second_bytes)
             self.assertTrue(temporary_records[0].exists())
             self.assertEqual([e["state"] for e in self.plan()["entries"]], ["existing"] * 3)
+
+    def test_child_failure_requires_explicit_error_and_confirmed_workspace(self):
+        destination = Destination.capture(self.root)
+        job = create_child_directory(destination, "spotdesk-probe-failed")
+        item = self.tracks[0]
+        started = dict(event="started", job=str(job.root), job_identity=list(job.identity), url=item["url"])
+        failed = dict(event="error", code="download_failed", job=str(job.root))
+
+        def invoke(events, code):
+            with patch("spotdesk.playlist_worker.subprocess.Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+                child.stdout = [json.dumps(event).encode() + b"\n" for event in events]
+                child.wait.return_value = code
+                return download_one(item, destination, "ffmpeg", lambda *args, **kwargs: None)
+
+        with self.assertRaises(TrackDownloadFailed):
+            invoke([started, failed], 1)
+        for events, code in (([failed], 1), ([started, failed], 2),
+                             ([started, dict(failed, job="other")], 1),
+                             ([started, dict(failed, code="invalid_input")], 1),
+                             ([dict(started, url=self.tracks[1]["url"]), failed], 1)):
+            with self.subTest(events=events, code=code):
+                with self.assertRaises(ValueError) as error:
+                    invoke(events, code)
+                self.assertNotIsInstance(error.exception, TrackDownloadFailed)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") or os.getenv("SPOTDESK_REQUIRE_FFMPEG"), "FFmpeg unavailable")
+    def test_explicit_download_failure_preserves_completed_and_not_attempted(self):
+        tracks = [track("A", 1), track("B", 2), track("B", 3), track("C", 4)]
+        plan = self.plan(tracks=tracks)
+        calls = []
+        fail = True
+
+        def fixture(item, destination, ffmpeg, emit, **options):
+            calls.append(item["url"])
+            if fail and item["url"] == tracks[1]["url"]:
+                raise TrackDownloadFailed("fixture")
+            job = create_child_directory(destination, "spotdesk-probe-retry-" + str(len(calls)))
+            path = job.root / "result.mp3"
+            subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                            "-c:a", "libmp3lame", str(path)], check=True)
+            tags = ID3(path)
+            tags.add(WOAS(url=item["url"]))
+            tags.save(path)
+            return job, str(path), _file_snapshot(path.lstat())
+
+        with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
+            status, events = self.invoke(operation="update", tracks=tracks, selected=[0, 1, 2, 3],
+                                         authorized=True, **plan)
+            self.assertNotEqual(status, 0)
+            result = events[-1]
+            self.assertEqual((result["code"], result["failed_index"], result["failed_url"],
+                              result["completed"], result["skipped"], result["not_attempted"]),
+                             ("playlist_download_failed", 1, tracks[1]["url"], 1, 0, 1))
+            a = self.root / plan["entries"][0]["relative"]
+            original = a.read_bytes()
+            fresh = self.plan(tracks=tracks)
+            self.assertEqual(result["scope_identity"], fresh["scope_identity"])
+            self.assertEqual([e["state"] for e in fresh["entries"]],
+                             ["existing", "missing", "missing", "missing"])
+            fail = False
+            status, events = self.invoke(operation="update", tracks=tracks, selected=[1],
+                                         authorized=True, **fresh)
+            self.assertEqual(status, 0, events)
+            self.assertEqual(calls, [tracks[0]["url"], tracks[1]["url"], tracks[1]["url"]])
+            self.assertEqual(a.read_bytes(), original)
+            self.assertFalse((self.root / fresh["entries"][3]["relative"]).exists())
 
     def test_competing_process_blocks_mutation_and_death_releases_lock(self):
         plan = self.plan()
