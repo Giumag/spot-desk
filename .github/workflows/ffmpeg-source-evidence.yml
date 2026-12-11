@@ -1,0 +1,130 @@
+name: Exact FFmpeg source evidence
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-source-evidence]
+    paths: ['.github/workflows/ffmpeg-source-evidence.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect exact managed archives and vendor source coordinates without running binaries
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import tempfile
+          import urllib.parse
+          import urllib.request
+          import zipfile
+
+          # Read literal pins from the same commit, not a mutable latest release.
+          tree = ast.parse(Path("spotdesk/dependency_manifest.py").read_text())
+          values = {}
+          for node in tree.body:
+              if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
+                  continue
+              name = node.targets[0].id
+              if name in {"WIN", "MAC"}:
+                  values[name] = ast.literal_eval(node.value)
+              elif name in {"WINDOWS", "MACOS"}:
+                  assets = []
+                  for asset in node.value.elts:
+                      url, size, digest, binaries = asset.args
+                      if isinstance(url, ast.Name):
+                          url = values[url.id]
+                      elif isinstance(url, ast.BinOp):
+                          url = values[url.left.id] + ast.literal_eval(url.right)
+                      else:
+                          raise RuntimeError("Unexpected pin syntax")
+                      if "ffmpeg" in url:
+                          assets.append((url, ast.literal_eval(size), ast.literal_eval(digest)))
+                  values[name] = assets
+          def retrieve(url, destination, max_bytes, allowed):
+              req = urllib.request.Request(url, headers={"User-Agent": "SpotDesk-source-review/1.0"})
+              digest = hashlib.sha256()
+              count = 0
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  final = urllib.parse.urlsplit(response.geturl())
+                  if final.scheme != "https" or final.hostname not in allowed:
+                      raise RuntimeError(f"Unexpected origin: {final.hostname}")
+                  with destination.open("xb") as file:
+                      while chunk := response.read(1024 * 1024):
+                          count += len(chunk)
+                          if count > max_bytes:
+                              raise RuntimeError("Download exceeded limit")
+                          digest.update(chunk)
+                          file.write(chunk)
+              return count, digest.hexdigest()
+
+          hosts = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+                   "ffmpeg.martin-riedl.de", "git.martin-riedl.de"}
+          report = Path("ffmpeg-source-evidence")
+          report.mkdir()
+          with tempfile.TemporaryDirectory() as work:
+              work = Path(work)
+              for i, (url, size, digest) in enumerate(values["WINDOWS"] + values["MACOS"]):
+                  path = work / f"{i}.zip"
+                  observed = retrieve(url, path, size, hosts)
+                  if observed != (size, digest):
+                      raise RuntimeError(f"Exact managed asset mismatch: {url}")
+                  print("Verified", url, observed, flush=True)
+                  with zipfile.ZipFile(path) as archive:
+                      members = archive.infolist()
+                      print("Members:", [(item.filename, item.file_size) for item in members], flush=True)
+                      for j, member in enumerate(members):
+                          if member.is_dir() or member.file_size > 2 * 1024 * 1024:
+                              continue
+                          name = member.filename.rsplit("/", 1)[-1]
+                          if not re.search(r"readme|license|copying|notice|source|build|config", name, re.I):
+                              continue
+                          if not re.fullmatch(r"[A-Za-z0-9._ -]+", name):
+                              raise RuntimeError("Unexpected evidence member name")
+                          data = archive.read(member)
+                          try:
+                              data.decode("utf-8-sig")
+                          except UnicodeDecodeError:
+                              print("Non-UTF8 metadata omitted:", member.filename)
+                              continue
+                          print("Metadata:", member.filename, hashlib.sha256(data).hexdigest(), flush=True)
+                          (report / f"{i}-{j}-{name}.txt").write_bytes(data)
+                  path.unlink()
+              # Public release metadata, not an assertion that the source ZIP is
+              # sufficient for the static native build.
+              for name, url, allowed in [
+                  ("gyan-release", "https://api.github.com/repos/GyanD/codexffmpeg/releases/tags/9.1", {"api.github.com"}),
+                  ("macos-build-commit", "https://git.martin-riedl.de/api/v1/repos/ffmpeg/build-script/git/commits/78d7b7d9ff", {"git.martin-riedl.de"}),
+              ]:
+                  try:
+                      dest = work / (name + ".json")
+                      count, digest = retrieve(url, dest, 2 * 1024 * 1024, allowed)
+                      record = json.loads(dest.read_bytes())
+                      print("Metadata endpoint:", url, count, digest, flush=True)
+                      if name == "gyan-release":
+                          summary = {k: record.get(k) for k in ("tag_name", "target_commitish", "published_at", "body", "html_url")}
+                      else:
+                          summary = {k: record.get(k) for k in ("sha", "commit", "html_url")}
+                      print(json.dumps(summary, ensure_ascii=False)[:12000], flush=True)
+                      (report / (name + ".json")).write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+                  except Exception as exc:
+                      print("Source metadata unavailable:", url, repr(exc), flush=True)
+          print("PASS: verified managed archives inspected; review source completeness separately")
+          PY
+      - name: Upload text evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-source-evidence
+          path: ffmpeg-source-evidence/*
+          if-no-files-found: warn
+          retention-days: 7
