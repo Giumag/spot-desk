@@ -990,3 +990,68 @@ for a user. No vendor executable was run, no runtime installed and no
 SpotDesk package rebuilt. Inspect the bootstrapper license URL metadata
 or obtain authoritative end-user terms before choosing a prerequisite
 workflow; do not repeat the same RTF assumption.
+
+### Central MSVC payload candidate and FFmpeg follow-up (11 December 2026)
+
+- MSVC bootstrapper inspection at bd666907660c649bdde2293afe408af1a133ac4b:
+  [48846104018](https://github.com/Giumag/spot-desk/actions/runs/48846104018),
+  job 150198815670, passed. The exact signed vendor bootstrapper's UX
+  metadata identifies https://aka.ms/VCRedistLicense and an interactive
+  acceptance checkbox. The full terms document remains unavailable to this
+  environment. Candidate design: separate direct Microsoft provisioning,
+  interactive acceptance by the user, no private runtime DLL redistribution,
+  no silent acceptance. No runtime was installed in this investigation.
+- Windows runtime-free staging at 37f698f43bdfcb057f598daa8261eb3f94a10e3f:
+  [48847087666](https://github.com/Giumag/spot-desk/actions/runs/48847087666),
+  job 150202332584, passed. Nine synthetic tests passed. The actual staging
+  excluded exactly ten allowlisted paths/hashes and verified 1,336 remaining
+  inventory entries unchanged; the source bundle was preserved. Five
+  Microsoft-signed MSVC DLLs, version 14.52.37029.0, loaded from System32
+  during actual frozen GUI smoke and IPC checks. Retain the staging tool
+  and tests, not the probe-only instrumentation or temporary workflow.
+  This does not establish clean-host prerequisite installation, minimum
+  compatible version, legal clearance, or installer acceptance.
+- FFmpeg original archive evidence at 0353953303b5231479f6c363ba2a3ef18b80417f:
+  [48846412955](https://github.com/Giumag/spot-desk/actions/runs/48846412955),
+  job 150199925093, passed after correcting a manifest reader KeyError
+  (run 48846375120). All three pinned archives matched. Text artifact
+  16555836870 SHA-256:
+  4982cd5d414d9541a008d5f49a772fce7dc587eabd0081f41e037d32db354df9.
+  Windows LICENSE SHA-256:
+  8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903;
+  README SHA-256:
+  693a04eb542211fceb84169b073578311c0fed751d716ff90806e0818c71e780.
+  The GPLv3 license and build README list enabled filters and external
+  library versions, including libzmq and a curl git snapshot. Upstream
+  FFmpeg source commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5.
+  The macOS ZIPs contain binaries only, no license notices. Distributor
+  API identifies FFmpeg build-script commit
+  78d7b7d9ff77fe8442c727636c0386a8a23b6adf (2026-11-20):
+  https://git.martin-riedl.de/api/v1/repos/ffmpeg/build-script/git/commits/78d7b7d9ff
+  Metadata SHA-256 795ef619333f492be1415f0c819933e04b16ce18cfbf204a79d765fc09dffc7b.
+  Provider reports signature verified; no independent PGP verification or
+  exact build correlation. Source tree and corresponding sources remain open.
+- Patched Windows Gyan snapshot candidate
+  2026-12-10-git-3166f4523b, tested at
+  9905dc29a863a0be4fa41025971ca9530a3fe911:
+  [48847432887](https://github.com/Giumag/spot-desk/actions/runs/48847432887),
+  job 150203571393, passed. Upstream comparison confirms ancestry of
+  d3f2940e0eac5288c040f5b04e264692b6c61cd4. Reviewed f_zmq source and
+  candidate filter help confirm the corrected loopback defaults for both
+  zmq and azmq; no network filter execution. PE x64, version/configuration
+  (no enable-nonfree), 17/17 offline conversion cases passed.
+  URL: https://github.com/GyanD/codexffmpeg/releases/download/2026-12-10-git-3166f4523b/ffmpeg-2026-12-10-git-3166f4523b-essentials_build.zip
+  ZIP 122343152 bytes SHA-256 eb37fd4baf0d7587a102d2f5d9805565c13b1cdcd557cd80c9894b317b28732e.
+  ffmpeg.exe 112233984 bytes SHA-256 9c70a6410ba5e6c7de4e50381b472d5589f85320e9a10228a6764dae56c7611c.
+  ffprobe.exe 112014848 bytes SHA-256 5be50f30d5dcad0c541648e1a475df0f3ec51b877000cd444c6439f498478a99.
+  README SHA-256 ce69cedeaad63aa75ec4a99ec50b69868ce0a930a33e111271ac92e5abfbde3d.
+  LICENSE hash matches the original. Do not repin main yet: the snapshot
+  contains additional unreviewed development libraries including curl
+  rc-8_24_0-3-38-g0a482d8287, and durable asset retention, complete
+  corresponding source, other CVEs and managed integration remain unverified.
+  Prefer a reviewed maintenance release or reproducible targeted build.
+  Existing pins remain diagnostic only, not release clearance.
+
+Pillow fixed stable version, Qt imageformats evidence, issue #43 runtime
+terms, installer prerequisite flow, corresponding sources and physical
+acceptance remain open. No public binary, release or owner runtime changes.
