@@ -21,7 +21,7 @@ class RuntimeStageTests(unittest.TestCase):
             self.write(relative, data)
             self.expected[relative] = hashlib.sha256(data).hexdigest()
         self.write("SpotDeskProbe.exe", b"fixture")
-        self.write("_internal/PySide6/Qt6Core.dll", b"retain")
+        self.write("_internal/pyside6/Qt6Core.dll", b"retain")
         self.write("_internal/notice.txt", b"retain notice")
         (self.source / "empty").mkdir()
 
