@@ -57,6 +57,26 @@ jobs:
       - name: Inventory actual frozen modules, native files and license metadata
         run: python tools/audit_bundle.py
       - run: python tools/check_pillow_bundle.py
+      - name: Assert optional Qt image plugins absent from final native output
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+          stems = {"qicns", "qtga", "qtiff", "qwbmp", "qwebp", "qmacheif", "qmacjp2"}
+          required = {"qgif", "qico", "qjpeg", "qsvg"}
+          roots = [Path("dist/SpotDeskProbe")]
+          if sys.platform == "darwin":
+              roots.append(Path("dist/SpotDeskProbe.app"))
+          for root in roots:
+              if not root.is_dir():
+                  raise RuntimeError(f"Missing output: {root}")
+              all_plugins = {p.stem.lower().removeprefix("lib") for p in root.rglob("*")
+                             if p.parent.name == "imageformats" and p.suffix.lower() in {".dll", ".dylib"}}
+              if all_plugins & stems or not required <= all_plugins:
+                  raise RuntimeError(f"Unexpected imageformats output {root}: {all_plugins}")
+              print("PASS: final imageformats inventory", root, sorted(all_plugins), flush=True)
+          PY
       - name: Record onedir size
         run: python -c "from pathlib import Path; print('Bundle bytes:', sum(p.stat().st_size for p in Path('dist/SpotDeskProbe').rglob('*') if p.is_file()))"
       - name: Record actual wheel and package hashes
