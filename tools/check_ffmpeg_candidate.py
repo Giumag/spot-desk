@@ -73,7 +73,7 @@ def main():
                         print("NOTICE CANDIDATE:", repr(info.filename), info.file_size, flush=True)
         archive.unlink()
         env = os.environ.copy()
-        windows = Path(env["SystemRoot"])
+        windows = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join(map(str, (bin_dir, windows / "System32", windows)))
         for name in ("ffmpeg", "ffprobe"):
             target = bin_dir / (name + ".exe")
