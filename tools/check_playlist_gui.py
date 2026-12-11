@@ -155,6 +155,7 @@ def check(root, source):
             window.authorized.setChecked(True)
             action(window.download_button, None, event="completed")
             assert final.is_file() and window.status.text().startswith("Completed:")
+            assert window.activity.tracks.item(0).text().endswith("Completed")
             assert window.open_button.isEnabled()
             with final.open("rb") as stream:
                 audio = read_audio(stream, "m4a")
@@ -162,6 +163,7 @@ def check(root, source):
             original_single = final.read_bytes()
             action(window.verify_button, None, event="verified")
             assert window.status.text().startswith("Skipped:")
+            assert window.activity.tracks.item(0).text().endswith("Verified and skipped")
             assert final.read_bytes() == original_single
             print("PASS: GUI single-track M4A download, native publication and protected duplicate verification.", flush=True)
 
@@ -262,6 +264,10 @@ def check(root, source):
             assert failure["code"] == "playlist_download_failed", failure
             assert (failure["completed"], failure["skipped"], failure["not_attempted"]) == (1, 0, 1)
             assert failure["failed_url"] == retry_tracks[1]["url"]
+            assert window.activity.tracks.count() == 3
+            assert window.activity.tracks.item(0).text().endswith("Completed")
+            assert window.activity.tracks.item(1).text().endswith("Failed before publication")
+            assert window.activity.tracks.item(2).text().endswith("Not attempted")
             first_bytes = retry_paths[0].read_bytes()
             assert not retry_paths[1].exists() and not retry_paths[3].exists()
             assert not window.playlist_retry_button.isEnabled()
@@ -274,6 +280,8 @@ def check(root, source):
             with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
                 result = action(window.playlist_retry_button, "update")
             assert (result["completed"], result["skipped"]) == (1, 0)
+            assert window.activity.tracks.count() == 1
+            assert window.activity.tracks.item(0).text().endswith("Completed")
             assert retry_paths[0].read_bytes() == first_bytes
             assert not retry_paths[3].exists() and window._queue.paused
             with retry_paths[1].open("rb") as stream:
