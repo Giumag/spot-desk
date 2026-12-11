@@ -8,9 +8,9 @@ import unicodedata
 from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QScrollArea, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -187,6 +187,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.import_links_button)
         row.addWidget(self.imported_links, 1)
         row.addWidget(self.clear_imported_links)
+        row.addStretch(1)
         layout.addLayout(row)
         self.import_links_button.clicked.connect(self._import_links)
         self.imported_links.activated.connect(self._choose_imported_link)
@@ -206,8 +207,22 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setAccessibleName(self._tr("Previewed tracks"))
-        self.table.setMinimumHeight(100)
-        layout.addWidget(self.table, 1)
+        self.table.setMinimumHeight(80)
+        self.preview_stack = QStackedWidget()
+        self.empty_preview = QLabel(self._tr("Paste a Spotify link and click Preview to see tracks."))
+        self.empty_preview.setWordWrap(True)
+        self.empty_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_stack.addWidget(self.empty_preview)
+        self.preview_stack.addWidget(self.table)
+        layout.addWidget(self.preview_stack, 1)
+        playlist_actions = QHBoxLayout()
+        self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
+        self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
+        self.playlist_select_all = QPushButton(self._tr("Select all"))
+        for button in (self.playlist_select_all, self.playlist_plan_button, self.playlist_export_button):
+            playlist_actions.addWidget(button)
+        playlist_actions.addStretch(1)
+        layout.addLayout(playlist_actions)
 
         row = QHBoxLayout()
         self.audio_format = QComboBox()
@@ -297,26 +312,33 @@ class MainWindow(QMainWindow):
         self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
         self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.path_preview.setWordWrap(True)
-        layout.addWidget(self.path_preview)
-        note = QLabel(self._tr("Audio comes from external sources, not Spotify. By choosing Download or Add to queue, you confirm you have permission to download the matching audio source. Playlist updates use a separate destination scope and never remove or replace existing audio."))
+        self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
+        self.playlist_note.setWordWrap(True)
+        layout.addWidget(self.playlist_note)
+
+        # Keep the path, authorization notice and primary actions outside the
+        # scrolling editor so they cannot disappear below a long preview.
+        self.download_actions = QWidget()
+        actions = QVBoxLayout(self.download_actions)
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(4)
+        actions.addWidget(self.path_preview)
+        note = QLabel(self._tr("Audio comes from external sources, not Spotify. Download or queue only audio you have permission to download."))
         note.setWordWrap(True)
-        layout.addWidget(note)
+        actions.addWidget(note)
         row = QHBoxLayout()
         self.download_button = QPushButton(self._tr("Download selected track"))
         self.verify_button = QPushButton(self._tr("Verify existing file"))
-        self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
-        self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
-        self.playlist_select_all = QPushButton(self._tr("Select all"))
+        self.enqueue_button = QPushButton(self._tr("Add to queue"))
         self.cancel_button = QPushButton(self._tr("Cancel"))
         self.open_button = QPushButton(self._tr("Open result folder"))
-        row.addWidget(self.download_button)
         row.addWidget(self.verify_button)
-        row.addWidget(self.playlist_plan_button)
-        row.addWidget(self.playlist_export_button)
-        row.addWidget(self.playlist_select_all)
-        self.enqueue_button = QPushButton(self._tr("Add to queue"))
+        row.addStretch(1)
         row.addWidget(self.enqueue_button)
-        layout.addLayout(row)
+        row.addWidget(self.download_button)
+        actions.addLayout(row)
+        outer.addWidget(self.download_actions)
+        self.tabs.currentChanged.connect(lambda index: self.download_actions.setVisible(index == 0))
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.hide()
@@ -325,53 +347,78 @@ class MainWindow(QMainWindow):
         self.elapsed.setAccessibleName(self._tr("Elapsed time"))
         self.elapsed.hide()
         outer.addWidget(self.elapsed)
+        current_group = QGroupBox(self._tr("Current or last audio activity"))
+        current_layout = QVBoxLayout(current_group)
+        self.empty_activity = QLabel(self._tr("No audio operation yet. Start a download from Download."))
+        self.empty_activity.setWordWrap(True)
+        current_layout.addWidget(self.empty_activity)
         self.activity = ActivityPanel(self, language=self._language)
-        activity_layout.addWidget(self.activity)
+        current_layout.addWidget(self.activity)
+        activity_layout.addWidget(current_group)
+        queue_group = QGroupBox(self._tr("Queue"))
+        queue_layout = QVBoxLayout(queue_group)
         queue_row = QHBoxLayout()
         self.queue_start_button = QPushButton(self._tr("Start / resume queue"))
         self.queue_clear_button = QPushButton(self._tr("Clear waiting jobs"))
         self.queue_retry_button = QPushButton(self._tr("Retry failed track…"))
         self.playlist_retry_button = QPushButton(self._tr("Retry failed playlist track…"))
         self.playlist_retry_button.setToolTip(self._tr("Analyze the same playlist with the original settings before retrying."))
-        for button in (self.queue_start_button, self.queue_clear_button,
-                       self.queue_retry_button, self.playlist_retry_button):
-            queue_row.addWidget(button)
-        activity_layout.addLayout(queue_row)
         self.queue_status = QLabel()
         self.queue_status.setTextFormat(Qt.TextFormat.PlainText)
-        activity_layout.addWidget(self.queue_status)
+        queue_layout.addWidget(self.queue_status)
         self.queue_list = QListWidget()
         self.queue_list.setAccessibleName(self._tr("Confirmed download jobs"))
-        self.queue_list.setMaximumHeight(84)
-        activity_layout.addWidget(self.queue_list)
+        self.queue_list.setMaximumHeight(120)
+        queue_layout.addWidget(self.queue_list)
+        for button in (self.queue_start_button, self.queue_clear_button):
+            queue_row.addWidget(button)
+        queue_row.addStretch(1)
+        queue_layout.addLayout(queue_row)
+        retry_row = QHBoxLayout()
+        retry_row.addWidget(self.queue_retry_button)
+        retry_row.addWidget(self.playlist_retry_button)
+        retry_row.addStretch(1)
+        queue_layout.addLayout(retry_row)
+        activity_layout.addWidget(queue_group)
         if self._local_state is not None:
+            history_group = QGroupBox(self._tr("History"))
+            history_layout = QHBoxLayout(history_group)
             for label, handler in (("View local history…", self._show_history),
                                    ("Clear local history…", self._clear_history)):
                 button = QPushButton(self._tr(label))
                 button.clicked.connect(handler)
-                activity_layout.addWidget(button)
+                history_layout.addWidget(button)
+            history_layout.addStretch(1)
+            activity_layout.addWidget(history_group)
         activity_layout.addStretch(1)
 
         if self._local_state is not None:
             settings_note = QLabel(self._tr("Configure the next download in Download. Save those settings here to reuse them."))
             settings_note.setWordWrap(True)
             settings_layout.addWidget(settings_note)
-            for label, handler in (
-                ("Save current settings as defaults", self._save_defaults),
-                ("Reset defaults", self._reset_defaults),
-                ("Language…", self._choose_language),
-                ("Save personal preset…", self._save_personal_preset),
-                ("Apply personal preset…", self._apply_personal_preset),
-                ("Remove personal preset…", self._remove_personal_preset),
+            for title, items in (
+                ("Defaults", (("Save current settings as defaults", self._save_defaults),
+                              ("Reset defaults", self._reset_defaults))),
+                ("Personal presets", (("Save personal preset…", self._save_personal_preset),
+                                      ("Apply personal preset…", self._apply_personal_preset),
+                                      ("Remove personal preset…", self._remove_personal_preset))),
+                ("General", (("Language…", self._choose_language),)),
             ):
-                button = QPushButton(self._tr(label))
-                button.clicked.connect(handler)
-                settings_layout.addWidget(button)
+                group = QGroupBox(self._tr(title))
+                group_layout = QVBoxLayout(group)
+                for label, handler in items:
+                    button = QPushButton(self._tr(label))
+                    button.clicked.connect(handler)
+                    group_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+                settings_layout.addWidget(group)
+        updates_group = QGroupBox(self._tr("Updates"))
+        updates_layout = QVBoxLayout(updates_group)
+        updates_layout.addWidget(QLabel(self._tr("Version: {version}", version=__version__)))
         update_button = QPushButton(self._update_action.text())
         update_button.clicked.connect(self._update_action.trigger)
         self._update_action.changed.connect(lambda: update_button.setEnabled(self._update_action.isEnabled()))
-        settings_layout.addWidget(update_button)
-        settings_layout.addWidget(QLabel(self._tr("Version: {version}", version=__version__)))
+        updates_layout.addWidget(update_button, 0, Qt.AlignmentFlag.AlignLeft)
+        settings_layout.addWidget(updates_group)
         settings_layout.addStretch(1)
         self.enqueue_button.clicked.connect(self._enqueue_selection)
         self.queue_start_button.clicked.connect(self._resume_queue)
@@ -674,6 +721,8 @@ class MainWindow(QMainWindow):
         self.preview_cancel.setVisible(self._preview_pending and self._preview_concurrent)
         self.preview_cancel.setEnabled(self._preview_pending and not self._closing)
         self.table.setEnabled(editing)
+        self.preview_stack.setCurrentWidget(self.table if self._tracks else self.empty_preview)
+        self.empty_activity.setVisible(self.activity.isHidden())
         self.destination.setEnabled(editing)
         self.browse.setEnabled(editing)
         needs_creation = self._default_needs_creation()
@@ -688,6 +737,7 @@ class MainWindow(QMainWindow):
         self.preset.setEnabled(editing and has_tracks)
         self.advanced_toggle.setEnabled(editing and has_tracks)
         self.advanced_options.setEnabled(editing and has_tracks)
+        self.playlist_note.setVisible(playlist)
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
         self.playlist_select_all.setVisible(playlist or group)

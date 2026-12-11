@@ -16,6 +16,16 @@ def check():
     assert window.tabs.count() == 3
     assert window.tabs.currentWidget() is window.download_scroll
     assert not hasattr(window, "authorized")
+    assert window.preview_stack.currentWidget() is window.empty_preview
+    assert window.download_actions.isVisible()
+    assert window.download_button.isVisible() and window.enqueue_button.isVisible()
+    assert window.download_actions.isAncestorOf(window.download_button)
+    assert not window.download_scroll.isAncestorOf(window.download_button)
+    assert not window.download_scroll.isAncestorOf(window.path_preview)
+    window.tabs.setCurrentWidget(window.activity_scroll)
+    assert not window.download_actions.isVisible() and window.empty_activity.isVisible()
+    window.tabs.setCurrentWidget(window.download_scroll)
+    assert window.download_actions.isVisible()
     assert not window.download_button.isEnabled()
     window.link.setText("not a Spotify URL")
     window.preview_button.click()
@@ -36,6 +46,7 @@ def check():
             ], "unavailable_returned": 0,
         })
     assert window.table.rowCount() == 2
+    assert window.preview_stack.currentWidget() is window.table
     assert window._download is None and not window._queue.pending
     with tempfile.TemporaryDirectory() as root:
         window.destination.setText(root)
@@ -141,6 +152,8 @@ def check():
             window.tabs.setCurrentWidget(window.download_scroll)
             window.download_button.click()
             assert window.tabs.currentWidget() is window.activity_scroll
+            assert not window.download_actions.isVisible()
+            assert not window.empty_activity.isVisible()
             assert start.call_args.kwargs == {"authorized": True, "audio_format": "opus", "bitrate": "128k"}
             assert window.audio_format.isEnabled() and window.bitrate.isEnabled()
             assert not window.download_button.isEnabled()
