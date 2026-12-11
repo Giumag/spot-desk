@@ -1,0 +1,23 @@
+name: M14 minimal windowed IPC probe
+on:
+  push:
+    branches: [probe/m14-windowed-ipc]
+    paths:
+      - '.github/workflows/windowed-ipc-probe.yml'
+      - 'tools/windowed_ipc_probe.py'
+      - 'tools/check_windowed_ipc.py'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - name: Install only probe dependencies
+        run: >-
+          python -m pip install PySide6-Essentials==6.12.1 PyInstaller==6.22.3 -c constraints.txt
+      - run: python -m tools.check_windowed_ipc
