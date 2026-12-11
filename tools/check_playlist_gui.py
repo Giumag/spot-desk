@@ -157,6 +157,15 @@ def check(root, source):
             assert final.is_file() and window.status.text().startswith("Completed:")
             assert window.activity.tracks.item(0).text().endswith("Completed")
             assert window.open_button.isEnabled()
+            window.activity.details.setChecked(True)
+            window.activity.tracks.setCurrentRow(0)
+            assert window.activity.open_file.isEnabled()
+            with patch("spotdesk.activity.QDesktopServices.openUrl", return_value=True) as opened:
+                window.activity.open_file.click()
+                assert Path(opened.call_args.args[0].toLocalFile()) == final
+                window.activity.open_folder.click()
+                assert Path(opened.call_args.args[0].toLocalFile()) == final.parent
+            window.activity.details.setChecked(False)
             with final.open("rb") as stream:
                 audio = read_audio(stream, "m4a")
                 assert source_url(audio, "m4a") == single["url"]
@@ -268,6 +277,16 @@ def check(root, source):
             assert window.activity.tracks.item(0).text().endswith("Completed")
             assert window.activity.tracks.item(1).text().endswith("Failed before publication")
             assert window.activity.tracks.item(2).text().endswith("Not attempted")
+            window.activity.details.setChecked(True)
+            window.activity.tracks.setCurrentRow(0)
+            assert window.activity.open_file.isEnabled()
+            with patch("spotdesk.activity.QDesktopServices.openUrl", return_value=True) as opened:
+                window.activity.open_file.click()
+                assert Path(opened.call_args.args[0].toLocalFile()) == retry_paths[0]
+            for row in (1, 2):
+                window.activity.tracks.setCurrentRow(row)
+                assert not window.activity.open_file.isEnabled()
+            window.activity.details.setChecked(False)
             first_bytes = retry_paths[0].read_bytes()
             assert not retry_paths[1].exists() and not retry_paths[3].exists()
             assert not window.playlist_retry_button.isEnabled()

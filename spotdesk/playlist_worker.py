@@ -14,11 +14,20 @@ from spotdesk.duplicates import inspect_existing_audio, unchanged_existing_audio
 from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
                                      playlist_mutation_lock)
 from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
+from spotdesk.result_file import confirmed_result
 
 
 def entry_data(entry):
     return dict(url=entry.url, relative=entry.relative.as_posix(),
                 state=entry.state, conflict=entry.conflict)
+
+
+def _result_evidence(destination, expected, actual, snapshot, *, published=False):
+    result = confirmed_result(destination, expected, actual.relative_to(destination.root),
+                              snapshot, published=published)
+    if result is not None:
+        return dict(relative=result.relative.as_posix(), snapshot=list(result.snapshot))
+    return None
 
 
 def _download_command(track, destination, ffmpeg, *, audio_format="mp3", bitrate=None):
@@ -159,7 +168,8 @@ def run_playlist(payload, output):
                         audio_format=audio_format):
                     raise ValueError("Existing audio changed")
                 skipped += 1
-                emit("playlist_progress", index=index, completed=completed, skipped=skipped)
+                emit("playlist_progress", index=index, completed=completed, skipped=skipped,
+                     result=_result_evidence(destination, entry.relative, verified[0], verified[1]))
                 continue
             if entry.state != "missing":
                 raise ValueError("Unresolved track")
@@ -210,7 +220,8 @@ def run_playlist(payload, output):
                 return 1
             completed += 1
             emit("playlist_progress", workspace=None)
-            emit("playlist_progress", index=index, completed=completed, skipped=skipped)
+            emit("playlist_progress", index=index, completed=completed, skipped=skipped,
+                 result=_result_evidence(destination, entry.relative, path, snapshot, published=True))
         scope.check()
         emit("playlist_done", operation=operation, completed=completed, skipped=skipped,
              path=str(scope.child.root))
