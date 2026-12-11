@@ -65,6 +65,7 @@ import shutil
 ROOT = r"$LOCALAPPDATA\Programs\SpotDesk"
 RUNTIME_URL = "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist"
 MINIMUM = "14.51.36247.0"
+NSIS_NOTICE_HASH = "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba"
 REQUIRED = ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
             "vcruntime140.dll", "vcruntime140_1.dll")
 
@@ -108,9 +109,7 @@ UNINSTALL_CHECK = (
     "$q=[Collections.Queue]::new();$q.Enqueue($p);while($q.Count){"
     "foreach($e in (Get-ChildItem -LiteralPath ($q.Dequeue()) -Force)){"
     "if($e.Attributes -band 1024){throw 'Redirected entry'};"
-    "if($e.PSIsContainer){$q.Enqueue($e.FullName)}}};"
-    "if((Get-Content -LiteralPath (Join-Path $p 'SpotDesk.install-marker') -Raw).Trim() "
-    "-ne 'SpotDesk candidate'){throw 'Missing installation marker'}"
+    "if($e.PSIsContainer){$q.Enqueue($e.FullName)}}}"
 )
 
 def ps_command(code):
@@ -138,6 +137,37 @@ def safe_path(value):
             raise ValueError(f"Reserved Windows name: {value!r}")
     return value.replace("/", chr(92))
 
+def marker_bytes(entries):
+    """Exact build-specific ownership inventory, not an editable file list."""
+    records = [(safe_path(p), digest) for p, digest in entries.values()
+               if digest is not None]
+    records.append(("NSIS-COPYING.txt", NSIS_NOTICE_HASH))
+    for _, digest in records:
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Invalid payload digest")
+    return "".join(f"{digest} {path}\n" for path, digest in sorted(records)).encode("ascii")
+
+
+def ownership_check(entries):
+    expected = hashlib.sha256(marker_bytes(entries)).hexdigest()
+    # Read each existing known file exclusively, before any deletion. Missing
+    # files are allowed so a partially completed uninstall can be retried.
+    return (
+        r"$env:PSModulePath=$PSHOME+'\Modules';"
+        "Import-Module Microsoft.PowerShell.Utility;"
+        r"$p=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
+        "function Get-SpotDeskDigest($n){"
+        "$f=[IO.File]::Open($n,'Open','Read','None');"
+        "try{(Get-FileHash -InputStream $f -Algorithm SHA256).Hash}finally{$f.Dispose()}};"
+        "$m=Join-Path $p 'SpotDesk.install-marker';"
+        "if((Get-SpotDeskDigest $m) -ne '" + expected + "'){throw 'Invalid ownership marker'};"
+        "foreach($line in (Get-Content -LiteralPath $m)){"
+        "$parts=$line -split ' ',2;$n=Join-Path $p $parts[1];"
+        "if((Test-Path -LiteralPath $n) -and (Get-SpotDeskDigest $n) -ne $parts[0])"
+        "{throw 'Changed program file'}}"
+    )
+
+
 def render_script(entries):
     if "spotdeskprobe.exe" not in entries or entries["spotdeskprobe.exe"][1] is None:
         raise ValueError("Missing frozen application")
@@ -161,7 +191,7 @@ def render_script(entries):
         "  StrCmp $0 0 +2", "  Goto runtime_missing",
         "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe",
         "  StrCmp $0 0 safe", "  unsafe:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder already exists or is unsafe. No files changed." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder already exists or is unsafe. If this is a previous SpotDesk installation, uninstall it before retrying. No files changed." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe:",
         '  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Install SpotDesk for the current user?" /SD IDOK IDOK +2',
         "  Abort", "  Return",
@@ -183,7 +213,7 @@ def render_script(entries):
         r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
         '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
         "  Goto install_done", "  install_failed:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Review the installation folder." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Keep the folder intact and review it before retrying." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  install_done:",
         "SectionEnd", "Function un.onInit", "  SetShellVarContext current",
         f'  StrCmp $INSTDIR "{ROOT}" +3', "  SetErrorLevel 1", "  Abort",
@@ -196,19 +226,23 @@ def render_script(entries):
         'Section "Uninstall"', "  ClearErrors", ps_command(PRESENT_CHECK),
         "  IfErrors unsafe_section", "  StrCmp $0 0 +2", "  Goto unsafe_section",
         "  ClearErrors", ps_command(UNINSTALL_CHECK),
+        "  IfErrors unsafe_section", "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(ownership_check(entries)),
         "  IfErrors unsafe_section", "  StrCmp $0 0 safe_section",
-        "  unsafe_section:", "  SetErrorLevel 1", "  Abort", "  safe_section:",
+        "  unsafe_section:",
+        '  MessageBox MB_OK|MB_ICONSTOP "Program files are changed, locked, or unsafe. No files removed. Close SpotDesk and retry, or inspect the installation folder." /SD IDOK',
+        "  SetErrorLevel 1", "  Abort", "  safe_section:",
     ]
     lines.append("  ClearErrors")
     lines.extend('  Delete "$INSTDIR\\' + p + '"' for p in files)
     lines += ["  IfErrors uninstall_failed"]
-    lines += [r'  Delete "$INSTDIR\NSIS-COPYING.txt"',
-              r'  Delete "$INSTDIR\SpotDesk.install-marker"',
-              r'  Delete "$INSTDIR\Uninstall.exe"']
+    lines += [r'  Delete "$INSTDIR\NSIS-COPYING.txt"', "  IfErrors uninstall_failed",
+              r'  Delete "$INSTDIR\Uninstall.exe"', "  IfErrors uninstall_failed",
+              r'  Delete "$INSTDIR\SpotDesk.install-marker"', "  IfErrors uninstall_failed"]
     lines.extend('  RMDir "$INSTDIR\\' + p + '"' for p in
                  sorted(dirs, key=lambda x: (x.count(chr(92)), x), reverse=True))
     lines += ['  RMDir "$INSTDIR"', "  Goto uninstall_done", "  uninstall_failed:",
-              '  MessageBox MB_OK|MB_ICONSTOP "Some program files could not be removed. Close SpotDesk and retry." /SD IDOK',
+              '  MessageBox MB_OK|MB_ICONSTOP "Uninstall incomplete. Close SpotDesk and retry if the uninstaller remains available; otherwise inspect the folder." /SD IDOK',
               "  SetErrorLevel 1", "  Abort", "  uninstall_done:", "SectionEnd"]
     return "\n".join(lines) + "\n"
 
@@ -228,10 +262,10 @@ def compile_candidate(frozen, output):
             if not member.isfile() or member.size > 200000:
                 raise RuntimeError("Unexpected NSIS notice file")
             data = source.extractfile(member).read()
-            if hashlib.sha256(data).hexdigest() != "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba":
+            if hashlib.sha256(data).hexdigest() != NSIS_NOTICE_HASH:
                 raise RuntimeError("NSIS notice identity mismatch")
             (root / "NSIS-COPYING.txt").write_bytes(data)
-        (root / "SpotDesk.install-marker").write_text("SpotDesk candidate\n", encoding="ascii")
+        (root / "SpotDesk.install-marker").write_bytes(marker_bytes(expected))
         compiler_root = root / "compiler"
         compiler_root.mkdir()
         with zipfile.ZipFile(root / "nsis-3.13.zip") as archive:
