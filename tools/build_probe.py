@@ -28,7 +28,7 @@ if __name__ == "__main__":
         str(entry),
         "--paths", str(root),
         "--name", "SpotDeskProbe",
-        "--onedir", "--console", "--noconfirm",
+        "--onedir", "--windowed", "--noconfirm",
         "--additional-hooks-dir", str(hooks),
         "--collect-all", "spotdl",
         "--collect-all", "spotapi",

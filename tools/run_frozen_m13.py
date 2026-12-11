@@ -7,6 +7,24 @@ import sys
 
 def main():
     exe = Path("dist/SpotDeskProbe") / ("SpotDeskProbe.exe" if sys.platform == "win32" else "SpotDeskProbe")
+    if sys.platform == "darwin":
+        import plistlib
+
+        bundle = Path("dist/SpotDeskProbe.app")
+        with (bundle / "Contents/Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        assert info["CFBundlePackageType"] == "APPL"
+        exe = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)],
+                       check=True, timeout=120)
+    else:
+        import struct
+
+        with exe.open("rb") as file:
+            file.seek(0x3c)
+            offset = struct.unpack("<I", file.read(4))[0]
+            file.seek(offset + 24 + 68)
+            assert struct.unpack("<H", file.read(2))[0] == 2, "Expected Windows GUI subsystem"
     exe = exe.resolve(strict=True)
     env = os.environ.copy()
     if sys.platform == "win32":
@@ -24,7 +42,7 @@ def main():
         raise ValueError("Expected --setup or --audio")
     for mode in modes:
         subprocess.run([str(exe), mode], cwd=os.environ["RUNNER_TEMP"],
-                       env=env, check=True, timeout=900)
+                       env=env, stdin=subprocess.DEVNULL, check=True, timeout=900)
 
 
 if __name__ == "__main__":

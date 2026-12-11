@@ -1,7 +1,7 @@
-name: Frozen M13 managed setup probe
+name: Frozen M14 desktop package probe
 on:
   push:
-    branches: [probe/frozen-m13]
+    branches: [probe/frozen-m14-desktop]
     paths:
       - '.github/workflows/package-probe.yml'
       - 'tools/frozen_m13_entry.py'
@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: frozen-m13-probe
+  group: frozen-m14-desktop-probe
   cancel-in-progress: true
 jobs:
   frozen:

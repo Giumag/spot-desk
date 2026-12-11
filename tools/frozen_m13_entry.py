@@ -8,6 +8,11 @@ import sys
 def main():
     if not getattr(sys, "frozen", False):
         raise RuntimeError("Expected a frozen executable")
+    if sys.platform == "win32" and len(sys.argv) > 1 and sys.argv[1] != "--fixture-worker":
+        import ctypes
+
+        if ctypes.windll.kernel32.GetConsoleWindow():
+            raise RuntimeError("Unexpected console window")
     if sys.argv[1:] == ["--controlled-setup-check"]:
         from tools.check_managed_setup import setup
 
