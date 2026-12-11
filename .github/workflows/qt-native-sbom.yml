@@ -1,0 +1,135 @@
+name: Qt native SBOM correlation
+
+on:
+  push:
+    branches: [probe/m16-qt-native-sbom]
+    paths: ['.github/workflows/qt-native-sbom.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  correlate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            index: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/
+            package: qt.qt6.6121.win64_msvc2022_64
+            qtbase: 8c005e709e0bdb92e1bb0f0d78c1859853b1a342
+            qtsvg: 3592234ab66664c49b22a4747e745bea7dbb2a1f
+          - target: macos-arm64
+            index: https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121/
+            package: qt.qt6.6121.clang_64
+            qtbase: 65290f9dfa9c6970efb2a47e7ee84d54615d499b
+            qtsvg: 5656724a4de17501735c7385759721435edc57f6
+    env:
+      QT_INDEX: ${{ matrix.index }}
+      QT_PACKAGE: ${{ matrix.package }}
+      QTBASE_SHA1: ${{ matrix.qtbase }}
+      QTSVG_SHA1: ${{ matrix.qtsvg }}
+    steps:
+      - name: Correlate actual SPDX documents from official Qt archives
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+          import subprocess
+          import tempfile
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          index = os.environ["QT_INDEX"]
+          package = os.environ["QT_PACKAGE"]
+          expected = {key: os.environ[key.upper() + "_SHA1"] for key in ("qtbase", "qtsvg")}
+          sevenzip = shutil.which("7z") or shutil.which("7zz")
+          if not sevenzip:
+              raise RuntimeError("Runner has no 7-Zip reader")
+          def download(url, limit, destination=None):
+              req = urllib.request.Request(url, headers={"User-Agent": "SpotDesk-SBOM-review/1.0"})
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  if urllib.parse.urlsplit(response.geturl()).scheme != "https":
+                      raise RuntimeError("Non-HTTPS redirect")
+                  if destination is None:
+                      data = response.read(limit + 1)
+                      if len(data) > limit:
+                          raise RuntimeError("Metadata exceeds size limit")
+                      return data
+                  digest = hashlib.sha256()
+                  count = 0
+                  with destination.open("xb") as output:
+                      while chunk := response.read(1024 * 1024):
+                          count += len(chunk)
+                          if count > limit:
+                              raise RuntimeError("Archive exceeds size limit")
+                          output.write(chunk)
+                          digest.update(chunk)
+                  print("Archive:", url, "bytes:", count, "SHA256:", digest.hexdigest(), flush=True)
+
+          metadata = download(index + "Updates.xml", 4 * 1024 * 1024)
+          print("Updates.xml SHA256:", hashlib.sha256(metadata).hexdigest(), flush=True)
+          root = ET.fromstring(metadata)
+          entries = root.findall(".//PackageUpdate")
+          selected = [entry for entry in entries if entry.findtext("Name") == package]
+          if len(selected) != 1:
+              print("Available package names:", [e.findtext("Name") for e in entries])
+              raise RuntimeError("Exact package not identified")
+          entry = selected[0]
+          version = entry.findtext("Version", "")
+          if not re.fullmatch(r"[A-Za-z0-9._-]+", version):
+              raise RuntimeError("Unexpected package version syntax")
+          archives = [a.strip() for a in entry.findtext("DownloadableArchives", "").split(",")]
+          print("Package:", package, "version:", version, "archives:", archives, flush=True)
+          candidates = [a for a in archives if a.endswith(".7z") and any(
+              key in a.lower() for key in ("qtbase", "qtsvg", "sbom"))]
+          if not candidates or len(candidates) > 6:
+              raise RuntimeError("Unexpected candidate archive inventory")
+          matched = set()
+          output = Path("sbom-evidence")
+          output.mkdir()
+          with tempfile.TemporaryDirectory() as work:
+              for archive in candidates:
+                  if not re.fullmatch(r"[A-Za-z0-9._-]+", archive):
+                      raise RuntimeError("Unexpected archive filename")
+                  path = Path(work) / archive
+                  download(index + package + "/" + version + archive, 180 * 1024 * 1024, path)
+                  listing = subprocess.check_output([sevenzip, "l", "-slt", str(path)], text=True, timeout=60)
+                  paths = [line[7:] for line in listing.splitlines() if line.startswith("Path = ")]
+                  for member in paths:
+                      name = member.replace(chr(92), "/").rsplit("/", 1)[-1]
+                      if not any(key in name.lower() for key in expected) or not name.lower().endswith((".spdx", ".spdx.json")):
+                          continue
+                      if not re.fullmatch(r"[A-Za-z0-9._/ -]+", member.replace(chr(92), "/")):
+                          raise RuntimeError("Unexpected SPDX member name")
+                      data = subprocess.check_output([sevenzip, "e", "-so", "-spd", str(path), member], timeout=60)
+                      if len(data) > 20 * 1024 * 1024:
+                          raise RuntimeError("SPDX exceeds size limit")
+                      sha1 = hashlib.sha1(data).hexdigest()
+                      print("SPDX:", member, "SHA1:", sha1, "SHA256:", hashlib.sha256(data).hexdigest(), flush=True)
+                      for key, target in expected.items():
+                          if sha1 == target:
+                              (output / (key + "-" + sha1 + ".spdx")).write_bytes(data)
+                              matched.add(key)
+                              print("MATCHES WHEEL EXTERNAL DOCUMENT:", key, flush=True)
+                  path.unlink()
+          print("Matched:", sorted(matched), "missing:", sorted(set(expected) - matched), flush=True)
+          if matched != set(expected):
+              raise RuntimeError("Exact native SBOM correlation incomplete")
+          print("PASS: external document checksum correlation, not full license or security clearance")
+          PY
+      - name: Retain matching text SBOMs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qt-native-sbom-${{ matrix.target }}
+          path: sbom-evidence/*.spdx
+          if-no-files-found: ignore
+          retention-days: 7
