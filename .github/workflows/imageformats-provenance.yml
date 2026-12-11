@@ -1,0 +1,189 @@
+name: Qt imageformats native provenance
+
+on:
+  push:
+    branches: [probe/m16-imageformats-provenance]
+    paths: ['.github/workflows/imageformats-provenance.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            lock: requirements-build-windows-x64.lock
+            index: https://download.qt.io/online/qtsdkrepository/windows_x86/desktop/qt6_6121/qt6_6121_msvc2022_64/
+            abi: win64_msvc2022_64
+          - target: macos-arm64
+            lock: requirements-build-macos-arm64.lock
+            index: https://download.qt.io/online/qtsdkrepository/mac_x64/desktop/qt6_6121/qt6_6121/
+            abi: clang_64
+    env:
+      TARGET: ${{ matrix.target }}
+      LOCK: ${{ matrix.lock }}
+      QT_INDEX: ${{ matrix.index }}
+      ABI: ${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Correlate pinned wheel plugins with official Qt SDK without executing native code
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+          import subprocess
+          import tempfile
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          index = os.environ["QT_INDEX"]
+          abi = os.environ["ABI"]
+          output = Path("imageformats-evidence")
+          output.mkdir()
+          sevenzip = shutil.which("7z") or shutil.which("7zz")
+          if not sevenzip:
+              raise RuntimeError("Missing 7-Zip")
+          def download(url, limit, destination=None, hosts=None):
+              req = urllib.request.Request(url, headers={"User-Agent": "SpotDesk-source-review/1.0"})
+              digest = hashlib.sha256()
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  final = urllib.parse.urlsplit(response.geturl())
+                  if final.scheme != "https" or (hosts is not None and final.hostname not in hosts):
+                      raise RuntimeError("Unexpected download origin")
+                  if destination is None:
+                      data = response.read(limit + 1)
+                      if len(data) > limit:
+                          raise RuntimeError("Metadata exceeds limit")
+                      return data
+                  count = 0
+                  with destination.open("xb") as file:
+                      while chunk := response.read(1024 * 1024):
+                          count += len(chunk)
+                          if count > limit:
+                              raise RuntimeError("Archive exceeds limit")
+                          digest.update(chunk)
+                          file.write(chunk)
+                  print("Archive:", url, "bytes:", count, "SHA256:", digest.hexdigest(), flush=True)
+                  return count, digest.hexdigest()
+
+          lock = Path(os.environ["LOCK"]).read_text()
+          pin = re.search(r"(?m)^pyside6-essentials==6\.12\.1 --hash=sha256:([a-f0-9]{64})$", lock)
+          if not pin:
+              raise RuntimeError("No exact wheel pin")
+          meta = json.loads(download("https://pypi.org/pypi/PySide6-Essentials/6.12.1/json",
+                                     4 * 1024 * 1024, hosts={"pypi.org"}))
+          wheels = [x for x in meta["urls"] if x["digests"]["sha256"] == pin[1] and x["filename"].endswith(".whl")]
+          if len(wheels) != 1:
+              raise RuntimeError("Wheel identity unresolved")
+          wheel = wheels[0]
+          with tempfile.TemporaryDirectory() as work:
+              work = Path(work)
+              wheel_path = work / "wheel.zip"
+              if download(wheel["url"], wheel["size"], wheel_path, {"files.pythonhosted.org"}) != (wheel["size"], pin[1]):
+                  raise RuntimeError("Wheel mismatch")
+              plugins = {}
+              refs = []
+              with zipfile.ZipFile(wheel_path) as z:
+                  for member in z.infolist():
+                      name = member.filename
+                      if member.is_dir():
+                          continue
+                      if "/plugins/imageformats/" in name.lower() and name.lower().endswith((".dll", ".dylib", ".so")):
+                          if member.file_size > 32 * 1024 * 1024:
+                              raise RuntimeError("Plugin exceeds limit")
+                          leaf = name.rsplit("/", 1)[-1]
+                          if leaf in plugins:
+                              raise RuntimeError("Duplicate plugin")
+                          data = z.read(member)
+                          plugins[leaf] = hashlib.sha256(data).hexdigest()
+                          print("Wheel plugin:", name, plugins[leaf], flush=True)
+                      if ("sbom" in name.lower() or name.lower().endswith(".spdx")) and member.file_size <= 16 * 1024 * 1024:
+                          data = z.read(member)
+                          try:
+                              decoded = data.decode("utf-8-sig")
+                          except UnicodeDecodeError:
+                              continue
+                          for line in decoded.splitlines():
+                              if "qtimageformats" in line.lower():
+                                  refs.append(line[:2000])
+              if not plugins:
+                  raise RuntimeError("No image plugins in pinned wheel")
+              print("Wheel imageformats SBOM references:", refs[:40], flush=True)
+              wheel_path.unlink()
+              metadata = download(index + "Updates.xml", 8 * 1024 * 1024)
+              print("Updates.xml SHA256:", hashlib.sha256(metadata).hexdigest(), flush=True)
+              entries = ET.fromstring(metadata).findall(".//PackageUpdate")
+              selected = []
+              for entry in entries:
+                  package = entry.findtext("Name", "")
+                  archives = [a.strip() for a in entry.findtext("DownloadableArchives", "").split(",")]
+                  candidates = [a for a in archives if a.endswith(".7z") and "qtimageformats" in a.lower()]
+                  if candidates and abi in package and "src" not in package and "doc" not in package:
+                      selected.append((entry, candidates))
+              if len(selected) != 1:
+                  print("Candidate package names:", [e.findtext("Name") for e in entries if "imageformats" in e.findtext("Name", "").lower()], flush=True)
+                  raise RuntimeError(f"Exact imageformats SDK package unresolved: {len(selected)}")
+              entry, candidates = selected[0]
+              package, version = entry.findtext("Name"), entry.findtext("Version")
+              if len(candidates) != 1 or not all(re.fullmatch(r"[A-Za-z0-9._-]+", x) for x in [package, version] + candidates):
+                  raise RuntimeError("Unexpected package coordinates")
+              archive = candidates[0]
+              path = work / archive
+              archive_url = index + package + "/" + version + archive
+              _, archive_hash = download(archive_url, 160 * 1024 * 1024, path)
+              listing = subprocess.check_output([sevenzip, "l", "-slt", str(path)], text=True, timeout=60)
+              names = [line[7:] for line in listing.splitlines() if line.startswith("Path = ")]
+              matches = {}
+              sboms = []
+              for member in names:
+                  leaf = member.replace(chr(92), "/").rsplit("/", 1)[-1]
+                  is_sbom = "qtimageformats" in leaf.lower() and leaf.lower().endswith(".spdx")
+                  if leaf not in plugins and not is_sbom:
+                      continue
+                  if not re.fullmatch(r"[A-Za-z0-9._/ -]+", member.replace(chr(92), "/")):
+                      raise RuntimeError("Unexpected archive member")
+                  data = subprocess.check_output([sevenzip, "e", "-so", "-spd", str(path), member], timeout=60)
+                  if len(data) > 32 * 1024 * 1024:
+                      raise RuntimeError("Member exceeds limit")
+                  sha = hashlib.sha256(data).hexdigest()
+                  if is_sbom:
+                      sha1 = hashlib.sha1(data).hexdigest()
+                      print("SDK SPDX:", member, sha1, sha, flush=True)
+                      (output / (leaf + ".txt")).write_bytes(data)
+                      sboms.append({"name": member, "sha1": sha1, "sha256": sha,
+                                    "wheel_reference_match": any(sha1 in line for line in refs)})
+                  else:
+                      if leaf in matches:
+                          raise RuntimeError("Duplicate SDK plugin candidate")
+                      matches[leaf] = {"sdk_sha256": sha, "wheel_sha256": plugins[leaf], "identical": sha == plugins[leaf]}
+                      print("SDK plugin:", member, matches[leaf], flush=True)
+              if not sboms:
+                  raise RuntimeError("No native imageformats SPDX retrieved")
+              report = {"wheel": wheel["filename"], "wheel_sha256": pin[1],
+                        "wheel_plugins": plugins, "wheel_imageformats_refs": refs,
+                        "sdk_url": archive_url, "sdk_sha256": archive_hash,
+                        "sboms": sboms, "plugin_comparison": matches}
+              (output / "correlation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+              print("Matched byte-identical plugins:", [n for n, x in matches.items() if x["identical"]], flush=True)
+              print("PASS: provenance evidence gathered; discrepancies and missing wheel references require review.", flush=True)
+          PY
+      - name: Upload text evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imageformats-evidence-${{ matrix.target }}
+          path: imageformats-evidence/*
+          if-no-files-found: warn
+          retention-days: 7
