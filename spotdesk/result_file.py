@@ -53,7 +53,7 @@ def confirmed_result(destination, expected, actual, snapshot, *, published=False
 def playlist_result(payload, index, evidence):
     """Accept only a result for the confirmed playlist entry and root."""
     try:
-        if not isinstance(evidence, dict):
+        if type(index) is not int or index < 0 or not isinstance(evidence, dict):
             return None
         destination = Destination(Path(payload["root"]), tuple(payload["identity"]))
         return confirmed_result(destination, payload["entries"][index]["relative"],
