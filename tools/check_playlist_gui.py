@@ -12,7 +12,7 @@ import threading
 from unittest.mock import patch
 
 from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 from spotdesk.audio import read_audio, source_url
 
 from spotdesk.download_process import DownloadProcess
@@ -249,6 +249,37 @@ def check(root, source):
                     assert source_url(read_audio(stream, "mp3"), "mp3") == item["url"]
             assert a_path.read_bytes() == original and final.read_bytes() == original_single
             print("PASS: real album selection, joint paths and sequential guarded downloads.", flush=True)
+
+            # Fail a real guarded child before publication. A fresh protected
+            # analysis and explicit consent must retry just H, not G or I.
+            retry_tracks = [track("G", 1), track("H", 2), track("H", 3), track("I", 4)]
+            preview(retry_tracks)
+            action(window.playlist_plan_button, "plan")
+            retry_paths = [destination / entry["relative"] for entry in window._playlist_entries]
+            window.authorized.setChecked(True)
+            with patch.dict("os.environ", {"SPOTDESK_FIXTURE_FAIL_URL": retry_tracks[1]["url"]}):
+                failure = action(window.download_button, "update", event="error")
+            assert failure["code"] == "playlist_download_failed", failure
+            assert (failure["completed"], failure["skipped"], failure["not_attempted"]) == (1, 0, 1)
+            assert failure["failed_url"] == retry_tracks[1]["url"]
+            first_bytes = retry_paths[0].read_bytes()
+            assert not retry_paths[1].exists() and not retry_paths[3].exists()
+            assert not window.playlist_retry_button.isEnabled()
+            action(window.playlist_plan_button, "plan")
+            assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "missing", "missing"]
+            assert window.playlist_retry_button.isEnabled()
+            with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
+                window.playlist_retry_button.click()
+            assert window._mode is None and not retry_paths[1].exists()
+            with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+                result = action(window.playlist_retry_button, "update")
+            assert (result["completed"], result["skipped"]) == (1, 0)
+            assert retry_paths[0].read_bytes() == first_bytes
+            assert not retry_paths[3].exists() and window._queue.paused
+            with retry_paths[1].open("rb") as stream:
+                assert source_url(read_audio(stream, "mp3"), "mp3") == retry_tracks[1]["url"]
+            assert a_path.read_bytes() == original and final.read_bytes() == original_single
+            print("PASS: selective playlist retry after explicit guarded child failure, preserved completed and not-attempted tracks.", flush=True)
     finally:
         if window._mode is not None:
             window._cancel()
