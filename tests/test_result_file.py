@@ -31,6 +31,8 @@ class ResultFileTests(unittest.TestCase):
         ref = self.reference()
         self.assertIsNone(confirmed_result(self.destination, "Other.mp3", self.relative, self.snapshot))
         self.assertIsNone(confirmed_result(self.destination, self.path, self.path, self.snapshot))
+        self.assertIsNone(confirmed_result(self.destination, "../Song.mp3", "../Song.mp3",
+                                           self.snapshot, published=True))
         self.path.unlink()
         self.assertIsNone(ref.checked_path())
 
