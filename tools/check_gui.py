@@ -445,6 +445,7 @@ def check():
     check_multi_selection(app, url)
     check_imported_links(app, url)
     check_playlist_eta(app)
+    check_track_activity(app)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -719,6 +720,47 @@ def check_playlist_eta(app):
         assert window._mode is None and not window._elapsed_timer.isActive()
         assert window._playlist_eta is None and not list(Path(root).iterdir())
     window.close()
+
+
+def check_track_activity(app):
+    from spotdesk.activity import ActivityPanel
+
+    panel = ActivityPanel()
+    panel.start_playlist(dict(
+        selected=[0, 1, 2, 3], tracks=[{"title": x} for x in ("First", "Second", "Repeated", "Last")],
+        entries=[dict(url=url, state=state) for url, state in
+                 (("A", "existing"), ("B", "missing"), ("B", "missing"), ("C", "missing"))],
+    ))
+    assert panel.tracks.count() == 3 and not panel.details.isChecked()
+    assert panel.tracks.item(0).text().endswith("Waiting")
+    panel.observe(0, (0, 0))
+    assert panel.tracks.item(0).text().endswith("Verifying existing audio")
+    panel.observe(0, (0, 1))
+    panel.observe(1, (0, 1))
+    panel.stage("Downloading")
+    assert panel.tracks.item(1).text().endswith("Downloading")
+    try:
+        panel.observe(3, (1, 1))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unexpected index accepted")
+    panel.finish("failed", failed_index=1)
+    assert panel.tracks.item(0).text().endswith("Verified and skipped")
+    assert panel.tracks.item(1).text().endswith("Failed before publication")
+    assert panel.tracks.item(2).text().endswith("Not attempted")
+    panel.details.setChecked(True)
+    assert not panel.log.isHidden() and panel.log.isReadOnly()
+    assert "First" not in panel.log.toPlainText() and "Downloading" in panel.log.toPlainText()
+    panel.copy_log.click()
+    assert app.clipboard().text() == panel.log.toPlainText()
+    panel.start_single({"title": "New track"})
+    panel.cancelling()
+    panel.stage("Downloading")
+    assert panel.tracks.item(0).text().endswith("Cancelling")
+    panel.finish("cancelled")
+    assert panel.tracks.count() == 1 and panel.tracks.item(0).text().endswith("Outcome unconfirmed")
+    panel.close()
 
 
 if __name__ == "__main__":

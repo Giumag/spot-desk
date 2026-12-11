@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
+from spotdesk.activity import ActivityPanel
 from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
 from spotdesk.duplicates import unchanged_existing_audio
@@ -247,6 +248,8 @@ class MainWindow(QMainWindow):
         self.elapsed.setAccessibleName("Elapsed time")
         self.elapsed.hide()
         layout.addWidget(self.elapsed)
+        self.activity = ActivityPanel(self)
+        layout.addWidget(self.activity)
         queue_row = QHBoxLayout()
         self.enqueue_button = QPushButton("Add to queue")
         self.queue_start_button = QPushButton("Start / resume queue")
@@ -862,6 +865,7 @@ class MainWindow(QMainWindow):
         self._download = DownloadProcess(self)
         self._download.event.connect(self._download_event)
         self._download.finished.connect(self._download_finished)
+        self.activity.start_single(payload["track"])
         self.status.setText("Starting protected audio operation…")
         self.authorized.setChecked(False)
         self._refresh()
@@ -902,12 +906,14 @@ class MainWindow(QMainWindow):
         self._result = None
         self._download = DownloadProcess(self)
         self._download.finished.connect(self._verification_finished)
+        self.activity.start_single(track, verification=True)
         self.status.setText("Verifying existing audio…")
         self._refresh()
         self._download.start_verification(destination, plan.relative, track, ffmpeg,
                                           audio_format=plan.relative.suffix[1:])
 
     def _verification_finished(self, result):
+        outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
         if result.get("event") == "verified" and (self._cancel_requested or self._closing):
             self.status.setText("Operation cancelled.")
         elif result.get("event") == "verified":
@@ -925,6 +931,7 @@ class MainWindow(QMainWindow):
                 path = destination.root / actual
                 self._result = path.parent
                 self.status.setText(f"Skipped: existing audio verified at {path}. No download performed.")
+                outcome = "skipped"
             except (ValueError, OSError, RuntimeError, TypeError, KeyError):
                 self.status.setText(ERRORS["verification_failed"])
         else:
@@ -932,6 +939,7 @@ class MainWindow(QMainWindow):
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
+        self.activity.finish(outcome)
         self._finish_queued("failed", result)
         self.authorized.setChecked(False)
         self._idle()
@@ -941,7 +949,9 @@ class MainWindow(QMainWindow):
             self._job = item.get("job")
             self._job_identity = item.get("job_identity")
         elif item.get("event") == "stage":
-            self.status.setText(STAGES.get(item.get("stage"), "Processing audio"))
+            label = STAGES.get(item.get("stage"), "Processing audio")
+            self.status.setText(label)
+            self.activity.stage(label)
 
     def _download_finished(self, result):
         outcome = "cancelled" if self._cancel_requested or result.get("event") == "cancelled" else "failed"
@@ -979,6 +989,7 @@ class MainWindow(QMainWindow):
         self._active_plan = None
         self._job = None
         self._job_identity = None
+        self.activity.finish(outcome)
         self._finish_queued(outcome, result)
         self._idle()
 
@@ -1069,6 +1080,7 @@ class MainWindow(QMainWindow):
                              "update": "Rechecking selected tracks…",
                              "export": "Verifying playlist for export…"}[self._playlist_operation])
         if self._playlist_operation == "update":
+            self.activity.start_playlist(payload)
             self._playlist_retry = None
             self._clear_playlist_plan()
             self.authorized.setChecked(False)
@@ -1119,7 +1131,9 @@ class MainWindow(QMainWindow):
                             raise ValueError("Unexpected workspace")
                     self._job = raw
                 elif "stage" in item:
-                    self.status.setText(STAGES.get(item["stage"], "Processing audio"))
+                    label = STAGES.get(item["stage"], "Processing audio")
+                    self.status.setText(label)
+                    self.activity.stage(label)
                 else:
                     completed, skipped = item["completed"], item["skipped"]
                     previous_completed, previous_skipped = self._playlist_counts
@@ -1127,6 +1141,7 @@ class MainWindow(QMainWindow):
                             or completed < previous_completed or skipped < previous_skipped
                             or completed + skipped > self._playlist_total):
                         raise ValueError("Invalid progress counts")
+                    self.activity.observe(item.get("index"), (completed, skipped))
                     self._playlist_counts = (completed, skipped)
                     if self._playlist_eta is not None:
                         self._playlist_eta.observe(item.get("index"), self._playlist_counts, monotonic())
@@ -1216,6 +1231,9 @@ class MainWindow(QMainWindow):
         self._download = None
         self._playlist_operation = None
         self._active_playlist_payload = None
+        if operation == "update":
+            self.activity.finish(outcome, failed_index=result.get("failed_index")
+                                 if self._playlist_retry is not None else None)
         self._finish_queued(outcome, result)
         if operation != "update":
             self.authorized.setChecked(False)
@@ -1245,6 +1263,8 @@ class MainWindow(QMainWindow):
             self._preview.cancel()
         elif self._mode in ("download", "verify", "playlist"):
             self._cancel_requested = True
+            if self._mode != "playlist" or self._playlist_operation == "update":
+                self.activity.cancelling()
             self._playlist_eta = None
             self._update_elapsed()
             self._download.cancel()
