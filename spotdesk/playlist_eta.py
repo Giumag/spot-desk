@@ -19,17 +19,20 @@ class PlaylistETA:
         self._position = 0
         self._started = None
         self._counts = (0, 0)
+        self._last_event = None
         self._valid = True
 
     def observe(self, index, counts, now):
         """Observe the worker's paired start/finished counters for each unique URL."""
         if not self._valid:
             return
-        if self._position >= len(self._tracks) or not isfinite(now):
+        if (self._position >= len(self._tracks) or not isfinite(now)
+                or self._last_event is not None and now < self._last_event):
             self._valid = False
             return
+        self._last_event = now
         expected, state, duration = self._tracks[self._position]
-        if index != expected or state not in self._samples:
+        if type(index) is not int or index != expected or state not in self._samples:
             self._valid = False
             return
         if self._started is None:
@@ -52,7 +55,8 @@ class PlaylistETA:
 
     def remaining(self, now):
         """Return estimated seconds, or None without comparable stable evidence."""
-        if not self._valid or not isfinite(now):
+        if (not self._valid or not isfinite(now)
+                or self._last_event is not None and now < self._last_event):
             return None
         remaining = self._tracks[self._position:]
         if not remaining:
@@ -71,7 +75,8 @@ class PlaylistETA:
                 return None
             if state == "missing":
                 durations = waiting + [duration for _, duration in samples]
-                if (any(type(d) not in (int, float) or not isfinite(d) or d <= 0 for d in durations)
+                if (any(type(d) not in (int, float) or d <= 0
+                        or type(d) is float and not isfinite(d) for d in durations)
                         or max(durations) > 2 * min(durations)):
                     return None
             typical = median(times)
