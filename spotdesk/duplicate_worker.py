@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from spotdesk.audio import audio_options
+from spotdesk.dependency_runtime import validate_runtime
 from spotdesk.duplicates import inspect_existing_audio
 from spotdesk.publication import Destination
 
@@ -22,6 +23,11 @@ def run_verification(payload, ffmpeg, output):
         destination = Destination(root, tuple(identity))
         destination.check()
         audio_format, _ = audio_options(payload.get("audio_format", "mp3"))
+        try:
+            ffmpeg = validate_runtime(ffmpeg) or ffmpeg
+        except (OSError, ValueError, RuntimeError):
+            emit("error", code="dependencies_invalid")
+            return 1
         result = inspect_existing_audio(root, payload["relative"], payload["track"], ffmpeg,
                                         audio_format=audio_format)
         destination.check()

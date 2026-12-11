@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from spotdesk.audio import audio_options, audio_suffix
+from spotdesk.dependency_runtime import validate_runtime
 from spotdesk.duplicates import inspect_existing_audio, unchanged_existing_audio
 from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
                                      playlist_mutation_lock)
@@ -106,7 +107,11 @@ def run_playlist(payload, output):
         audio_format, bitrate = audio_options(scope.audio_format, payload.get("bitrate"))
         suffix = audio_suffix(audio_format)
         tracks = payload["tracks"]
-        ffmpeg = payload["ffmpeg"]
+        try:
+            ffmpeg = validate_runtime(payload["ffmpeg"]) or payload["ffmpeg"]
+        except (OSError, ValueError, RuntimeError):
+            emit("error", code="dependencies_invalid", completed=0, skipped=0)
+            return 1
         if not isinstance(tracks, list) or not tracks:
             raise ValueError("No tracks")
         if operation == "plan":

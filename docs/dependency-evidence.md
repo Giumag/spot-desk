@@ -1,0 +1,31 @@
+# Native dependency evidence (development candidates)
+
+M13 native CI verified Deno 2.9.9, Gyan FFmpeg 9.1 Essentials (Windows x64)
+and Martin Riedl FFmpeg 9.1 build 1795207104 (macOS ARM64).
+The manifest contains the compressed and executable sizes and SHA-256
+values actually observed in the following runs:
+
+- Deno: https://github.com/Giumag/spot-desk/actions/runs/48758406338
+- Gyan ZIP and full conversion matrix: https://github.com/Giumag/spot-desk/actions/runs/48763546287
+- macOS ZIPs, Developer ID KU3N25YGLU, full conversion matrix:
+  https://github.com/Giumag/spot-desk/actions/runs/48764495693
+- All three installed together, reuse, private PATH, loopback and corruption
+  rejection on both architectures: https://github.com/Giumag/spot-desk/actions/runs/48765294753
+
+The app does not fetch a latest tag or accept vendor-provided replacement hashes.
+A changed asset fails verification. The managed first-run setup is explicit
+in source development (python -m spotdesk --managed-setup) and used by
+the normal frozen entry point; diagnostic smoke and direct dev workers do
+not install. Setup cancellation exits before the main window opens.
+Dependencies live beneath the user's OS data folder, separate from music.
+Failed or old generations are preserved; concurrent instances can produce
+duplicate generations. There is no automatic garbage collection yet.
+The GUI verifies on setup, and workers rehash the selected generation before
+using it. This costs local reads, to be measured with real playlists.
+No protection against hostile same-user process changes after verification
+is claimed. No global PATH changes, admin privilege or automatic updates.
+
+These runs do not establish complete third-party license clearance, current
+security clearance, physical OS compatibility, frozen integration or live
+provider compatibility. See distribution-review.md. Do not upload or release
+application binaries until the remaining distribution gates are satisfied.

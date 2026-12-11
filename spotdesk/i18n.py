@@ -16,6 +16,14 @@ def translator(language):
 
 
 IT = {
+    "SpotDesk setup": "Configurazione di SpotDesk",
+    "Checking local dependencies…": "Verifica delle dipendenze locali…",
+    "Install dependencies": "Installa dipendenze",
+    "Downloaded {received} / {total} MB. Verifying files…": "Scaricati {received} / {total} MB. Verifica dei file…",
+    "Setup could not finish ({error}). Check your connection, available disk space and user folder permissions, then retry.": "Configurazione non riuscita ({error}). Controlla connessione, spazio libero e permessi della cartella utente, quindi riprova.",
+    "SpotDesk needs FFmpeg, FFprobe and Deno. Download {size} MB to your user data folder? No administrator access is required.": "SpotDesk richiede FFmpeg, FFprobe e Deno. Scaricare {size} MB nella cartella dati utente? Non servono privilegi di amministratore.",
+    "Cancelling setup…": "Annullamento della configurazione…",
+    "Local dependencies failed verification. Restart SpotDesk to repair setup.": "Verifica delle dipendenze locali non riuscita. Riavvia SpotDesk per riparare la configurazione.",
     "Operation progress": "Avanzamento operazione",
     "SpotDesk — development preview": "SpotDesk — anteprima di sviluppo",
     "Quit SpotDesk": "Esci da SpotDesk",

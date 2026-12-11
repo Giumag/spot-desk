@@ -13,6 +13,7 @@ from spotdesk.publication import (Destination, _file_snapshot, _ordinary,
                                   create_child_directory, stage_audio)
 
 from spotdesk.audio import audio_options, audio_suffix, repair_upstream_tags
+from spotdesk.dependency_runtime import downloader_options, managed_directory, validate_runtime
 from spotdesk.duplicates import inspect_existing_audio, _same_open_file
 from spotdesk.links import normalize_spotify_link
 from spotdesk.worker import initialize_spotify
@@ -41,6 +42,8 @@ def isolated_workspace(job):
         "TMPDIR": str(temporary.root), "TEMP": str(temporary.root),
         "TMP": str(temporary.root),
     }
+    if managed_directory() is not None:
+        values["DENO_DIR"] = str(temporary.root / "deno-cache")
     old = {key: os.environ.get(key) for key in values}
     old_tempdir = tempfile.tempdir
     cwd = Path.cwd()
@@ -86,6 +89,7 @@ def download_track(url, ffmpeg, emit, *, audio_format="mp3", bitrate=None):
         "output": "audio.{output-ext}", "format": audio_format, "bitrate": bitrate,
         "ffmpeg": ffmpeg, "threads": 1, "simple_tui": True,
         "overwrite": "skip", "scan_for_songs": False, "lyrics_providers": [],
+        **downloader_options(),
     })
     last_stage = None
 
@@ -170,7 +174,11 @@ def run_probe(value, destination, ffmpeg, output, *, destination_identity=None,
         emit("error", code="invalid_input")
         return 2
 
-    executable = shutil.which(ffmpeg)
+    try:
+        executable = validate_runtime(ffmpeg) or shutil.which(ffmpeg)
+    except (OSError, ValueError, RuntimeError):
+        emit("error", code="dependencies_invalid")
+        return 2
     if not executable:
         emit("error", code="ffmpeg_missing")
         return 2
