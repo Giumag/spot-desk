@@ -7,10 +7,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.request import Request, build_opener
 
 from spotdesk.dependency_archive import (
-    _Redirects, _check_url, download_verified, extract_single_zip,
+    _Redirects, _check_url, _copy_verified, extract_single_zip,
 )
 from tools.check_deno_candidate import check_architecture
 
@@ -26,16 +27,21 @@ MAX_COMPRESSED = 128 * 1024 * 1024
 MAX_BINARY = 256 * 1024 * 1024
 
 
-def candidate_size(name):
+def fetch_candidate(name, archive, digest):
+    # The vendor rejected HEAD. Use the normal public GET once; the trusted
+    # hash remains fixed and the response size is capped, not trusted as a pin.
     url = BASE + name + ".zip"
     with build_opener(_Redirects(HOSTS)).open(
-            Request(url, method="HEAD", headers={"Accept-Encoding": "identity"}), timeout=30) as response:
+            Request(url, headers={"Accept-Encoding": "identity",
+                                  "User-Agent": "SpotDesk-dependency-probe"}), timeout=30) as response:
         _check_url(response.geturl(), HOSTS)
-        if response.status != 200:
-            raise ValueError("Unexpected ZIP HEAD status")
+        if response.status != 200 or response.headers.get("Content-Encoding", "identity") != "identity":
+            raise ValueError("Unexpected ZIP response")
         size = int(response.headers.get("Content-Length", "0"))
         if not 0 < size <= MAX_COMPRESSED:
             raise ValueError("Missing or unexpected archive size")
+        with archive.open("xb") as target:
+            _copy_verified(response, target, size, digest, deadline=time.monotonic() + 300)
     return size
 
 
@@ -47,10 +53,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="spotdesk-ffmpeg-", dir=os.environ["RUNNER_TEMP"]) as folder:
         root = Path(folder)
         for name, digest in PINS.items():
-            size = candidate_size(name)
             archive = root / (name + ".zip")
             binary = root / name
-            download_verified(BASE + archive.name, archive, size=size, digest=digest, hosts=HOSTS)
+            size = fetch_candidate(name, archive, digest)
             exe_digest = extract_single_zip(archive, binary, size=size, digest=digest,
                                             member=name, max_uncompressed=MAX_BINARY)
             check_architecture(binary, sys.platform)
