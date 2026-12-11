@@ -2,7 +2,7 @@ import unittest
 
 from tools.build_windows_installer import (
     render_script, safe_path, ps_command, REGISTRY_CHECK, FILES_CHECK,
-    FRESH_CHECK, UNINSTALL_CHECK,
+    FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK,
 )
 
 
@@ -39,7 +39,7 @@ class WindowsInstallerTests(unittest.TestCase):
                                name: (name, "b")})
 
     def test_static_command_bounds(self):
-        for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, UNINSTALL_CHECK):
+        for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK):
             command = ps_command(code)
             self.assertLess(len(command), 1024)
             self.assertIn("Sysnative", command)

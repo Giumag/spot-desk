@@ -1143,3 +1143,21 @@ promote the probe as a production installer. The Microsoft end-user terms,
 missing-runtime provisioning, native security and corresponding-source
 review remain release gates. Issue #43 remains open. No binary upload,
 public release or additional dependency pin change.
+
+### Windows installer decision (11 December 2026)
+
+Owner approved replacing Inno Setup with NSIS 3.13 (solid zlib, x86 Unicode
+stub carrying the x64 application). The source candidate in
+`tools/build_windows_installer.py` stages the reviewed payload without ten
+private MSVC DLLs, checks the exact vendor compiler and COPYING notice,
+and generates a fixed per-user installation under LocalAppData/Programs/SpotDesk.
+Native PowerShell commands verify x64 runtime registration, architecture,
+versions and signatures before payload extraction; no execution-policy override
+or runtime installation. Missing/invalid runtime stops installation and offers
+the official Microsoft download page with user consent. Existing destinations
+and redirected paths fail closed; uninstall enumerates known files, not a
+recursive deletion, and checks for reparse points. Same-account concurrent
+path modification is not a security sandbox. No upgrade or interrupted-install
+recovery, shell registration, complete application notices, or automatic runtime
+provisioning is implemented yet. No public binary is authorized. The native
+workflow verifies the actual installed application without uploading a binary.
