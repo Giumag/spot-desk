@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from tools.build_windows_installer import compile_candidate, imports
+from tools.build_windows_installer import compile_candidate, imports, marker_bytes
 from tools.stage_windows_runtime import EXCLUDED, inventory
 
 
@@ -67,7 +67,7 @@ def main():
                 raise RuntimeError(f"Missing installer file: {key}")
         if actual != expected or imports(uninstall) != imports(setup):
             raise RuntimeError("Installed payload or uninstaller differs")
-        if (dest / "SpotDesk.install-marker").read_text().strip() != "SpotDesk candidate":
+        if (dest / "SpotDesk.install-marker").read_bytes() != marker_bytes(expected):
             raise RuntimeError("Incorrect marker")
         env = os.environ.copy()
         windows = Path(os.environ["SystemRoot"])
@@ -94,6 +94,38 @@ def main():
         if inventory(dest) != installed:
             raise RuntimeError("Refused uninstall changed program files")
         print("PASS: redirected uninstall tree rejected", flush=True)
+        def refuse_uninstall():
+            result = subprocess.run([str(uninstall), "/S", "_?=" + str(dest)],
+                                    cwd=root, timeout=120)
+            if result.returncode == 0:
+                raise RuntimeError("Unsafe uninstall unexpectedly accepted")
+
+        marker = dest / "SpotDesk.install-marker"
+        original_marker = marker.read_bytes()
+        marker.write_bytes(original_marker + b"tampered")
+        before = inventory(dest)
+        refuse_uninstall()
+        if inventory(dest) != before:
+            raise RuntimeError("Tampered ownership marker refusal changed files")
+        marker.write_bytes(original_marker)
+
+        app = dest / "SpotDeskProbe.exe"
+        original_app = app.read_bytes()
+        app.write_bytes(b"replacement user file")
+        before = inventory(dest)
+        refuse_uninstall()
+        if inventory(dest) != before:
+            raise RuntimeError("Changed file refusal changed files")
+        app.write_bytes(original_app)
+
+        with app.open("rb"):
+            refuse_uninstall()
+        if inventory(dest) != installed:
+            raise RuntimeError("Locked file refusal changed files")
+        print("PASS: modified, locked and tampered-marker uninstall refusals", flush=True)
+
+        # A missing known file is permitted during retry after partial removal.
+        app.unlink()
         nested = dest / "_internal/keep-user-data.txt"
         nested.write_bytes(b"preserve nested data")
         keep.write_bytes(b"preserve me")

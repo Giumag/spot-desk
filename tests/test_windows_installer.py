@@ -1,8 +1,9 @@
+import hashlib
 import unittest
 
 from tools.build_windows_installer import (
     render_script, safe_path, ps_command, REGISTRY_CHECK, FILES_CHECK,
-    FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK,
+    FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK, marker_bytes, ownership_check,
 )
 
 
@@ -15,9 +16,9 @@ class WindowsInstallerTests(unittest.TestCase):
                 safe_path(value)
 
     def test_fixed_per_user_script(self):
-        entries = {"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a"),
+        entries = {"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64),
                    "_internal": ("_internal", None),
-                   "_internal/a.dll": ("_internal/a.dll", "b")}
+                   "_internal/a.dll": ("_internal/a.dll", "b" * 64)}
         text = render_script(entries)
         self.assertIn("RequestExecutionLevel user", text)
         self.assertIn("SetCompressor /SOLID zlib", text)
@@ -30,13 +31,32 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn("NSIS-COPYING.txt", text)
         self.assertIn("learn.microsoft.com", text)
 
+    def test_exact_ownership_inventory(self):
+        entries = {"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64),
+                   "_internal": ("_internal", None),
+                   "_internal/a.dll": ("_internal/a.dll", "b" * 64)}
+        marker = marker_bytes(entries)
+        self.assertIn(b"a" * 64 + b" SpotDeskProbe.exe\n", marker)
+        self.assertIn(b"b" * 64 + b" _internal\\a.dll\n", marker)
+        self.assertEqual(len(marker.splitlines()), 3)
+        check = ownership_check(entries)
+        self.assertIn(hashlib.sha256(marker).hexdigest(), check)
+        self.assertIn("'Open','Read','None'", check)
+        self.assertLess(len(ps_command(check)), 1024)
+        script = render_script(entries)
+        self.assertLess(script.index(ps_command(check)), script.index('Delete "$INSTDIR\\'))
+        self.assertLess(script.index(r'Delete "$INSTDIR\Uninstall.exe"'),
+                        script.index(r'Delete "$INSTDIR\SpotDesk.install-marker"'))
+        with self.assertRaises(ValueError):
+            marker_bytes({"spotdeskprobe.exe": ("SpotDeskProbe.exe", "invalid")})
+
     def test_reserved_names(self):
         with self.assertRaises(ValueError):
             render_script({})
         for name in ("uninstall.exe", "spotdesk.install-marker", "nsis-copying.txt"):
             with self.subTest(name=name), self.assertRaises(ValueError):
-                render_script({"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a"),
-                               name: (name, "b")})
+                render_script({"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64),
+                               name: (name, "b" * 64)})
 
     def test_static_command_bounds(self):
         for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK):
