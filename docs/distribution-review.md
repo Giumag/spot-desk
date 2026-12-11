@@ -551,3 +551,70 @@ filename suffix a4c2229bdc2a2a630acdc095b4d86008; do not strip it or infer
 redistribution rights. The full native and source/notice review remains open.
 Both bundle inventories exclude optional Pillow font extension files; this
 is not proof that all static native Brotli copies are safe.
+
+
+## Targeted gate review — 11 December 2026 (M15/M16)
+
+Main 4cd738ea1f0e8419ea52a0176c0e94fa7d349c99 was confirmed before this
+review; no open PR existed. This is a document-only review, not new binary
+validation or distribution approval. Retain the native test evidence from
+PR #32 and the 74-pair OSV query (48780209043); neither establishes native
+vulnerability coverage.
+
+- FFmpeg: official stable remains 9.1. GitHub comparison of release source
+  74e4393595cf2b5857f0da925c4e0dd74ea306e5 with release/9.1 candidate
+  0cad0744d7b8346c4100412f72cf338f814862d9 shows 34 commits ahead, 0 behind.
+  Changes include MPEG audio and ALAC decoding, CAF demuxing, HTTP and generic
+  decoding; these deserve review because SpotDesk processes external media,
+  irrespective of chosen output format. No zmq filter file appears in that
+  comparison; do not infer CVE-2026-135733 remediation. The alternative
+  FFmpeg-Builds Windows artifact is not suitable as a permanent setup pin:
+  the upstream README keeps only 14 daily builds and the last build of each
+  month for two years, and specifies Windows 10 22H2 as its minimum. A fixed
+  digest does not prevent deletion of a release asset. Prefer a durable
+  upstream maintenance release or demonstrably retained exact build with
+  source/recipe evidence; require native 17-combination format validation on
+  each changed platform before repinning. No build or pin change today.
+  https://ffmpeg.org/download.html
+  https://github.com/FFmpeg/FFmpeg/compare/74e4393595cf2b5857f0da925c4e0dd74ea306e5...0cad0744d7b8346c4100412f72cf338f814862d9
+  https://github.com/FFmpeg-Builds/FFmpeg-Builds/blob/master/README.md
+- Pillow: stable remains 13.0.0; upstream development recipes list Brotli
+  1.2.1, and the 13.1.0 tracking issue targets January 2, 2027 (not a release
+  promise). Do not install a prerelease or unreviewed wheel. Physical font
+  extension exclusion remains a mitigation, not full static-native evidence.
+  https://github.com/python-pillow/Pillow/releases
+  https://github.com/python-pillow/Pillow/issues/10276
+  https://github.com/python-pillow/Pillow/blob/main/.github/dependencies.json
+- Qt: upstream has a specific Qt Network Brotli CVE-2026-111497 advisory;
+  the public advisory excerpt references 6.12.1 for HarmonyOS, not proof
+  of the actual Windows/macOS wheel linkage. The December QXmlStreamReader
+  CVE-2026-131915 advisory excerpt recommends 6.12.1 or later for Qt 6.11
+  users. Full advisory pages were not retrievable in this review, so do not
+  close either native gate based on search excerpts. At the verified qtbase
+  source commit the FreeType attribution identifies 2.15.0 and FTL OR
+  GPL-2.0-only; retain the FTL option and its notices if that library is
+  included in a GPLv3 combined distribution. This does not identify the
+  exact compiled native dependency or replace the missing platform SBOMs.
+  https://www.qt.io/blog/security-advisory-cve-2026-111497-qt
+  https://www.qt.io/blog/security-advisory-cve-2026-131915-qt
+  https://github.com/qt/qtbase/blob/5af1a37e31a869cd6eb8a73d82e2c71a450e6634/src/3rdparty/freetype/qt_attribution.json
+- MSVC: Microsoft documents a central v14 runtime compatible with 2017–2026
+  toolsets, subject to version/architecture and licensing constraints; it
+  explicitly lists Windows 10 and 11. Test this as a possible alternative
+  only after establishing rights and identifying how to satisfy RapidFuzz's
+  renamed DLL import. Do not copy, rename or strip DLLs on assumptions.
+  A direct vendor download does not establish that the exact copies currently
+  bundled in our wheels may be redistributed. Owner license acceptance and
+  any GPL compatibility assessment remain separate and unverified.
+  https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+  https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+
+M15 can start with the owner's local offline desktop checks (see physical
+acceptance); no untrusted audio, provider access or external native downloads
+in that phase. No physical result has been reported. M16 remains blocked by
+native security, complete applicable source and notice obligations, MSVC
+rights, actual platform acceptance and final installer validation. No binary
+upload, release, OS protection bypass or paid service is authorized. The
+observed default destination in window.py is Music or home rather than
+Music/SpotDesk; correct this separately with confirmation-time root creation
+and path-safety tests, not by creating folders during preview.
