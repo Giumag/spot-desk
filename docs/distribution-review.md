@@ -1095,3 +1095,51 @@ optional FreeType extension. The existing physical exclusion remains a
 mitigation, pending fixed stable upstream wheels or sufficient exact
 native build evidence. Do not equate absence of a marker with absence
 of statically linked code.
+
+### NSIS real payload and central MSVC preflight (11 December 2026)
+
+- NSIS 3.13 solid zlib x86 Unicode stub candidate: synthetic per-user
+  install/uninstall and exact source inspection passed in
+  [48852516315](https://github.com/Giumag/spot-desk/actions/runs/48852516315),
+  commit 4ca34c33aab0af9362eec8feef5455b4bea88e8e. Binary and source archive
+  hashes, stub identity and source build details are recorded in
+  [issue #43](https://github.com/Giumag/spot-desk/issues/43#issuecomment-7631327682).
+  Use the zlib/libpng option, not the separate LZMA module.
+- Actual Windows x64 frozen application, with the five optional Qt image
+  plugins and ten exact private MSVC DLLs omitted, passed staged smoke,
+  installer and uninstaller diagnostics in
+  [48855594921](https://github.com/Giumag/spot-desk/actions/runs/48855594921),
+  job 150232391410, commit 6cb04e974eaa6618ac86cfdf26a6bd97d4619a50.
+  The initial run 48853998607 verified compilation, existing destination
+  refusal and all 1,331 installed inventory entries, but failed at the
+  installed smoke harness due to a case-sensitive lookup of SystemRoot
+  in a copied environment dictionary. The corrected run passed that
+  smoke and uninstall. All five required runtime DLLs loaded from
+  System32; Qt image format round trips, spotDL imports, Python RapidFuzz
+  and guarded preview/download/verification worker IPC passed. Exact-file
+  uninstall preserved unrelated files in the root and a nested directory;
+  the original staged payload remained unchanged. This is a fresh-folder
+  disposable CI diagnostic, not upgrade handling, clean-host acceptance
+  or authorization to distribute. The x86 installer stub carries an x64
+  application; the stub and generated installer/uninstaller have only the
+  reviewed Windows system DLL imports, not private CRT imports.
+  Candidate executable SHA-256 37a592147069c8e7fc5a44161ba5657bdc3f2a24713dccca09de276967bc8c67;
+  uninstaller SHA-256 23bf2f2b4c8dc0afa45370ea1326a9d12c9e5b101408b222304413832748e227.
+- Read-only central MSVC prerequisite probe at
+  def16aca323ca96c2cdd0be1a968c3bee18f4967 passed
+  [48855781805](https://github.com/Giumag/spot-desk/actions/runs/48855781805),
+  job 150233044646. All 26 synthetic decisions passed. Actual Registry64
+  x64 runtime registration Installed=1, version 14.52.37029.0; five required
+  System32 files each reported PE machine 0x8664, version 14.52.37029.0 and
+  valid Microsoft signature. The conservative candidate threshold
+  14.51.36247.0 is not a proven minimum compatible runtime. No installation,
+  UAC, runtime modification or silent acceptance was performed.
+
+NSIS is the preferred Windows installer candidate on this evidence, pending
+owner approval of the replacement and a production implementation with
+prerequisite UX, exact notices/source, update and conservative uninstall
+checks (including redirected paths), and clean-host acceptance. Do not
+promote the probe as a production installer. The Microsoft end-user terms,
+missing-runtime provisioning, native security and corresponding-source
+review remain release gates. Issue #43 remains open. No binary upload,
+public release or additional dependency pin change.
