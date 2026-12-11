@@ -219,12 +219,26 @@ def check(root, source):
             deadline = QTimer()
             deadline.setSingleShot(True)
             deadline.timeout.connect(loop.quit)
-            timer.start()
-            deadline.start(120000)
-            loop.exec()
-            timer.stop()
-            deadline.stop()
-            assert window._mode is None and not window._queue.pending and not window._queue.paused, window.status.text()
+            # Exercise real guarded workers with the window hidden. Only the
+            # unavailable offscreen system tray/notification is simulated.
+            with patch("spotdesk.window.QSystemTrayIcon.isSystemTrayAvailable", return_value=True), \
+                    patch("spotdesk.window.QSystemTrayIcon.supportsMessages", return_value=True), \
+                    patch("spotdesk.window.QSystemTrayIcon.showMessage") as notify:
+                window.close()
+                assert window._background and not window.isVisible()
+                assert window._download is active and window._queue.active is playlist_job
+                timer.start()
+                deadline.start(120000)
+                loop.exec()
+                timer.stop()
+                deadline.stop()
+                assert window._mode is None and not window._queue.pending and not window._queue.paused, window.status.text()
+                assert window._background and not window.isVisible()
+                assert window._background_exit.isActive()
+                notify.assert_called_once()
+                window._restore_from_tray()
+                assert window.isVisible() and not window._background_exit.isActive()
+            print("PASS: real queued workers completed with window hidden; final notification simulated.", flush=True)
             for path, fmt, item in ((queued_flac, "flac", a), (queued_m4a, "m4a", queued_single)):
                 with path.open("rb") as stream:
                     assert source_url(read_audio(stream, fmt), fmt) == item["url"]

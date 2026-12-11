@@ -457,6 +457,7 @@ def check():
     check_imported_links(app, url)
     check_playlist_eta(app)
     check_track_activity(app)
+    check_background(app)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -557,13 +558,13 @@ def check_live_enqueue(app, url):
         assert window.status.text() == "Operation cancelled."
         assert window._queue.pending == (queued,) and start.call_count == 2
 
-        # Closing must wait for both workers; no pending job can be dispatched.
+        # Explicit quitting must wait for both workers; no pending job can be dispatched.
         window.queue_start_button.click()
         begin_preview(second)
         with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes), \
                 patch.object(window._download, "cancel") as cancel_audio, \
                 patch.object(window._preview, "cancel") as cancel_preview:
-            window.close()
+            window._request_exit()
             cancel_audio.assert_called_once()
             cancel_preview.assert_called_once()
         window._download.finished.emit({"event": "error", "code": "termination_failed"})
@@ -772,6 +773,105 @@ def check_track_activity(app):
     panel.finish("cancelled")
     assert panel.tracks.count() == 1 and panel.tracks.item(0).text().endswith("Outcome unconfirmed")
     panel.close()
+
+
+def check_background(app):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    window = MainWindow()
+    window.show()
+
+    def enqueue():
+        job = window._queue.enqueue("download", dict(authorized=True,
+            track={"title": "Fixture"}, layout={"audio_format": "mp3"}))
+        window._queue.pause()
+        window._refresh()
+        return job
+
+    with patch.object(QSystemTrayIcon, "isSystemTrayAvailable", return_value=True) as available, \
+            patch.object(QSystemTrayIcon, "supportsMessages", return_value=True) as messages, \
+            patch.object(QSystemTrayIcon, "showMessage") as notify, \
+            patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.No) as confirm:
+        job = enqueue()
+        window.close()
+        assert window._background and not window.isVisible()
+        assert window._queue.pending == (job,) and window._queue.paused
+        assert window._background_watch.isActive() and not window._background_exit.isActive()
+        confirm.assert_not_called()
+        window._tray.activated.emit(QSystemTrayIcon.ActivationReason.DoubleClick)
+        assert window.isVisible() and not window._background and not window._tray.isVisible()
+        assert window._queue.pending == (job,) and window._queue.paused
+
+        # A disappearing tray must not strand a paused queue.
+        window.close()
+        available.return_value = False
+        window._check_tray()
+        assert window.isVisible() and not window._background_watch.isActive()
+        window.close()
+        assert window.isVisible() and window._queue.pending == (job,)
+        confirm.assert_called_once()
+        available.return_value = True
+        confirm.reset_mock()
+
+        # A rejected explicit quit preserves the paused queue.
+        window.close()
+        window._request_exit()
+        assert window.isVisible() and window._queue.pending == (job,)
+        confirm.assert_called_once()
+        confirm.reset_mock()
+
+        # A failed hidden job restores the window without auto-resume.
+        window._queue.resume()
+        assert window._queue.start_next() is job
+        waiting = enqueue()
+        window._mode = "download"
+        window.close()
+        assert window._background and window._queue.active is job
+        window._finish_queued("failed", {"event": "error", "code": "download_failed"})
+        window._idle()
+        assert window.isVisible() and not window._background
+        assert window._queue.pending == (waiting,) and window._queue.paused
+        notify.assert_not_called()
+
+        # Successful final job requests notification and exit; reopening cancels exit.
+        window._queue.resume()
+        assert window._queue.start_next() is waiting
+        window._mode = "download"
+        window.close()
+        window._finish_queued("completed", {"event": "completed"})
+        window._idle()
+        assert window._background and not window.isVisible()
+        assert window._background_exit.isActive() and not window._has_work()
+        notify.assert_called_once()
+        window._tray.messageClicked.emit()
+        assert window.isVisible() and not window._background_exit.isActive()
+
+        # Platforms without notification support show results rather than vanish.
+        job = enqueue()
+        window._queue.resume()
+        window._queue.start_next()
+        window._mode = "download"
+        window.close()
+        messages.return_value = False
+        window._finish_queued("completed", {"event": "completed"})
+        window._idle()
+        assert window.isVisible() and not window._background_exit.isActive()
+        messages.return_value = True
+
+        # A successful hidden final operation exits the application, not just its tray.
+        job = enqueue()
+        window._queue.resume()
+        window._queue.start_next()
+        window._mode = "download"
+        window.close()
+        window._finish_queued("completed", {"event": "completed"})
+        window._idle()
+        with patch("spotdesk.window.QApplication.quit") as quit_app:
+            window._exit_after_notice()
+            quit_app.assert_called_once()
+        assert not window.isVisible() and not window._background
+        assert not window._tray.isVisible() and not window._background_watch.isActive()
+    print("PASS: background lifecycle, tray fallback, paused jobs, failed jobs and final exit (tray simulated).")
 
 
 if __name__ == "__main__":
