@@ -1,9 +1,13 @@
 """Entry point for the development packaging probe and worker dispatch."""
 import multiprocessing
+import os
 import sys
 
 
 def main():
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        # The Windows bundle intentionally contains only the Python scorer.
+        os.environ["RAPIDFUZZ_IMPLEMENTATION"] = "python"
     if len(sys.argv) > 1 and sys.argv[1] == "--preview-worker":
         del sys.argv[1]
         from spotdesk.worker import main as worker_main
@@ -54,6 +58,15 @@ def smoke():
         raise RuntimeError("Download must be disabled before preview and consent")
     window.close()
     print(f"Qt Widgets and spotDL {__version__} imports OK", flush=True)
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        from rapidfuzz import fuzz, process
+        from spotdl.utils.formatter import ratio
+
+        if (fuzz.ratio.__module__ != "rapidfuzz.fuzz_py"
+                or ratio("Città di notte", "Città di notte") != 100.0
+                or process.extractOne("abc", ["xyz", "abc"])[0] != "abc"):
+            raise RuntimeError("Unexpected frozen RapidFuzz implementation")
+        print("PASS: actual frozen upstream scorer uses Python RapidFuzz.", flush=True)
 
     def verify(controller, start, expected):
         loop = QEventLoop()
