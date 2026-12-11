@@ -1,0 +1,139 @@
+name: Patched FFmpeg Windows candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-patched-windows]
+    paths: ['.github/workflows/ffmpeg-patched-windows.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m16-ffmpeg-patched-windows
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install exact development inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r requirements-build-windows-x64.lock
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - name: Verify fixed vendor asset and original spotDL conversion matrix
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import platform
+          import shutil
+          import stat
+          import struct
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+          from spotdesk.dependency_archive import download_verified, CHUNK
+
+          tag = "2026-12-10-git-3166f4523b"
+          prefix = "ffmpeg-" + tag + "-essentials_build"
+          url = f"https://github.com/GyanD/codexffmpeg/releases/download/{tag}/{prefix}.zip"
+          size = 122343152
+          digest = "eb37fd4baf0d7587a102d2f5d9805565c13b1cdcd557cd80c9894b317b28732e"
+          hosts = frozenset({"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"})
+          if (sys.platform, platform.machine().lower()) != ("win32", "amd64"):
+              raise RuntimeError("Expected Windows x64")
+          if os.environ.get("GITHUB_ACTIONS") != "true":
+              raise RuntimeError("CI diagnostic only")
+
+          def check_pe(path):
+              with path.open("rb") as file:
+                  if file.read(2) != b"MZ":
+                      raise RuntimeError("Missing PE header")
+                  file.seek(0x3c)
+                  pe_offset = struct.unpack("<I", file.read(4))[0]
+                  file.seek(pe_offset)
+                  if file.read(4) != b"PE\0\0" or struct.unpack("<H", file.read(2))[0] != 0x8664:
+                      raise RuntimeError("Unexpected executable architecture")
+
+          with tempfile.TemporaryDirectory(prefix="spotdesk-ffmpeg-patch-", dir=os.environ["RUNNER_TEMP"]) as folder:
+              root = Path(folder)
+              archive = root / "asset.zip"
+              download_verified(url, archive, size=size, digest=digest, hosts=hosts)
+              print("Verified archive SHA256:", digest, flush=True)
+              bin_dir = root / "bin"
+              bin_dir.mkdir()
+              with zipfile.ZipFile(archive) as zipped:
+                  names = [entry.orig_filename for entry in zipped.infolist()]
+                  if len(names) > 10000 or len({name.casefold() for name in names}) != len(names):
+                      raise RuntimeError("Unexpected ZIP listing")
+                  for name in ("README.txt", "LICENSE"):
+                      info = zipped.getinfo(prefix + "/" + name)
+                      if not 0 < info.file_size < 2 * 1024 * 1024:
+                          raise RuntimeError("Invalid metadata size")
+                      data = zipped.read(info)
+                      print(name, "SHA256:", hashlib.sha256(data).hexdigest(), flush=True)
+                      if name == "README.txt":
+                          text = data.decode("utf-8-sig")
+                          if "3166f4523b" not in text or "GPL v3" not in text:
+                              raise RuntimeError("README source or license mismatch")
+                          print(text.split("Enabled decoders:", 1)[0], flush=True)
+                          print(text[text.rfind("external libraries' versions:"):], flush=True)
+                  for name in ("ffmpeg.exe", "ffprobe.exe"):
+                      info = zipped.getinfo(prefix + "/bin/" + name)
+                      if (info.is_dir() or stat.S_IFMT(info.external_attr >> 16) not in (0, stat.S_IFREG)
+                              or info.external_attr & 0x410 or info.flag_bits & 1
+                              or not 0 < info.file_size <= 256 * 1024 * 1024):
+                          raise RuntimeError("Invalid executable member")
+                      target = bin_dir / name
+                      count = 0
+                      sha = hashlib.sha256()
+                      with zipped.open(info) as inp, target.open("xb") as out:
+                          while chunk := inp.read(CHUNK):
+                              count += len(chunk)
+                              if count > info.file_size:
+                                  raise RuntimeError("Executable exceeds limit")
+                              sha.update(chunk)
+                              out.write(chunk)
+                      if count != info.file_size:
+                          raise RuntimeError("Executable truncated")
+                      check_pe(target)
+                      print(f"VERIFIED {name}: bytes={count} sha256={sha.hexdigest()}", flush=True)
+
+              env = os.environ.copy()
+              windows = Path(os.environ["SystemRoot"])
+              env["PATH"] = os.pathsep.join(map(str, (bin_dir, windows / "System32", windows)))
+              for name in ("ffmpeg", "ffprobe"):
+                  binary = bin_dir / (name + ".exe")
+                  if Path(shutil.which(name, path=env["PATH"]) or "").resolve() != binary.resolve():
+                      raise RuntimeError("Unexpected binary on private PATH")
+                  version = subprocess.check_output([str(binary), "-version"], cwd=bin_dir,
+                                                    env=env, encoding="utf-8", errors="replace", timeout=30)
+                  if tag not in version.splitlines()[0] or "--enable-nonfree" in version:
+                      raise RuntimeError("Unexpected version or license configuration")
+                  print(version, flush=True)
+              # Help metadata only: do not instantiate either network filter.
+              for name in ("zmq", "azmq"):
+                  help_text = subprocess.check_output([str(bin_dir / "ffmpeg.exe"), "-hide_banner", "-h", f"filter={name}"],
+                                                      cwd=bin_dir, env=env, stderr=subprocess.STDOUT,
+                                                      encoding="utf-8", errors="replace", timeout=30)
+                  print(help_text, flush=True)
+                  if "tcp://127.0.0.1:5555" not in help_text or "tcp://*:5555" in help_text:
+                      raise RuntimeError(f"Unexpected default bind address for {name}")
+              subprocess.run([sys.executable, "-m", "tools.check_conversion"], env=env,
+                             cwd=Path.cwd(), check=True, timeout=600)
+              print("PASS: fixed default advertised by candidate and full offline conversion matrix")
+          PY
+      - name: Record limits
+        run: echo "Candidate snapshot only; no main pin change, no application build or binary upload. Asset retention, all transitive sources, remaining CVEs and live provider acceptance still require review."
