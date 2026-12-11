@@ -10,69 +10,51 @@ permissions:
 
 jobs:
   terms:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: windows-2022
+    timeout-minutes: 8
     steps:
-      - name: Read vendor end-user terms without installing runtime
-        shell: bash
+      - name: Extract embedded license from exact Microsoft-signed bundle (no installation)
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import hashlib
-          import io
-          import urllib.parse
-          import urllib.request
-          import xml.etree.ElementTree as ET
-          import zipfile
-
-          url = "https://visualstudio.microsoft.com/wp-content/uploads/2025/10/Visual-C-V14-License-Redistributable_and_Runtime_ENU.docx"
-          limit = 4 * 1024 * 1024
-          request = urllib.request.Request(url, headers={"User-Agent": "SpotDesk-license-review/1.0"})
-          with urllib.request.urlopen(request, timeout=30) as response:
-              final = urllib.parse.urlsplit(response.geturl())
-              if final.scheme != "https" or final.hostname != "visualstudio.microsoft.com":
-                  raise RuntimeError(f"Unexpected document origin: {response.geturl()}")
-              data = response.read(limit + 1)
-          if len(data) > limit:
-              raise RuntimeError("License document exceeds size limit")
-          print("Vendor document:", url)
-          print("Bytes:", len(data), "SHA256:", hashlib.sha256(data).hexdigest())
-          with zipfile.ZipFile(io.BytesIO(data)) as archive:
-              member = archive.getinfo("word/document.xml")
-              if member.file_size > limit:
-                  raise RuntimeError("License document XML exceeds size limit")
-              root = ET.fromstring(archive.read(member))
-          ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-          paragraphs = ["".join(t.text or "" for t in p.findall(".//w:t", ns)).strip()
-                        for p in root.findall(".//w:p", ns)]
-          paragraphs = [p for p in paragraphs if p]
-          combined = " ".join(paragraphs).casefold()
-          if "microsoft" not in combined or "redistribut" not in combined or "license" not in combined:
-              raise RuntimeError("Unexpected document contents")
-          # Report only the relevant paragraphs; never execute downloaded content.
-          keywords = ("install and use", "installation and use", "distribut", "license", "scope of")
-          for i, paragraph in enumerate(paragraphs):
-              if any(key in paragraph.casefold() for key in keywords):
-                  print(f"Paragraph {i + 1}: {paragraph}")
-          print("PASS: vendor document read; legal interpretation still required.")
-          PY
-      - name: Verify the official GNU FAQ is reachable
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import hashlib
-          import urllib.parse
-          import urllib.request
-          url = "https://www.gnu.org/licenses/gpl-faq.html"
-          try:
-              with urllib.request.urlopen(url, timeout=20) as response:
-                  final = urllib.parse.urlsplit(response.geturl())
-                  if final.scheme != "https" or final.hostname != "www.gnu.org":
-                      raise RuntimeError("Unexpected GNU FAQ origin")
-                  data = response.read(2 * 1024 * 1024 + 1)
-              if len(data) > 2 * 1024 * 1024 or b"WindowsRuntimeAndGPL" not in data:
-                  raise RuntimeError("FAQ size or section marker mismatch")
-              print("GNU FAQ SHA256:", hashlib.sha256(data).hexdigest())
-              print("PASS: official WindowsRuntimeAndGPL section present:", url + "#WindowsRuntimeAndGPL")
-          except (OSError, RuntimeError) as exc:
-              print("GNU FAQ not verified:", exc)
-          PY
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://download.visualstudio.microsoft.com/download/pr/abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe'
+          $work = Join-Path $env:RUNNER_TEMP 'spotdesk-msvc-terms'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $bundle = Join-Path $work 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri $url -OutFile $bundle -TimeoutSec 90
+          if ((Get-Item -LiteralPath $bundle).Length -ne 18863152) { throw 'Unexpected size' }
+          $hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+          if ($hash -ne '7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835') { throw 'Hash mismatch' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $bundle
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'Unverified vendor signature' }
+          Write-Host "Verified exact vendor bundle $hash; signer $($signature.SignerCertificate.Subject)"
+          $dark = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin\dark.exe'
+          if (!(Test-Path -LiteralPath $dark -PathType Leaf)) {
+            $cmd = Get-Command dark.exe -ErrorAction Stop
+            $dark = $cmd.Source
+          }
+          Write-Host "WiX reader: $dark"
+          $out = Join-Path $work 'extracted'
+          & $dark -nologo -x $out $bundle
+          if ($LASTEXITCODE -ne 0) { throw "WiX extraction failed: $LASTEXITCODE" }
+          $files = @(Get-ChildItem -LiteralPath $out -Recurse -File)
+          Write-Host "Extracted names:"
+          $files | ForEach-Object { Write-Host $_.FullName }
+          $rtfs = @($files | Where-Object { $_.Extension -eq '.rtf' -and $_.Length -le 1048576 })
+          if (!$rtfs.Count) { throw 'No embedded RTF license found' }
+          Add-Type -AssemblyName System.Windows.Forms
+          $found = $false
+          foreach ($file in $rtfs) {
+            $box = [System.Windows.Forms.RichTextBox]::new()
+            try {
+              $box.Rtf = Get-Content -LiteralPath $file.FullName -Raw
+              $text = $box.Text
+              if ($text -match 'MICROSOFT' -and $text -match 'LICENSE' -and $text -match 'VISUAL C\+\+') {
+                $found = $true
+                Write-Host "English candidate: $($file.FullName) SHA256=$((Get-FileHash -LiteralPath $file.FullName).Hash)"
+                $text -split "\r?\n" | Where-Object { $_ -match 'license|install|distribut|scope of' } | ForEach-Object { Write-Host $_ }
+              }
+            } finally { $box.Dispose() }
+          }
+          if (!$found) { throw 'No matching English license candidate' }
+          Write-Host 'PASS: embedded license candidate read, not license clearance; vendor bundle was never executed.'
