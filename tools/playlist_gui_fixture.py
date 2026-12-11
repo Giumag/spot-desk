@@ -51,6 +51,9 @@ def main():
 
     def fixture_command(track, destination, ffmpeg, **options):
         command = original_command(track, destination, ffmpeg, **options)
+        if getattr(sys, "frozen", False):
+            assert command[1] == "--download-worker"
+            return [sys.executable, "--fixture-worker", "--child", source, *command[2:]]
         assert command[1:3] == ["-m", "spotdesk.download_probe"]
         return [sys.executable, "-m", "tools.playlist_gui_fixture", "--child", source, *command[3:]]
 

@@ -41,10 +41,15 @@ def check(root, source):
 
     class FixtureProcess(DownloadProcess):
         def _playlist_command(self):
-            return sys.executable, ["-m", "tools.playlist_gui_fixture", source]
+            prefix = (["--fixture-worker"] if getattr(sys, "frozen", False)
+                      else ["-m", "tools.playlist_gui_fixture"])
+            return sys.executable, [*prefix, source]
 
         def _command(self, url, destination, ffmpeg, audio_format, bitrate):
             program, args = super()._command(url, destination, ffmpeg, audio_format, bitrate)
+            if getattr(sys, "frozen", False):
+                assert args[0] == "--download-worker"
+                return program, ["--fixture-worker", "--child", source, *args[1:]]
             assert args[:2] == ["-m", "spotdesk.download_probe"]
             return program, ["-m", "tools.playlist_gui_fixture", "--child", source, *args[2:]]
 
