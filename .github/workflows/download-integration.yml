@@ -82,9 +82,8 @@ jobs:
       - run: python -m pip check
       - name: Verify native curl security floor
         run: python tools/check_curl_runtime.py
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: v2.6.0
+      - name: Validate pinned Deno candidate before execution
+        run: python -m tools.check_deno_candidate
       - name: FFmpeg for Windows CI only
         if: runner.os == 'Windows'
         shell: pwsh
