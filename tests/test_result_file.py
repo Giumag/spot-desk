@@ -56,4 +56,6 @@ class ResultFileTests(unittest.TestCase):
         self.assertEqual(playlist_result(payload, 0, evidence).checked_path(), self.path)
         self.assertIsNone(playlist_result(payload, 0, dict(evidence, relative="Other.mp3")))
         self.assertIsNone(playlist_result(payload, 1, evidence))
+        self.assertIsNone(playlist_result(payload, -1, evidence))
+        self.assertIsNone(playlist_result(payload, True, evidence))
         self.assertIsNone(playlist_result(payload, 0, None))
