@@ -4,6 +4,8 @@ import unittest
 from tools.build_windows_installer import (
     render_script, safe_path, ps_command, REGISTRY_CHECK, FILES_CHECK,
     FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK, marker_bytes, ownership_check,
+    SHELL_PATH_CHECK, SHELL_FRESH_CHECK, SHELL_RECORD_LINK, SHELL_LINK_CHECK,
+    SHELL_REMOVE_REGISTRY, shell_register, shell_registry_check,
 )
 
 
@@ -49,6 +51,25 @@ class WindowsInstallerTests(unittest.TestCase):
                         script.index(r'Delete "$INSTDIR\SpotDesk.install-marker"'))
         with self.assertRaises(ValueError):
             marker_bytes({"spotdeskprobe.exe": ("SpotDeskProbe.exe", "invalid")})
+
+    def test_per_user_shell_integration(self):
+        entries = {"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64)}
+        script = render_script(entries)
+        for code in (SHELL_PATH_CHECK, SHELL_FRESH_CHECK, SHELL_RECORD_LINK,
+                     SHELL_LINK_CHECK, SHELL_REMOVE_REGISTRY,
+                     shell_register(entries), shell_registry_check(entries)):
+            self.assertLess(len(ps_command(code)), 1024)
+        create = r'CreateShortCut "$SMPROGRAMS\SpotDesk.lnk" "$INSTDIR\SpotDeskProbe.exe"'
+        delete = r'Delete "$SMPROGRAMS\SpotDesk.lnk"'
+        self.assertIn(create, script)
+        self.assertIn(delete, script)
+        self.assertIn("CurrentUser", script)
+        self.assertIn("SpotDeskLinkSHA256", script)
+        self.assertNotIn("DeleteSubKeyTree", script)
+        self.assertLess(script.index(ps_command(SHELL_FRESH_CHECK)), script.index(create))
+        self.assertLess(script.index(ps_command(shell_registry_check(entries))),
+                        script.index(r'Delete "$INSTDIR\SpotDeskProbe.exe"'))
+        self.assertLess(script.index(ps_command(SHELL_LINK_CHECK)), script.index(delete))
 
     def test_reserved_names(self):
         with self.assertRaises(ValueError):
