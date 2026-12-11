@@ -1,0 +1,35 @@
+name: macOS ARM64 DMG diagnostic
+
+on:
+  push:
+    branches: [probe/m16-macos-dmg]
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: arm64
+      - name: Check native architecture
+        run: python -c "import platform; assert platform.machine() == 'arm64'"
+      - name: Install exact build inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r requirements-build-macos-arm64.lock
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python tools/build_probe.py
+      - name: Verify mounted image and copied application
+        run: python -m tools.check_dmg_diagnostic
+      - name: Record limits
+        run: echo "Disposable CI only. No binary upload, no live managed setup, no public image or license clearance."
