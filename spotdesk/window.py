@@ -6,11 +6,11 @@ from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -73,6 +73,10 @@ ERRORS = {
 }
 
 
+def application_icon():
+    return QIcon(str(Path(__file__).with_name("icon.svg")))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, local_state=None, *, language="en"):
         super().__init__()
@@ -81,6 +85,7 @@ class MainWindow(QMainWindow):
         self._tr = translator(self._language)
         self._preferred_layout = dict(DEFAULT_LAYOUT)
         self.setWindowTitle(self._tr("SpotDesk — development preview"))
+        self.setWindowIcon(application_icon())
         self.resize(800, 600)
         self._queue = JobQueue()
         self._queue_blocked = False
@@ -144,13 +149,18 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
+        self.download_tab = QWidget()
+        download_layout = QVBoxLayout(self.download_tab)
+        download_layout.setContentsMargins(6, 6, 6, 6)
+        download_layout.setSpacing(4)
         download_page = QWidget()
         layout = QVBoxLayout(download_page)
-        layout.setSpacing(6)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
         self.download_scroll = QScrollArea()
         self.download_scroll.setWidgetResizable(True)
         self.download_scroll.setWidget(download_page)
-        self.tabs.addTab(self.download_scroll, self._tr("Download"))
+        self.tabs.addTab(self.download_tab, self._tr("Download"))
 
         activity_page = QWidget()
         activity_layout = QVBoxLayout(activity_page)
@@ -167,7 +177,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.settings_scroll, self._tr("Settings"))
         intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
         intro.setWordWrap(True)
-        layout.addWidget(intro)
+        download_layout.addWidget(intro)
         row = QHBoxLayout()
         self.link = QLineEdit()
         self.link.setPlaceholderText("https://open.spotify.com/...")
@@ -177,7 +187,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.preview_button)
         self.preview_cancel = QPushButton(self._tr("Cancel preview"))
         row.addWidget(self.preview_cancel)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         row = QHBoxLayout()
         self.import_links_button = QPushButton(self._tr("Paste multiple links…"))
         self.imported_links = QComboBox()
@@ -187,15 +197,15 @@ class MainWindow(QMainWindow):
         row.addWidget(self.import_links_button)
         row.addWidget(self.imported_links, 1)
         row.addWidget(self.clear_imported_links)
-        row.addStretch(1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.import_links_button.clicked.connect(self._import_links)
         self.imported_links.activated.connect(self._choose_imported_link)
         self.clear_imported_links.clicked.connect(self._clear_imported_links)
         self.editor_status = QLabel()
         self.editor_status.setWordWrap(True)
         self.editor_status.setTextFormat(Qt.TextFormat.PlainText)
-        layout.addWidget(self.editor_status)
+        download_layout.addWidget(self.editor_status)
+        self.editor_status.hide()
         self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination")])
@@ -208,13 +218,14 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setAccessibleName(self._tr("Previewed tracks"))
         self.table.setMinimumHeight(80)
+        self.table.setAlternatingRowColors(True)
         self.preview_stack = QStackedWidget()
         self.empty_preview = QLabel(self._tr("Paste a Spotify link and click Preview to see tracks."))
         self.empty_preview.setWordWrap(True)
         self.empty_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_stack.addWidget(self.empty_preview)
         self.preview_stack.addWidget(self.table)
-        layout.addWidget(self.preview_stack, 1)
+
         playlist_actions = QHBoxLayout()
         self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
         self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
@@ -222,7 +233,7 @@ class MainWindow(QMainWindow):
         for button in (self.playlist_select_all, self.playlist_plan_button, self.playlist_export_button):
             playlist_actions.addWidget(button)
         playlist_actions.addStretch(1)
-        layout.addLayout(playlist_actions)
+
 
         row = QHBoxLayout()
         self.audio_format = QComboBox()
@@ -241,7 +252,7 @@ class MainWindow(QMainWindow):
         label.setBuddy(self.bitrate)
         row.addWidget(label)
         row.addWidget(self.bitrate, 1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
@@ -264,7 +275,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.destination, 1)
         row.addWidget(self.browse)
         row.addWidget(self.create_destination)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.preset = QComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
@@ -273,7 +284,7 @@ class MainWindow(QMainWindow):
         label.setBuddy(self.preset)
         row.addWidget(label)
         row.addWidget(self.preset, 1)
-        layout.addLayout(row)
+        download_layout.addLayout(row)
         self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
         layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
@@ -307,11 +318,19 @@ class MainWindow(QMainWindow):
         self.advanced_options.hide()
         layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
-        self.path_preview = QLabel(self._tr("Select a track to preview its destination."))
+        layout.addWidget(self.preview_stack, 1)
+        layout.addLayout(playlist_actions)
+        download_layout.addWidget(self.download_scroll, 1)
+        self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
-        self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
-        self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.path_preview.setWordWrap(True)
+        self.path_preview.setReadOnly(True)
+        self.path_preview.setTabChangesFocus(True)
+        self.path_preview.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.path_preview.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        # Keep long paths scrollable and copyable without growing the fixed footer.
+        self.path_preview.setFixedHeight(
+            2 * self.path_preview.fontMetrics().lineSpacing()
+            + 2 * self.path_preview.frameWidth() + 10)
         self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
         self.playlist_note.setWordWrap(True)
         layout.addWidget(self.playlist_note)
@@ -379,7 +398,7 @@ class MainWindow(QMainWindow):
         retry_row.addWidget(self.playlist_retry_button)
         retry_row.addStretch(1)
         queue_layout.addLayout(retry_row)
-        activity_layout.addWidget(queue_group)
+        activity_layout.insertWidget(0, queue_group)
         if self._local_state is not None:
             history_group = QGroupBox(self._tr("History"))
             history_layout = QHBoxLayout(history_group)
@@ -405,11 +424,12 @@ class MainWindow(QMainWindow):
                 ("General", (("Language…", self._choose_language),)),
             ):
                 group = QGroupBox(self._tr(title))
-                group_layout = QVBoxLayout(group)
+                group_layout = QHBoxLayout(group)
                 for label, handler in items:
                     button = QPushButton(self._tr(label))
                     button.clicked.connect(handler)
-                    group_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignLeft)
+                    group_layout.addWidget(button)
+                group_layout.addStretch(1)
                 settings_layout.addWidget(group)
         updates_group = QGroupBox(self._tr("Updates"))
         updates_layout = QVBoxLayout(updates_group)
@@ -705,6 +725,7 @@ class MainWindow(QMainWindow):
     def _editor_message(self, message):
         if self._mode not in (None, "preview") or self._preview_concurrent:
             self.editor_status.setText(message)
+            self.editor_status.setVisible(bool(message))
         else:
             self.status.setText(message)
 
@@ -758,7 +779,7 @@ class MainWindow(QMainWindow):
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if editing and not planned:
-                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."
+                self._set_path_preview(self._tr("Create the default destination folder or choose an existing one."
                     if needs_creation else "Analyze playlist to see verified files, missing tracks and conflicts."))
         else:
             planned = self._selection_plan() if editing else None
@@ -782,7 +803,9 @@ class MainWindow(QMainWindow):
                                              and self._playlist_retry_index() is not None)
         self._refresh_queue()
         self.cancel_button.setEnabled((self._mode is not None or self._preview_pending) and not self._closing)
+        self.cancel_button.setVisible(self._mode is not None or self._preview_pending)
         self.open_button.setEnabled(idle and self._result is not None)
+        self.open_button.setVisible(self._result is not None)
         self.progress.setVisible(self._mode is not None)
         if self._mode is not None and self._activity_started is None:
             self._activity_started = monotonic()
@@ -1036,15 +1059,15 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, 4)
                 self.table.takeItem(row, 5)
         if not rows or not self._source_kind or any(not 0 <= row < len(self._tracks) for row in rows):
-            self.path_preview.setText(self._tr("Select a track to preview its destination."))
+            self._set_path_preview(self._tr("Select a track to preview its destination."))
             return
         tracks = [self._tracks[row] for row in rows]
         if not self.destination.text().strip():
-            self.path_preview.setText(self._tr("Choose an existing destination directory."))
+            self._set_path_preview(self._tr("Choose an existing destination directory."))
             return
         try:
             if self._default_needs_creation():
-                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."))
+                self._set_path_preview(self._tr("Create the default destination folder or choose an existing one."))
                 return
             root = self._destination_root()
             plans = plan_paths(
@@ -1063,21 +1086,26 @@ class MainWindow(QMainWindow):
                 plan = plans[0]
                 text = self._tr("Planned destination: {path}", path=root / plan.relative)
                 if plan.conflict:
-                    text += self._tr("\nConflict: ") + self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable."))
+                    text = (self._tr("Conflict: ") + self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable."))
+                            + "\n" + text)
             else:
                 conflicts = sum(bool(plan.conflict) for plan in plans)
                 text = self._tr("{count} selected · {conflicts} conflicts · Destination root: {root}. Review the relative paths in the table.",
                                 count=len(plans), conflicts=conflicts, root=root)
-            self.path_preview.setText(text)
+            self._set_path_preview(text)
             return root, tracks, plans
         except ValueError as exc:
             detail = self._tr(str(exc))
             if self._language == "it" and detail == str(exc):
-                self.path_preview.setText(self._tr("Cannot plan destination. Check the folder and naming settings."))
+                self._set_path_preview(self._tr("Cannot plan destination. Check the folder and naming settings."))
             else:
-                self.path_preview.setText(self._tr("Cannot plan destination: {error}", error=detail))
+                self._set_path_preview(self._tr("Cannot plan destination: {error}", error=detail))
         except (OSError, RuntimeError):
-            self.path_preview.setText(self._tr("Cannot inspect destination directory."))
+            self._set_path_preview(self._tr("Cannot inspect destination directory."))
+
+    def _set_path_preview(self, text):
+        if self.path_preview.toPlainText() != text:
+            self.path_preview.setPlainText(text)
 
     def _update_path_preview(self):
         planned = self._selection_plan()
@@ -1106,6 +1134,7 @@ class MainWindow(QMainWindow):
     def _link_changed(self):
         self.imported_links.setCurrentIndex(self.imported_links.findData(self.link.text()))
         self.editor_status.clear()
+        self.editor_status.hide()
         self._tracks = []
         self._clear_playlist_plan()
         self._unavailable_returned = 0
@@ -1641,7 +1670,7 @@ class MainWindow(QMainWindow):
                         raise ValueError("Incomplete plan")
                     counts = {state: sum(e["state"] == state for e in self._playlist_entries)
                               for state in ("existing", "missing", "conflict")}
-                    self.path_preview.setText(
+                    self._set_path_preview(
                         self._tr("{existing} verified · {missing} missing · {conflict} conflicts (rows, including repeats). Select tracks to update.", **counts))
                     self.status.setText(self._tr("Playlist analyzed. No files changed."))
                     keep_plan = True
@@ -1751,7 +1780,9 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return False
         if self._tray is None:
-            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            icon = self.windowIcon()
+            if icon.isNull():
+                icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
             if icon.isNull():
                 return False
             self._tray = QSystemTrayIcon(icon, self)
@@ -1854,6 +1885,7 @@ def run(*, managed=False):
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
+    app.setWindowIcon(application_icon())
     state = LocalState(QSettings("SpotDesk", "SpotDesk"))
     try:
         language = state.language()

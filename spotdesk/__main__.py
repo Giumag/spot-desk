@@ -56,6 +56,8 @@ def smoke():
     app.processEvents()
     if window.download_button.isEnabled():
         raise RuntimeError("Download must be disabled before preview and consent")
+    if window.windowIcon().pixmap(32, 32).isNull():
+        raise RuntimeError("SpotDesk icon is missing or unreadable")
     window.close()
     print(f"Qt Widgets and spotDL {__version__} imports OK", flush=True)
     if sys.platform == "win32" and getattr(sys, "frozen", False):
