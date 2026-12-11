@@ -5,12 +5,12 @@ import sys
 from time import monotonic
 import unicodedata
 
-from PySide6.QtCore import Qt, QStandardPaths, QTimer, QUrl
+from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QMenu, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QStyle, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -19,6 +19,7 @@ from spotdesk.download_process import DownloadProcess
 from spotdesk.duplicates import unchanged_existing_audio
 from spotdesk.job_queue import JobQueue
 from spotdesk.links import normalize_spotify_link, normalize_spotify_links
+from spotdesk.local_state import DEFAULT_LAYOUT, LocalState, preset_name
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
@@ -70,8 +71,10 @@ ERRORS = {
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, local_state=None):
         super().__init__()
+        self._local_state = local_state
+        self._preferred_layout = dict(DEFAULT_LAYOUT)
         self.setWindowTitle("SpotDesk — development preview")
         self.resize(800, 570)
         self._queue = JobQueue()
@@ -183,7 +186,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = Path.home() / "Music"
-        self.destination.setText(str(music if music.is_dir() else Path.home()))
+        self._default_destination = str(music if music.is_dir() else Path.home())
+        self.destination.setText(self._default_destination)
         self.destination.setAccessibleName("Destination folder")
         self.browse = QPushButton("Browse…")
         row.addWidget(QLabel("Destination"))
@@ -317,7 +321,180 @@ class MainWindow(QMainWindow):
         self.playlist_select_all.clicked.connect(self.table.selectAll)
         self.cancel_button.clicked.connect(self._cancel)
         self.open_button.clicked.connect(self._open_result)
+        if self._local_state is not None:
+            self._setup_local_menu()
+            try:
+                defaults = self._local_state.defaults()
+                if defaults is not None:
+                    self._apply_layout(defaults["layout"])
+                    self.destination.setText(defaults["destination"])
+            except OSError:
+                self.status.setText("Could not read local preferences. Using defaults.")
         self._refresh()
+
+    def _setup_local_menu(self):
+        settings = self.menuBar().addMenu("Settings")
+        settings.addAction("Save current settings as defaults", self._save_defaults)
+        settings.addAction("Reset defaults", self._reset_defaults)
+        settings.addSeparator()
+        settings.addAction("Save personal preset…", self._save_personal_preset)
+        settings.addAction("Apply personal preset…", self._apply_personal_preset)
+        settings.addAction("Remove personal preset…", self._remove_personal_preset)
+        activity = self.menuBar().addMenu("Activity")
+        activity.addAction("View local history…", self._show_history)
+        activity.addAction("Clear local history…", self._clear_history)
+
+    def _current_layout(self):
+        return dict(audio_format=self.audio_format.currentData(), bitrate=self.bitrate.currentData(),
+                    preset=self.preset.currentData(), filename=self.filename.currentData(),
+                    numbering=self.numbering.currentData(), all_artists=self.all_artists.isChecked(),
+                    split_compilations=self.split_compilations.isChecked())
+
+    def _apply_layout(self, layout):
+        self._preferred_layout = dict(layout)
+        self.audio_format.setCurrentIndex(self.audio_format.findData(layout["audio_format"]))
+        self._set_bitrates()
+        self.bitrate.setCurrentIndex(self.bitrate.findData(layout["bitrate"]))
+        self.filename.setCurrentIndex(self.filename.findData(layout["filename"]))
+        self.all_artists.setChecked(layout["all_artists"])
+        self.split_compilations.setChecked(layout["split_compilations"])
+        self.preset.setCurrentIndex(max(0, self.preset.findData(layout["preset"])))
+        self.numbering.setCurrentIndex(max(0, self.numbering.findData(layout["numbering"])))
+        self.authorized.setChecked(False)
+        self._settings_changed()
+
+    def _local_error(self, error):
+        QMessageBox.warning(self, "Local settings", str(error))
+
+    def _save_defaults(self):
+        if not self._editor_ready():
+            return
+        try:
+            layout = self._current_layout()
+            self._local_state.save_defaults(dict(destination=self.destination.text(), layout=layout))
+            self._preferred_layout = layout
+            self._editor_message("Current settings saved as local defaults.")
+        except (ValueError, OSError) as error:
+            self._local_error(error)
+
+    def _reset_defaults(self):
+        if not self._editor_ready():
+            return
+        try:
+            self._local_state.clear_defaults()
+            self._apply_layout(DEFAULT_LAYOUT)
+            self.destination.setText(self._default_destination)
+            self._editor_message("Local defaults reset.")
+        except OSError as error:
+            self._local_error(error)
+
+    def _save_personal_preset(self):
+        if not self._editor_ready():
+            return
+        name, accepted = QInputDialog.getText(self, "Save personal preset", "Preset name:")
+        if not accepted or not self._editor_ready():
+            return
+        try:
+            name = preset_name(name)
+            existing = name in self._local_state.presets()
+            if existing and QMessageBox.question(
+                self, "Replace preset?", "Replace the saved layout with the current settings?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            if self._editor_ready():
+                self._local_state.save_preset(name, self._current_layout(), replace=existing)
+                self._editor_message("Personal preset saved locally.")
+        except (ValueError, OSError) as error:
+            self._local_error(error)
+
+    def _choose_personal_preset(self):
+        presets = self._local_state.presets()
+        if not presets:
+            QMessageBox.information(self, "Personal presets", "No personal presets saved.")
+            return None, None
+        name, accepted = QInputDialog.getItem(self, "Personal presets", "Choose a layout:",
+                                              sorted(presets), 0, False)
+        return (name, presets[name]) if accepted else (None, None)
+
+    def _apply_personal_preset(self):
+        if not self._editor_ready():
+            return
+        try:
+            name, layout = self._choose_personal_preset()
+            if name is None or not self._editor_ready():
+                return
+            if self._source_kind not in (None, "playlist") and (
+                layout["preset"].startswith("playlist") or layout["numbering"] == "playlist"
+            ):
+                raise ValueError("This preset requires playlist context.")
+            self._apply_layout(layout)
+            self._editor_message("Personal preset applied. Confirm the new destination preview before downloading.")
+        except (ValueError, OSError) as error:
+            self._local_error(error)
+
+    def _remove_personal_preset(self):
+        try:
+            name, _ = self._choose_personal_preset()
+            if name is not None and QMessageBox.question(
+                self, "Remove preset?", "Remove this saved layout?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            ) == QMessageBox.StandardButton.Yes:
+                self._local_state.remove_preset(name)
+        except (ValueError, OSError) as error:
+            self._local_error(error)
+
+    def _show_history(self):
+        try:
+            records = self._local_state.history()
+        except OSError as error:
+            self._local_error(error)
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Local audio history")
+        dialog.resize(640, 380)
+        layout = QVBoxLayout(dialog)
+        note = QLabel("Last 200 terminal audio operations. History does not verify that files still exist.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        items = QListWidget()
+        items.setAccessibleName("Local audio history")
+        items.setWordWrap(True)
+        for entry in records:
+            counts = " · ".join(f"{n} {state.lower()}" for state, n in entry["counts"].items() if n)
+            items.addItem(f'{entry["at"][:19].replace("T", " ")} UTC · {entry["title"]} — '
+                          f'{entry["outcome"]} ({entry["seconds"]} s)\n{counts}')
+        if not records:
+            items.addItem("No local history.")
+        layout.addWidget(items)
+        close = QPushButton("Close")
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()
+
+    def _clear_history(self):
+        if QMessageBox.question(
+            self, "Clear local history?", "Remove saved activity history only? Audio files, playlists and presets are not changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        ) == QMessageBox.StandardButton.Yes:
+            try:
+                self._local_state.clear_history()
+            except OSError as error:
+                self._local_error(error)
+
+    def _finish_activity(self, outcome, **evidence):
+        summary = self.activity.finish(outcome, **evidence)
+        if summary is not None and self._local_state is not None:
+            seconds = int(max(0, monotonic() - self._activity_started)) if self._activity_started is not None else 0
+            try:
+                self._local_state.record(summary, seconds)
+            except (ValueError, OSError):
+                # A history write must never change the audio outcome.
+                self.status.setText(self.status.text() + " Local history could not be saved.")
+                self._restore_from_tray()
 
     def _selected(self):
         rows = self._selected_rows()
@@ -631,8 +808,12 @@ class MainWindow(QMainWindow):
         self.preset.clear()
         for value in available_presets(source_kind) if source_kind else ("auto",):
             self.preset.addItem(PRESETS[value], value)
+        self.preset.setCurrentIndex(max(0, self.preset.findData(self._preferred_layout["preset"])))
         self.preset.blockSignals(False)
         self._set_numbering(source_kind)
+        self.numbering.blockSignals(True)
+        self.numbering.setCurrentIndex(max(0, self.numbering.findData(self._preferred_layout["numbering"])))
+        self.numbering.blockSignals(False)
 
     def _set_numbering(self, source_kind):
         selected = self.numbering.currentData()
@@ -961,7 +1142,7 @@ class MainWindow(QMainWindow):
         self._download.deleteLater()
         self._download = None
         self._active_plan = None
-        self.activity.finish(outcome, result=reference)
+        self._finish_activity(outcome, result=reference)
         self._finish_queued("failed", result)
         self.authorized.setChecked(False)
         self._idle()
@@ -1014,7 +1195,7 @@ class MainWindow(QMainWindow):
         self._active_plan = None
         self._job = None
         self._job_identity = None
-        self.activity.finish(outcome, result=reference)
+        self._finish_activity(outcome, result=reference)
         self._finish_queued(outcome, result)
         self._idle()
 
@@ -1261,7 +1442,7 @@ class MainWindow(QMainWindow):
         self._playlist_operation = None
         self._active_playlist_payload = None
         if operation == "update":
-            self.activity.finish(outcome, failed_index=result.get("failed_index")
+            self._finish_activity(outcome, failed_index=result.get("failed_index")
                                  if self._playlist_retry is not None else None)
         self._finish_queued(outcome, result)
         if operation != "update":
@@ -1421,6 +1602,6 @@ def run():
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
-    window = MainWindow()
+    window = MainWindow(LocalState(QSettings("SpotDesk", "SpotDesk")))
     window.show()
     return app.exec()

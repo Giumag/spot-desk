@@ -11,12 +11,13 @@ import tempfile
 import threading
 from unittest.mock import patch
 
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QEventLoop, QSettings, QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 from spotdesk.audio import read_audio, source_url
 
 from spotdesk.download_process import DownloadProcess
 from spotdesk.window import MainWindow
+from spotdesk.local_state import LocalState
 from tools.check_download import FixtureHandler, generate_audio
 
 PLAYLIST = "https://open.spotify.com/playlist/" + "P" * 22
@@ -30,7 +31,8 @@ def track(letter, position):
 
 def check(root, source):
     app = QApplication([])
-    window = MainWindow()
+    state = LocalState(QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat))
+    window = MainWindow(state)
     window._playlist_state_dir = root / "state"
     destination = root / "music"
     destination.mkdir()
@@ -320,6 +322,17 @@ def check(root, source):
             with retry_paths[1].open("rb") as stream:
                 assert source_url(read_audio(stream, "mp3"), "mp3") == retry_tracks[1]["url"]
             assert a_path.read_bytes() == original and final.read_bytes() == original_single
+            history = state.history()
+            assert history[0]["outcome"] == "completed" and history[0]["counts"]["Completed"] == 1
+            assert history[1]["outcome"] == "failed"
+            assert history[1]["counts"]["Completed"] == 1
+            assert history[1]["counts"]["Failed before publication"] == 1
+            assert history[1]["counts"]["Not attempted"] == 1
+            assert any(row["outcome"] == "skipped" for row in history)
+            with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+                window._clear_history()
+            assert state.history() == [] and retry_paths[0].read_bytes() == first_bytes
+            print("PASS: persisted real terminal outcomes and cleared only local history.", flush=True)
             print("PASS: selective playlist retry after explicit guarded child failure, preserved completed and not-attempted tracks.", flush=True)
     finally:
         if window._mode is not None:
