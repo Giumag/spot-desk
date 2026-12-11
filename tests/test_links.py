@@ -1,6 +1,6 @@
 import unittest
 
-from spotdesk.links import normalize_spotify_link
+from spotdesk.links import normalize_spotify_link, normalize_spotify_links
 
 ID = "0123456789ABCDEFGHIJKL"
 BASE = "https://open.spotify.com"
@@ -40,3 +40,17 @@ class SpotifyLinkTests(unittest.TestCase):
             with self.subTest(url=url):
                 with self.assertRaises(ValueError):
                     normalize_spotify_link(url)
+
+    def test_multiline_order_and_canonical_duplicates(self):
+        track = f"{BASE}/track/{ID}"
+        playlist = f"{BASE}/playlist/{ID}"
+        album = f"{BASE}/album/{ID}"
+        text = f"  {track}?si=share\r\n\n{playlist}\n{BASE}/intl-it/track/{ID}\n{album}"
+        self.assertEqual(normalize_spotify_links(text), [track, playlist, album])
+
+    def test_multiline_rejects_entire_invalid_import(self):
+        track = f"{BASE}/track/{ID}"
+        with self.assertRaisesRegex(ValueError, "line 3"):
+            normalize_spotify_links(f"{track}\n\nnot a link\n{track}")
+        with self.assertRaisesRegex(ValueError, "at least one"):
+            normalize_spotify_links("  \r\n\n")

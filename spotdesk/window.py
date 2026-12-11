@@ -17,7 +17,7 @@ from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
 from spotdesk.duplicates import unchanged_existing_audio
 from spotdesk.job_queue import JobQueue
-from spotdesk.links import normalize_spotify_link
+from spotdesk.links import normalize_spotify_link, normalize_spotify_links
 from spotdesk.paths import available_presets, plan_paths
 from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
@@ -118,6 +118,19 @@ class MainWindow(QMainWindow):
         self.preview_cancel = QPushButton("Cancel preview")
         row.addWidget(self.preview_cancel)
         layout.addLayout(row)
+        row = QHBoxLayout()
+        self.import_links_button = QPushButton("Paste multiple links…")
+        self.imported_links = QComboBox()
+        self.imported_links.setAccessibleName("Imported Spotify links")
+        self.imported_links.setPlaceholderText("Choose an imported link to preview")
+        self.clear_imported_links = QPushButton("Clear imported links")
+        row.addWidget(self.import_links_button)
+        row.addWidget(self.imported_links, 1)
+        row.addWidget(self.clear_imported_links)
+        layout.addLayout(row)
+        self.import_links_button.clicked.connect(self._import_links)
+        self.imported_links.activated.connect(self._choose_imported_link)
+        self.clear_imported_links.clicked.connect(self._clear_imported_links)
         self.editor_status = QLabel()
         self.editor_status.setWordWrap(True)
         self.editor_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -307,6 +320,11 @@ class MainWindow(QMainWindow):
         idle = self._mode is None and not self._preview_pending and not self._closing
         editing = self._editor_ready()
         self.link.setEnabled(editing)
+        self.import_links_button.setEnabled(editing)
+        self.imported_links.setVisible(bool(self.imported_links.count()))
+        self.imported_links.setEnabled(editing)
+        self.clear_imported_links.setVisible(bool(self.imported_links.count()))
+        self.clear_imported_links.setEnabled(editing)
         self.preview_button.setEnabled(editing and bool(self.link.text().strip()))
         self.preview_cancel.setVisible(self._preview_pending and self._preview_concurrent)
         self.preview_cancel.setEnabled(self._preview_pending and not self._closing)
@@ -670,6 +688,7 @@ class MainWindow(QMainWindow):
         self._refresh()
 
     def _link_changed(self):
+        self.imported_links.setCurrentIndex(self.imported_links.findData(self.link.text()))
         self.editor_status.clear()
         self._tracks = []
         self._clear_playlist_plan()
@@ -678,6 +697,37 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(0)
         self.authorized.setChecked(False)
         self._refresh()
+
+    def _import_links(self):
+        if not self._editor_ready():
+            return
+        previous = "\n".join(self.imported_links.itemData(i) for i in range(self.imported_links.count()))
+        text, accepted = QInputDialog.getMultiLineText(
+            self, "Import Spotify links", "Paste one public Spotify link per line. "
+            "Choose each imported link to preview and confirm separately.", previous)
+        if not accepted or not self._editor_ready():
+            return
+        try:
+            urls = normalize_spotify_links(text)
+        except ValueError as exc:
+            self._editor_message(str(exc))
+            return
+        self.imported_links.clear()
+        for index, url in enumerate(urls, 1):
+            self.imported_links.addItem(f"{index}. {url}", url)
+        self.imported_links.setCurrentIndex(0)
+        self.link.setText(urls[0])
+        self._editor_message(f"{len(urls)} unique links imported. Choose a link and click Preview.")
+        self._refresh()
+
+    def _choose_imported_link(self, index):
+        if self._editor_ready() and 0 <= index < self.imported_links.count():
+            self.link.setText(self.imported_links.itemData(index))
+
+    def _clear_imported_links(self):
+        if self._editor_ready():
+            self.imported_links.clear()
+            self._refresh()
 
     def _browse(self):
         folder = QFileDialog.getExistingDirectory(self, "Choose destination", self.destination.text())
