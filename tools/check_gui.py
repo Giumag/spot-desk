@@ -919,6 +919,14 @@ def check_local_state(app, url):
         assert len(records) == 1 and records[0]["outcome"] == "cancelled"
         assert records[0]["counts"]["Outcome unconfirmed"] == 1
         assert "url" not in records[0] and "path" not in records[0]
+        other.activity.start_single({"title": "Another track"})
+        other.status.setText("Completed: fixture")
+        with patch.object(other._local_state, "record", side_effect=OSError("fixture")):
+            other._finish_activity("completed")
+        assert other.activity.tracks.item(0).text().endswith("Completed")
+        assert other.status.text().startswith("Completed: fixture")
+        assert "Local history could not be saved" in other.status.text()
+        assert len(store().history()) == 1
         marker = Path(root) / "audio.mp3"
         marker.write_bytes(b"untouched")
         with patch("spotdesk.window.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):

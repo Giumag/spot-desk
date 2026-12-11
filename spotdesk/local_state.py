@@ -59,8 +59,8 @@ def validated_history(value):
     if not isinstance(value["at"], str) or len(value["at"]) > 40:
         raise ValueError("Invalid date")
     stamp = datetime.fromisoformat(value["at"])
-    if stamp.tzinfo is None:
-        raise ValueError("Missing timezone")
+    if stamp.tzinfo is None or stamp.utcoffset() != timezone.utc.utcoffset(None):
+        raise ValueError("History timestamp must be UTC")
     if not isinstance(value["title"], str) or not value["title"] or len(value["title"]) > 200:
         raise ValueError("Invalid title")
     if value["outcome"] not in ("completed", "skipped", "failed", "cancelled"):

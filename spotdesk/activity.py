@@ -177,6 +177,8 @@ class ActivityPanel(QWidget):
         self.log.appendPlainText(f"Audio operation: {outcome}.")
         self._refresh_open()
         # A terminal summary has no URL, path, consent or worker payload.
+        if not self._rows:
+            return None
         from spotdesk.local_state import STATES
         return dict(title=self._rows[0][1][:200], outcome=outcome,
                     counts={state: self._states.count(state) for state in STATES})
