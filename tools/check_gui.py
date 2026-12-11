@@ -461,6 +461,7 @@ def check():
     check_local_state(app, url)
     check_default_destination(app, url)
     check_italian(app, url)
+    check_setup_message(app)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -1049,6 +1050,48 @@ def check_italian(app, url):
         assert other.preview_button.text() == "Preview"
         other.close()
     print("PASS: Italian controls, metadata errors, stable history tokens and language preference.")
+
+
+def check_setup_message(app):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog
+    from spotdesk import setup_dialog
+
+    with tempfile.TemporaryDirectory() as root:
+        for language in ("en", "it"):
+            for failure in (False, True):
+                dialog = setup_dialog.SetupDialog(Path(root), language)
+                heights = []
+                timer = QTimer(dialog)
+                timeout = QTimer(dialog)
+                timeout.setSingleShot(True)
+
+                def inspect():
+                    if dialog.action.isEnabled():
+                        timer.stop()
+                        dialog.resize(dialog.minimumWidth(), dialog.height())
+                        dialog.layout().activate()
+                        heights.append((dialog.message.height(),
+                                        dialog.message.heightForWidth(dialog.message.width())))
+                        dialog.reject()
+
+                timer.timeout.connect(inspect)
+                timeout.timeout.connect(dialog.reject)
+                timer.start(20)
+                timeout.start(5000)
+                with patch.object(setup_dialog, "find_installed", return_value=None,
+                                  side_effect=OSError("Controlled failure") if failure else None), \
+                        patch.object(setup_dialog, "install") as never:
+                    result = dialog.exec()
+                    never.assert_not_called()
+                timer.stop()
+                timeout.stop()
+                assert result == QDialog.DialogCode.Rejected
+                assert len(heights) == 1, (language, failure)
+                actual, required = heights[0]
+                assert required > 0 and actual >= required, (language, failure, actual, required)
+                assert dialog.task is None
+    print("PASS: wrapped setup consent and error text in English and Italian, without downloads.")
 
 
 if __name__ == "__main__":

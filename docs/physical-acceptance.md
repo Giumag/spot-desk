@@ -1,6 +1,6 @@
 # Physical desktop acceptance (M15)
 
-Status: not performed. The controlled CI builds are not approved for distribution.
+Status: preliminary macOS Phase A performed (see record below); Windows and Phase B pending. The controlled CI builds are not approved for distribution.
 Use a fresh checkout and a local development build only, on a machine you own.
 Do not upload the build or use real audio until dependency security review is
 complete. Do not disable antivirus, Gatekeeper or other OS security controls.
@@ -54,8 +54,8 @@ exits cleanly. Do not consent to dependency downloads in this phase. A source
 GUI launched separately with the virtual environment and `python -m spotdesk`
 can be used offline to check the UI, settings, keyboard and themes; it does not
 establish frozen startup, worker or managed dependency correctness. Record the
-actual default destination; the current code uses Music (or home), whereas the
-product specification calls for Music/SpotDesk if available. Do not create the
+actual default destination; the current code proposes Music/SpotDesk if the
+Music parent exists, otherwise home. Do not create the
 directory merely to preview it. No real media, provider requests or untrusted
 cover images in this phase.
 
@@ -87,3 +87,13 @@ private URLs or personal paths. Test only content you have permission to
 download. If a security warning, unexpected process or write outside the
 destination occurs, stop and report it. Do not mark the entire OS supported
 based on one host. The owner must report physical results; CI cannot provide them.
+
+## Owner test record — macOS, 11 December 2026
+
+- Revision: `0aca8609ee6ab2e11df429e3cb1087b5be320e93` (main after PR #35).
+- macOS 27.2.1, build 26B131, arm64, Git 2.54.0. Local CPython 3.13.18 arm64, OpenSSL 3.5.10, pip 26.2.2. Different from CI Python 3.13.17; no downgrade or pin change. Display scaling and system language not recorded.
+- Fresh checkout and venv, 72 reviewed macOS wheels installed with required hashes; pip check passed. PyInstaller completed, exit 0; bundle reported 138 MiB disk usage, executable arm64, strict deep codesign verification passed. Local signature only, not notarization.
+- Existing personal account at owner request (65 QSettings keys reported; no app data directory before launch). Not a clean-user or clean-host test. No settings reset. Phase A only; no managed dependency installation or live audio/provider test reported.
+- Frozen Finder startup: PASS, visible setup, no console or OS security warning reported. Consent prompt reported 96.9 MB. Cancel and close: PASS. Setup text clipped in dark mode (last line missing): FAIL, requires fix and visual retest.
+- Source-mode GUI (separate from frozen app): Italian and dark appearance visible, MP3/automatic bitrate and Music/SpotDesk proposed, explicit create-folder action visible. Owner reported PASS for resizing, FLAC/WAV bitrate behavior, light appearance, keyboard navigation and closing. Critical actions required vertical scrolling in screenshots; improve compactness. No proof of clean defaults, folder creation, persistent settings, native tray, actual managed startup, minimum OS or Phase B behavior.
+- No public executable or release. Windows physical checks pending. This record is owner-reported physical evidence, not CI success for PR #36.
