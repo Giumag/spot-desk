@@ -191,7 +191,7 @@ with tempfile.TemporaryDirectory(prefix="spotdesk-nsis-review-", dir=os.environ[
         raise RuntimeError("Generated uninstaller imports differ from reviewed stub")
     print("PASS: installed", len(expected), "exact staged entries; no local MSVC runtime", flush=True)
     env = os.environ.copy()
-    windows = Path(env["SystemRoot"])
+    windows = Path(os.environ["SystemRoot"])
     env["PATH"] = os.pathsep.join(map(str, (windows / "System32", windows)))
     env.pop("SPOTDESK_MANAGED_BIN", None)
     env["RAPIDFUZZ_IMPLEMENTATION"] = "cpp"

@@ -3,7 +3,7 @@ name: NSIS staged SpotDesk installer diagnostic
 on:
   push:
     branches: [probe/m16-nsis-real-payload]
-    paths: ['.github/workflows/nsis-real-payload.yml', 'tools/stage_windows_runtime.py', 'tests/test_windows_runtime_stage.py', 'spotdesk/__main__.py']
+    paths: ['.github/workflows/nsis-real-payload.yml', 'tools/probe_nsis_payload.py', 'tools/stage_windows_runtime.py', 'tests/test_windows_runtime_stage.py', 'spotdesk/__main__.py']
 
 permissions:
   contents: read
