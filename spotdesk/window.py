@@ -6,11 +6,11 @@ from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -73,6 +73,10 @@ ERRORS = {
 }
 
 
+def application_icon():
+    return QIcon(str(Path(__file__).with_name("icon.svg")))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, local_state=None, *, language="en"):
         super().__init__()
@@ -81,6 +85,7 @@ class MainWindow(QMainWindow):
         self._tr = translator(self._language)
         self._preferred_layout = dict(DEFAULT_LAYOUT)
         self.setWindowTitle(self._tr("SpotDesk — development preview"))
+        self.setWindowIcon(application_icon())
         self.resize(800, 600)
         self._queue = JobQueue()
         self._queue_blocked = False
@@ -208,6 +213,7 @@ class MainWindow(QMainWindow):
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setAccessibleName(self._tr("Previewed tracks"))
         self.table.setMinimumHeight(80)
+        self.table.setAlternatingRowColors(True)
         self.preview_stack = QStackedWidget()
         self.empty_preview = QLabel(self._tr("Paste a Spotify link and click Preview to see tracks."))
         self.empty_preview.setWordWrap(True)
@@ -307,11 +313,16 @@ class MainWindow(QMainWindow):
         self.advanced_options.hide()
         layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
-        self.path_preview = QLabel(self._tr("Select a track to preview its destination."))
+        self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
-        self.path_preview.setTextFormat(Qt.TextFormat.PlainText)
-        self.path_preview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.path_preview.setWordWrap(True)
+        self.path_preview.setReadOnly(True)
+        self.path_preview.setTabChangesFocus(True)
+        self.path_preview.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.path_preview.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        # Keep long paths scrollable and copyable without growing the fixed footer.
+        self.path_preview.setFixedHeight(
+            3 * self.path_preview.fontMetrics().lineSpacing()
+            + 2 * self.path_preview.frameWidth() + 10)
         self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
         self.playlist_note.setWordWrap(True)
         layout.addWidget(self.playlist_note)
@@ -758,7 +769,7 @@ class MainWindow(QMainWindow):
                 and self._unavailable_returned == 0
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if editing and not planned:
-                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."
+                self._set_path_preview(self._tr("Create the default destination folder or choose an existing one."
                     if needs_creation else "Analyze playlist to see verified files, missing tracks and conflicts."))
         else:
             planned = self._selection_plan() if editing else None
@@ -1036,15 +1047,15 @@ class MainWindow(QMainWindow):
                 self.table.takeItem(row, 4)
                 self.table.takeItem(row, 5)
         if not rows or not self._source_kind or any(not 0 <= row < len(self._tracks) for row in rows):
-            self.path_preview.setText(self._tr("Select a track to preview its destination."))
+            self._set_path_preview(self._tr("Select a track to preview its destination."))
             return
         tracks = [self._tracks[row] for row in rows]
         if not self.destination.text().strip():
-            self.path_preview.setText(self._tr("Choose an existing destination directory."))
+            self._set_path_preview(self._tr("Choose an existing destination directory."))
             return
         try:
             if self._default_needs_creation():
-                self.path_preview.setText(self._tr("Create the default destination folder or choose an existing one."))
+                self._set_path_preview(self._tr("Create the default destination folder or choose an existing one."))
                 return
             root = self._destination_root()
             plans = plan_paths(
@@ -1063,21 +1074,26 @@ class MainWindow(QMainWindow):
                 plan = plans[0]
                 text = self._tr("Planned destination: {path}", path=root / plan.relative)
                 if plan.conflict:
-                    text += self._tr("\nConflict: ") + self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable."))
+                    text = (self._tr("Conflict: ") + self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable."))
+                            + "\n" + text)
             else:
                 conflicts = sum(bool(plan.conflict) for plan in plans)
                 text = self._tr("{count} selected · {conflicts} conflicts · Destination root: {root}. Review the relative paths in the table.",
                                 count=len(plans), conflicts=conflicts, root=root)
-            self.path_preview.setText(text)
+            self._set_path_preview(text)
             return root, tracks, plans
         except ValueError as exc:
             detail = self._tr(str(exc))
             if self._language == "it" and detail == str(exc):
-                self.path_preview.setText(self._tr("Cannot plan destination. Check the folder and naming settings."))
+                self._set_path_preview(self._tr("Cannot plan destination. Check the folder and naming settings."))
             else:
-                self.path_preview.setText(self._tr("Cannot plan destination: {error}", error=detail))
+                self._set_path_preview(self._tr("Cannot plan destination: {error}", error=detail))
         except (OSError, RuntimeError):
-            self.path_preview.setText(self._tr("Cannot inspect destination directory."))
+            self._set_path_preview(self._tr("Cannot inspect destination directory."))
+
+    def _set_path_preview(self, text):
+        if self.path_preview.toPlainText() != text:
+            self.path_preview.setPlainText(text)
 
     def _update_path_preview(self):
         planned = self._selection_plan()
@@ -1641,7 +1657,7 @@ class MainWindow(QMainWindow):
                         raise ValueError("Incomplete plan")
                     counts = {state: sum(e["state"] == state for e in self._playlist_entries)
                               for state in ("existing", "missing", "conflict")}
-                    self.path_preview.setText(
+                    self._set_path_preview(
                         self._tr("{existing} verified · {missing} missing · {conflict} conflicts (rows, including repeats). Select tracks to update.", **counts))
                     self.status.setText(self._tr("Playlist analyzed. No files changed."))
                     keep_plan = True
@@ -1751,7 +1767,9 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return False
         if self._tray is None:
-            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            icon = self.windowIcon()
+            if icon.isNull():
+                icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
             if icon.isNull():
                 return False
             self._tray = QSystemTrayIcon(icon, self)
@@ -1854,6 +1872,7 @@ def run(*, managed=False):
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
+    app.setWindowIcon(application_icon())
     state = LocalState(QSettings("SpotDesk", "SpotDesk"))
     try:
         language = state.language()

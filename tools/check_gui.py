@@ -13,6 +13,8 @@ def check():
     window = MainWindow()
     window.show()
     app.processEvents()
+    for size in (16, 32, 128):
+        assert not window.windowIcon().pixmap(size, size).isNull()
     assert window.tabs.count() == 3
     assert window.tabs.currentWidget() is window.download_scroll
     assert not hasattr(window, "authorized")
@@ -55,36 +57,36 @@ def check():
         assert window.download_button.isEnabled()
         assert window._download is None and not window._queue.pending
         assert window.preset.findData("playlist") == -1
-        assert window.path_preview.text().endswith("Fixture - Other entry.mp3")
+        assert window.path_preview.toPlainText().endswith("Fixture - Other entry.mp3")
         assert not window.advanced_options.isVisible()
         window.advanced_toggle.setChecked(True)
         assert window.advanced_options.isVisible()
         assert window.numbering.findData("playlist") == -1
         window.filename.setCurrentIndex(window.filename.findData("title"))
-        assert window.path_preview.text().endswith("Other entry.mp3")
+        assert window.path_preview.toPlainText().endswith("Other entry.mp3")
         window.filename.setCurrentIndex(window.filename.findData("number-artist-title"))
         window.numbering.setCurrentIndex(window.numbering.findData("album"))
         window.all_artists.setChecked(True)
-        assert window.path_preview.text().endswith("03 - Fixture, Guest - Other entry.mp3")
+        assert window.path_preview.toPlainText().endswith("03 - Fixture, Guest - Other entry.mp3")
         window.filename.setCurrentIndex(window.filename.findData("auto"))
         window.numbering.setCurrentIndex(window.numbering.findData("auto"))
         window.all_artists.setChecked(False)
         window.preset.setCurrentIndex(window.preset.findData("artist-album"))
-        assert window.path_preview.text().endswith(str(Path("Various Artists", "Record", "03 - Other entry.mp3")))
+        assert window.path_preview.toPlainText().endswith(str(Path("Various Artists", "Record", "03 - Other entry.mp3")))
         window.split_compilations.setChecked(True)
-        assert window.path_preview.text().endswith(str(Path("Fixture", "Record", "03 - Other entry.mp3")))
+        assert window.path_preview.toPlainText().endswith(str(Path("Fixture", "Record", "03 - Other entry.mp3")))
         window.split_compilations.setChecked(False)
         assert not list(Path(root).iterdir())
         window.advanced_toggle.setChecked(False)
         window.preset.setCurrentIndex(window.preset.findData("artist"))
         expected = Path(root).resolve() / "Fixture" / "Other entry.mp3"
-        assert window.path_preview.text().endswith(str(expected))
+        assert window.path_preview.toPlainText().endswith(str(expected))
         assert not expected.parent.exists()
         expected.parent.mkdir()
         expected.write_bytes(b"sentinel")
         window.preset.setCurrentIndex(window.preset.findData("flat"))
         window.preset.setCurrentIndex(window.preset.findData("artist"))
-        assert "Conflict:" in window.path_preview.text()
+        assert "Conflict:" in window.path_preview.toPlainText()
         assert not window.download_button.isEnabled()
         assert expected.read_bytes() == b"sentinel"
         assert window.verify_button.isEnabled()
@@ -138,7 +140,7 @@ def check():
         assert window.audio_format.currentData() == "mp3"
         assert window.bitrate.currentData() == "auto"
         window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
-        assert window.path_preview.text().endswith(".flac")
+        assert window.path_preview.toPlainText().endswith(".flac")
         assert window.bitrate.currentData() == "disable"
         assert not window.bitrate.isEnabled()
         window.audio_format.setCurrentIndex(window.audio_format.findData("opus"))
@@ -264,7 +266,7 @@ def check():
                                          "relative": folder + "/07 - Synthetic track.mp3",
                                          "state": "missing", "conflict": None})
             window._download.finished.emit({"event": "playlist_done", "operation": "plan", "count": 1})
-            assert "1 missing" in window.path_preview.text()
+            assert "1 missing" in window.path_preview.toPlainText()
             assert window.table.item(0, 4).text() == "Missing"
             assert window._download is None and not window._queue.pending
             assert not window.playlist_export_button.isEnabled()
@@ -465,6 +467,7 @@ def check():
     check_default_destination(app, url)
     check_italian(app, url)
     check_setup_message(app)
+    check_compact_preview(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -609,10 +612,10 @@ def check_multi_selection(app, url):
         window.destination.setText(root)
         preview("album")
         assert window._selected_rows() == [0, 1, 2]
-        assert "3 selected" in window.path_preview.text()
+        assert "3 selected" in window.path_preview.toPlainText()
         assert window.table.item(1, 5).text() == str(Path("Fixture", "Record", "02 - B.mp3"))
         window.preset.setCurrentIndex(window.preset.findData("flat"))
-        assert "1 conflicts" in window.path_preview.text()
+        assert "1 conflicts" in window.path_preview.toPlainText()
         assert not window.enqueue_button.isEnabled() and not window.download_button.isEnabled()
         assert not window._queue.pending and not start.called
         window.preset.setCurrentIndex(window.preset.findData("auto"))
@@ -961,14 +964,14 @@ def check_default_destination(app, url):
                     {"url": url, "title": "Synthetic track", "artists": ["Fixture"], "duration": 120}
                 ], "unavailable_returned": 0})
             assert not expected.exists()
-            assert "Create the default destination" in window.path_preview.text()
+            assert "Create the default destination" in window.path_preview.toPlainText()
             assert not window.download_button.isEnabled()
             window.create_destination.click()
             assert expected.is_dir() and not list(expected.iterdir())
             assert not window.create_destination.isVisible()
             assert window.download_button.isEnabled()
             assert window._download is None
-            assert window.path_preview.text().endswith(str(expected / "Fixture - Synthetic track.mp3"))
+            assert window.path_preview.toPlainText().endswith(str(expected / "Fixture - Synthetic track.mp3"))
             window.close()
 
             other = MainWindow()
@@ -1091,6 +1094,45 @@ def check_setup_message(app):
                 assert required > 0 and actual >= required, (language, failure, actual, required)
                 assert dialog.task is None
     print("PASS: wrapped setup consent and error text in English and Italian, without downloads.")
+
+
+def check_compact_preview(app, url):
+    for language in ("en", "it"):
+        window = MainWindow(language=language)
+        window.resize(720, 520)
+        window.show()
+        tracks = [
+            {"url": url.replace("0123456789ABCDEFGHIJKL", str(index).zfill(22)),
+             "title": f"Track {index} " + "Long title " * 12,
+             "artists": ["Fixture"], "album": "Record", "album_artist": "Fixture",
+             "track_number": index, "duration": 120}
+            for index in range(1, 65)
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            window.destination.setText(root)
+            window.link.setText(url.replace("/track/", "/album/"))
+            with patch.object(window._preview, "start"):
+                window.preview_button.click()
+                window._preview.finished.emit({
+                    "event": "preview", "tracks": tracks, "unavailable_returned": 0,
+                })
+            assert window.table.rowCount() == 64
+            assert window.path_preview.isReadOnly() and window.path_preview.tabChangesFocus()
+            # A deliberately long display-only path must not enlarge the footer.
+            message = "<literal> " + "/".join(["long-folder" * 10] * 16)
+            height = window.path_preview.height()
+            window._set_path_preview(message)
+            app.processEvents()
+            assert window.path_preview.toPlainText() == message
+            assert window.path_preview.height() == height
+            assert window.path_preview.verticalScrollBar().maximum() > 0
+            central = window.centralWidget()
+            for button in (window.download_button, window.enqueue_button):
+                assert button.isVisible()
+                assert central.rect().contains(button.rect().translated(button.mapTo(central, button.rect().topLeft())))
+            assert not list(Path(root).iterdir())
+        window.close()
+    print("PASS: large offline preview, copyable bounded path and visible actions in English and Italian.")
 
 
 if __name__ == "__main__":
