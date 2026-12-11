@@ -37,24 +37,30 @@ jobs:
           $out = Join-Path $work 'extracted'
           & $dark -nologo -x $out $bundle
           if ($LASTEXITCODE -ne 0) { throw "WiX extraction failed: $LASTEXITCODE" }
-          $files = @(Get-ChildItem -LiteralPath $out -Recurse -File)
-          Write-Host "Extracted names:"
-          $files | ForEach-Object { Write-Host $_.FullName }
-          $rtfs = @($files | Where-Object { $_.Extension -eq '.rtf' -and $_.Length -le 1048576 })
-          if (!$rtfs.Count) { throw 'No embedded RTF license found' }
-          Add-Type -AssemblyName System.Windows.Forms
-          $found = $false
-          foreach ($file in $rtfs) {
-            $box = [System.Windows.Forms.RichTextBox]::new()
+          $xmls = @(Get-ChildItem -LiteralPath (Join-Path $out 'UX') -Recurse -File | Where-Object { $_.Extension -in '.xml','.wxl' -and $_.Length -le 2097152 })
+          $urls = [System.Collections.Generic.HashSet[string]]::new()
+          foreach ($file in $xmls) {
+            $settings = [System.Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+            $settings.XmlResolver = $null
+            $reader = [System.Xml.XmlReader]::Create($file.FullName, $settings)
             try {
-              $box.Rtf = Get-Content -LiteralPath $file.FullName -Raw
-              $text = $box.Text
-              if ($text -match 'MICROSOFT' -and $text -match 'LICENSE' -and $text -match 'VISUAL C\+\+') {
-                $found = $true
-                Write-Host "English candidate: $($file.FullName) SHA256=$((Get-FileHash -LiteralPath $file.FullName).Hash)"
-                $text -split "\r?\n" | Where-Object { $_ -match 'license|install|distribut|scope of' } | ForEach-Object { Write-Host $_ }
+              $doc = [System.Xml.XmlDocument]::new()
+              $doc.XmlResolver = $null
+              $doc.Load($reader)
+            } finally { $reader.Dispose() }
+            foreach ($node in $doc.SelectNodes('//*')) {
+              $values = @($node.Attributes | ForEach-Object { "$($_.Name)=$($_.Value)" })
+              if ($node.Name -match 'license|eula' -or ($values -join ' ') -match 'license|eula|terms') {
+                Write-Host "$($file.Name): $($node.Name) $($values -join ' ')"
+                if ($node.ChildNodes.Count -eq 1 -and $node.FirstChild.NodeType -eq 'Text') { Write-Host $node.InnerText }
+                foreach ($match in [regex]::Matches(($values -join ' ')+' '+$node.InnerText,'https?://[^\s"<>]+')) {
+                  [void]$urls.Add($match.Value)
+                }
               }
-            } finally { $box.Dispose() }
+            }
           }
-          if (!$found) { throw 'No matching English license candidate' }
-          Write-Host 'PASS: embedded license candidate read, not license clearance; vendor bundle was never executed.'
+          Write-Host 'Candidate license references:'
+          foreach ($candidate in $urls) { Write-Host $candidate }
+          if (!$urls.Count) { throw 'No license URL located in verified bootstrapper metadata' }
+          Write-Host 'PASS: license metadata located; review references separately. No execution of vendor bundle.'
