@@ -34,7 +34,14 @@ single-link integrity check remains unchanged. This is not a Deno fork.
 https://github.com/Giumag/spot-desk/actions/runs/48769320293
 https://github.com/denoland/deno/blob/v2.9.9/cli/node_compat_shim.rs
 
+Subsequent native and frozen evidence:
+
+- Post-merge M13 source integration on both targets: run 48772753241.
+- Frozen managed setup and guarded audio (console diagnostic): run 48771020055.
+- Windows GUI-subsystem guarded IPC: run 48771993387.
+- Windowed Windows and macOS app diagnostic fixture, setup and guarded audio:
+  run 48772916679. The macOS local signature is not notarization.
+
 These runs do not establish complete third-party license clearance, current
-security clearance, physical OS compatibility, frozen integration or live
-provider compatibility. See distribution-review.md. Do not upload or release
+security clearance, physical OS compatibility or live provider compatibility. See distribution-review.md. Do not upload or release
 application binaries until the remaining distribution gates are satisfied.

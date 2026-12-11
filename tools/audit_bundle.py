@@ -25,6 +25,9 @@ def main():
     if len(pyz_names) != 1:
         raise RuntimeError(f"Unexpected embedded PYZ archives: {pyz_names}")
     pyz = archive.open_embedded_archive(pyz_names[0])
+    if any(name == "tools" or name.startswith(("tools.", "tests.")) or name == "PIL._imagingft" for name in pyz.toc):
+        raise RuntimeError("Unexpected diagnostic fixture or excluded module in application")
+    print("Application archive excludes diagnostic fixtures and optional Pillow font extension.")
     _, pure = ast.literal_eval((work / "PYZ-00.toc").read_text(encoding="utf-8"))
     (collected,) = ast.literal_eval((work / "COLLECT-00.toc").read_text(encoding="utf-8"))
 
