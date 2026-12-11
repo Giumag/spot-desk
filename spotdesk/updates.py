@@ -72,6 +72,9 @@ class ReleaseCheck(QObject):
         request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                              QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
         request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        # An explicit Accept-Encoding disables Qt HTTP auto-decompression.
+        # Release metadata is small; there is no need to invoke native decoders.
+        request.setRawHeader(b"Accept-Encoding", b"identity")
         request.setRawHeader(b"X-GitHub-Api-Version", b"2022-11-28")
         request.setRawHeader(b"User-Agent", b"SpotDesk")
         self.data.clear()
@@ -103,6 +106,11 @@ class ReleaseCheck(QObject):
         self.data.extend(bytes(reply.readAll()))
         result, release = "error", None
         try:
+            encoding = bytes(reply.rawHeader("Content-Encoding")).strip().lower()
+            if encoding not in (b"", b"identity"):
+                raise ValueError("Unexpected content encoding")
+            if len(self.data) > MAX_RESPONSE:
+                raise ValueError("Oversized response")
             if status == 404 and reply.error() == QNetworkReply.NetworkError.ContentNotFoundError:
                 result = "no_release"
             elif status == 200 and reply.error() == QNetworkReply.NetworkError.NoError:
