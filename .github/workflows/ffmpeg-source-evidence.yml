@@ -35,7 +35,7 @@ jobs:
               if not isinstance(node, ast.Assign) or len(node.targets) != 1 or not isinstance(node.targets[0], ast.Name):
                   continue
               name = node.targets[0].id
-              if name in {"WIN", "MAC"}:
+              if name in {"WIN", "MAC", "DENO"}:
                   values[name] = ast.literal_eval(node.value)
               elif name in {"WINDOWS", "MACOS"}:
                   assets = []
