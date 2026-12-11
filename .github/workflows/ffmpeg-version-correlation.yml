@@ -1,0 +1,132 @@
+name: FFmpeg macOS source version correlation
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-version-correlation]
+    paths: ['.github/workflows/ffmpeg-version-correlation.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify previously identified version blobs and inspect exact binary strings
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import re
+          import urllib.parse
+          import urllib.request
+          import zipfile
+
+          # Exact blob identities from source-tree evidence run 48866060519.
+          versions = [
+              ("version/aom", "64f9b497e2119a3cffea1292f69cf8e2ade4db0b", 6),
+              ("version/dav1d", "63ebd3fe34c0d27e640537087a85ef6f3776c549", 5),
+              ("version/ffmpeg", "7af44b6c60b032448a6fa39037ad1816f50b9f47", 3),
+              ("version/fontconfig", "94c60781e3662391efd479e92cb005584e8e87b5", 6),
+              ("version/freetype", "a3ebb9f516ec7a2a31cd5ab85409fbef63bc6935", 6),
+              ("version/fribidi", "c678b02c1ad999c1c1e14dcd053f05c8e71421ba", 6),
+              ("version/harfbuzz", "29015ece8931a56eb7640064d30f31d9994de5b2", 6),
+              ("version/lame", "389f7740ee0e4952d9c89a4854e132e222e8df59", 3),
+              ("version/libass", "c6b577f0e8ae1deab6923ceecd6c29065442885b", 6),
+              ("version/libbluray", "3e1ad720b13d649dd48f41312d2c303f39913e33", 5),
+              ("version/libiconv", "68209c0009fd711ede50ef74974ec712b797de90", 4),
+              ("version/libklvanc", "9dbb0c0052e7faadf95b950ef3313918bf9c14f7", 5),
+              ("version/libogg", "6f96ed0815ab3fc947b8c850c6ea71720fae7376", 5),
+              ("version/libtheora", "867e52437ab80041f2a76fc9c40bcc3181d31026", 5),
+              ("version/libvmaf", "0444f320767571752143e9169e56454d978101fc", 5),
+              ("version/libvorbis", "8ed486ab78b528df29f8ff5bc47ce6fd258bd5ba", 5),
+              ("version/libwebp", "ce6a70b9d84c565d0208be24d5f946dc7585880a", 5),
+              ("version/libxml2", "bfed59248c8d0ba908cdd103a1cbbfe7a2e1d78b", 6),
+              ("version/nasm", "0d9469694ed5323ac9242b36ff2418fcee68f510", 4),
+              ("version/ninja", "f0df1f7d5442ba598926f3ce5d00e33da286fe1a", 6),
+              ("version/openh264", "914ec967116cc345304eff2db018afbbd67ba31c", 5),
+              ("version/openjpeg", "d21aa93ccd428d8d6e2abb8a5c8d947425605418", 5),
+              ("version/openssl", "b55f10804fd3f270d8780e2ca9ba09217e3b89c5", 5),
+              ("version/opus", "2eda823ff528e35b882a34d83aebc180b0a21f89", 5),
+              ("version/pkg-config", "5bf9cf9ef8166de6b9c6bfedde1e5980c0f9f389", 6),
+              ("version/rav1e", "c18d72be3037fd3f56293ca5635965d1e53bcd2a", 5),
+              ("version/sdl", "1eeee24a38c4e8e22c68a71e5d9203d04a7fa37f", 7),
+              ("version/snappy", "d2d61a7e8e43726e9417aa9e37bc2890a6363a64", 5),
+              ("version/srt", "f5a0d9d92bc2a8996bc0d7b9057583c1c88b2b26", 5),
+              ("version/svt-av1", "ef8d7569d6773ae4fe3b63017ee9d429f4b46c44", 5),
+              ("version/vpx", "73d74673c7d581e5fa5f4796991e2303d299d7e3", 6),
+              ("version/vvenc", "cd99d386a8ddd0011ad38f1be24706c40fac3ba8", 6),
+              ("version/x265", "8012ebbba2cc97b38ab616abaa722d79bfc9b8b5", 3),
+              ("version/zimg", "8ffc1ad6404cd25651874ae352a84feb1ac5c3bb", 5),
+              ("version/zlib", "d5e98f723f15351aabac2671ed4fef283eef5505", 5),
+              ("version/zvbi", "26eca0cc854003019fe50b89445779a469695475", 6),
+          ]
+
+          hosts = {"git.martin-riedl.de", "ffmpeg.martin-riedl.de"}
+
+          def validate(url):
+              u = urllib.parse.urlsplit(url)
+              if u.scheme != "https" or u.hostname not in hosts or u.port not in (None, 443) or u.username or u.password:
+                  raise RuntimeError("Unexpected origin")
+
+          class Redirects(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  validate(newurl)
+                  if urllib.parse.urlsplit(req.full_url).hostname != urllib.parse.urlsplit(newurl).hostname:
+                      raise RuntimeError("Unexpected cross-host redirect")
+                  return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+          opener = urllib.request.build_opener(Redirects())
+
+          def get(url, maximum):
+              validate(url)
+              with opener.open(urllib.request.Request(url, headers={"User-Agent": "SpotDesk-source-review/1.0"}), timeout=45) as response:
+                  validate(response.geturl())
+                  data = response.read(maximum + 1)
+              if len(data) > maximum:
+                  raise RuntimeError("Response exceeds bound")
+              return data
+
+          base = "https://git.martin-riedl.de/api/v1/repos/ffmpeg/build-script/git/blobs/"
+          for path, sha, size in versions:
+              blob = json.loads(get(base + sha, 65536))
+              if blob.get("encoding") != "base64":
+                  raise RuntimeError("Unexpected encoding")
+              data = base64.b64decode("".join(blob["content"].split()), validate=True)
+              git_hash = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+              if len(data) != size or git_hash != sha:
+                  raise RuntimeError("Version blob mismatch")
+              value = data.decode("ascii").strip()
+              if not re.fullmatch(r"[A-Za-z0-9._+-]+", value):
+                  raise RuntimeError("Unexpected version syntax")
+              print("Version:", path, value, sha, flush=True)
+
+          # New question: can exact x264 revision be recovered from the pinned
+          # Mach-O? Inspect only; do not extract, execute or upload the binary.
+          archive = get("https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip", 28623086)
+          if len(archive) != 28623086 or hashlib.sha256(archive).hexdigest() != "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1":
+              raise RuntimeError("Pinned ZIP mismatch")
+          with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+              info = zipped.getinfo("ffmpeg")
+              if info.file_size != 66848272:
+                  raise RuntimeError("Unexpected binary size")
+              binary = zipped.read(info)
+          if hashlib.sha256(binary).hexdigest() != "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40":
+              raise RuntimeError("Pinned binary mismatch")
+          needles = [b"x264 - core", b"x264 core", b"x264 version", b"x264 0.", b"x265 [info]", b"unknown revision"]
+          for needle in needles:
+              matches = set()
+              for match in re.finditer(re.escape(needle), binary, re.I):
+                  start = match.start()
+                  end = start
+                  while end < min(start + 300, len(binary)) and 32 <= binary[end] <= 126:
+                      end += 1
+                  matches.add(binary[start:end].decode("ascii"))
+              print("Binary evidence:", needle.decode("ascii"), sorted(matches)[:20], flush=True)
+          print("PASS: verified all source version blobs and exact FFmpeg binary read-only.")
+          print("Version strings do not establish complete corresponding source.")
+          PY
