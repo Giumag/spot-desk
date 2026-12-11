@@ -1,0 +1,79 @@
+name: RapidFuzz Python fallback probe
+
+on:
+  push:
+    branches: [probe/m15-rapidfuzz-python]
+    paths: ['.github/workflows/probe-rapidfuzz-python.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - name: Install exact RapidFuzz wheel in disposable CI environment
+        shell: bash
+        run: |
+          grep -i '^rapidfuzz==' requirements-build-windows-x64.lock > rapidfuzz-lock.txt
+          test "$(wc -l < rapidfuzz-lock.txt | tr -d ' ')" = 1
+          python -m venv .probe
+          .probe/Scripts/python.exe -m pip install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r rapidfuzz-lock.txt
+      - name: Compare original scorer with supported pure Python implementation
+        shell: bash
+        run: |
+          .probe/Scripts/python.exe - <<'PY'
+          import json, math, os, pathlib, shutil, subprocess, sys, tempfile
+          from importlib.metadata import distribution
+
+          dist = distribution("rapidfuzz")
+          assert dist.version == "3.14.7"
+          worker = '''
+          import json, sys, time
+          from rapidfuzz import fuzz, process
+          titles = ["Città di notte", "Citta di notte", "Città di notte (live)",
+                    "Beyoncé – Déjà Vu", "Beyonce Deja Vu", "東京の夜",
+                    "夜の東京", "Instrumental version", "", "Track 01",
+                    "Track 01 (remastered 2026)", "Straße", "STRASSE",
+                    "αβγ", "αβδ", "a" * 100, "a" * 99 + "b"]
+          pairs = [(a,b) for a in titles for b in titles]
+          start = time.perf_counter()
+          for _ in range(10):
+              scores = [fuzz.ratio(a,b) for a,b in pairs]
+          elapsed = time.perf_counter() - start
+          rankings = [process.extract(a,titles,scorer=fuzz.ratio,limit=5) for a in titles]
+          native = sorted(name for name, mod in sys.modules.items()
+                          if name.startswith("rapidfuzz.") and
+                          str(getattr(mod,"__file__","")).lower().endswith((".pyd",".dll")))
+          print(json.dumps(dict(scores=scores,rankings=rankings,seconds=elapsed,
+                                implementation=fuzz.ratio.__module__,native=native)))
+          '''
+          def run(impl):
+              env = dict(os.environ, RAPIDFUZZ_IMPLEMENTATION=impl)
+              return json.loads(subprocess.check_output([sys.executable,"-c",worker],env=env,text=True))
+          cpp = run("cpp")
+          assert cpp["native"], cpp
+          with tempfile.TemporaryDirectory() as quarantine:
+              files = [dist.locate_file(f) for f in dist.files
+                       if f.suffix.lower() in (".pyd",".dll")]
+              assert files and any(p.suffix.lower() == ".dll" for p in files)
+              for index,path in enumerate(files):
+                  shutil.move(path, pathlib.Path(quarantine) / f"{index}-{path.name}")
+              pure = run("python")
+              assert pure["implementation"] == "rapidfuzz.fuzz_py" and not pure["native"], pure
+              assert len(cpp["scores"]) == len(pure["scores"])
+              assert all(math.isclose(a,b,abs_tol=1e-10) for a,b in zip(cpp["scores"],pure["scores"]))
+              for a,b in zip(cpp["rankings"],pure["rankings"]):
+                  assert len(a) == len(b)
+                  for x,y in zip(a,b):
+                      assert x[0] == y[0] and x[2] == y[2] and math.isclose(x[1],y[1],abs_tol=1e-10)
+              print("Native files absent in Python probe:", len(files))
+              print("Matching score/ranking parity:", len(cpp["scores"]), "pairs")
+              print("Scorer seconds, native:", cpp["seconds"], "Python:", pure["seconds"])
+              print("No frozen bundle or full provider validation; MSVC gate remains open.")
+          PY
