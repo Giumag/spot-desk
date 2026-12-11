@@ -657,3 +657,59 @@ and macOS ARM64
 ([48790604655](https://github.com/Giumag/spot-desk/actions/runs/48790604655)).
 This is application-path mitigation, not proof of a patched native Qt
 library.
+
+
+## Targeted M16 native evidence (11 December 2026)
+
+Qt Network 6.12.1 was inspected on the exact hash-locked PySide6 Essentials
+and Shiboken wheels, without packaging or external media. The controlled
+HTTP loopback probes both advertised only gzip/deflate by default, passed
+the identity control and returned the valid Brotli response unchanged.
+Neither Qt Network binary contained the case-insensitive ASCII string
+"brotli" or imported a separate Brotli library directly.
+- Windows x64 [48820882966](https://github.com/Giumag/spot-desk/actions/runs/48820882966),
+  job 150109068492, probe eae09b7986874f005e797761a88d9d6f62b5a1c5:
+  Qt6Network.dll 1,753,912 bytes, SHA-256
+  95736d63efbe7a83af21c48302ee943e3b3b81e06da218c42e6db0d1ceeaa9c9.
+- macOS ARM64 [48822663037](https://github.com/Giumag/spot-desk/actions/runs/48822663037),
+  job 150115439486, probe 49aab417854f9cfafaefe0dfd11c8df5b7b36ae7:
+  QtNetwork 3,440,888 bytes, SHA-256
+  e1f43bf7c68e86f4a934982874570a21d58251e7242accd4eb565c47f729a1ba.
+These observations support the existing Qt update mitigation; they do not
+prove all linked or statically embedded components safe. Keep the identity
+request and reject unexpected compression. Obtain actual native SBOMs and
+match the framework build to the wheel and frozen inventory before clearance.
+
+The central MSVC diagnostic [48795969781](https://github.com/Giumag/spot-desk/actions/runs/48795969781),
+job 150021098680, used five Microsoft-signed System32 libraries version
+14.52.37029.0 after moving ten app-local copies out of disposable output.
+The highest observed private runtime was 14.51.36247.0 (CPython); Qt and
+Shiboken copies were 14.44.35211.0. Frozen startup and guarded IPC passed
+and five runtime libraries were observed loading from System32.
+
+The separate [vendor identity probe 48824400020](https://github.com/Giumag/spot-desk/actions/runs/48824400020),
+job 150121569416, commit 5d1c109d937868f092a2f7ce7cf90ae2421f9ac1, downloaded
+but did not execute the official x64 redistributable:
+- Microsoft permalink: https://aka.ms/vc14/vc_redist.x64.exe
+- Observed resolved path: https://download.visualstudio.microsoft.com/download/pr/abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe
+- Version 14.52.37025.0, 18,863,152 bytes, SHA-256
+  7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835.
+- Authenticode Valid; signer Microsoft Corporation, timestamp Microsoft
+  Time-Stamp Service. The probe deleted only its temporary download.
+- The vendor package exceeds the observed local DLL versions but is slightly
+  older than the previously tested System32 runtime. It is not the exact
+  tested runtime, not an approved production pin, and its URL retention is
+  unverified. No install or system runtime change was performed.
+- Microsoft explicitly restricts redistribution to licensed Visual Studio
+  users and applicable terms. Direct vendor provisioning is a candidate
+  approach, not automatic license or GPL compatibility clearance.
+  https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+  https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+  Review rights and terms and test on a clean disposable Windows target;
+  never downgrade or remove a shared system runtime. Owner decision required
+  if provisioning demands administrator privileges. No public binary.
+
+FFmpeg stable 9.1 and Pillow stable 13.0.0 remain the reviewed candidates;
+no pins changed. The Qt native SBOM, all applicable source/notice obligations,
+Pillow/FFmpeg security gates, clean-host installer, minimum OS validation and
+physical Phase B remain unresolved. No release authorization.
