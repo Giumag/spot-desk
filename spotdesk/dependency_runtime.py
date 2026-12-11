@@ -50,6 +50,10 @@ def activate(directory):
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     else:
         system = tuple(Path(p) for p in ("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
+    # Deno 2.9 creates a Node compatibility shim when no Node is on PATH.
+    # On Windows it hard-links deno.exe, violating our single-link pin.
+    # yt-dlp uses Deno directly; disable the unrelated shim for managed use.
+    os.environ["DENO_DISABLE_NODE_SHIM"] = "1"
     os.environ["PATH"] = os.pathsep.join(map(str, (directory, *system)))
     os.environ[ENV] = str(directory)
 

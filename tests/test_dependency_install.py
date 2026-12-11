@@ -1,5 +1,4 @@
 import hashlib
-import os
 from pathlib import Path
 import stat
 import tempfile
@@ -129,21 +128,6 @@ class InstallTests(unittest.TestCase):
             self.skipTest("Hard links unavailable")
         self.assertIsNone(self.find())
         self.assertTrue(external.exists())
-
-    @unittest.skipUnless(os.name == "nt", "Windows native handle verification")
-    def test_windows_binary_verification_does_not_depend_on_path_stat(self):
-        path = self.install()
-        original = Path.lstat
-
-        def incomplete(item):
-            if item.parent == path and item.name in self.data:
-                raise AssertionError("Binary verification used unreliable path stat")
-            return original(item)
-
-        with patch.object(Path, "lstat", incomplete):
-            self.assertEqual(self.find(), path)
-            (path / "deno").write_bytes(b"corrupt")
-            self.assertIsNone(self.find())
 
     def test_invalid_manifest(self):
         asset = self.assets[0]

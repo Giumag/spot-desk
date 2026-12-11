@@ -25,6 +25,15 @@ using it. This costs local reads, to be measured with real playlists.
 No protection against hostile same-user process changes after verification
 is claimed. No global PATH changes, admin privilege or automatic updates.
 
+Windows integration exposed Deno 2.9.9's Node compatibility shim: `deno eval`
+creates an additional hard link to its executable in `DENO_DIR` when Node is
+absent from PATH. Diagnostic run 48769320293 recorded the link count changing
+from 1 to 2 with unchanged hashes, independently confirmed by Win32 metadata.
+Managed activation sets the documented `DENO_DISABLE_NODE_SHIM=1`; the
+single-link integrity check remains unchanged. This is not a Deno fork.
+https://github.com/Giumag/spot-desk/actions/runs/48769320293
+https://github.com/denoland/deno/blob/v2.9.9/cli/node_compat_shim.rs
+
 These runs do not establish complete third-party license clearance, current
 security clearance, physical OS compatibility, frozen integration or live
 provider compatibility. See distribution-review.md. Do not upload or release

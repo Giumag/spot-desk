@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from spotdesk.dependency_install import _validate
 from spotdesk.dependency_manifest import HOSTS, VERSION, native_assets
-from spotdesk.dependency_runtime import ENV, downloader_options, managed_ffmpeg, prepare_root, validate_runtime
+from spotdesk.dependency_runtime import ENV, activate, downloader_options, managed_ffmpeg, prepare_root, validate_runtime
 
 
 class ManagedDependencyTests(unittest.TestCase):
@@ -25,6 +25,17 @@ class ManagedDependencyTests(unittest.TestCase):
             root = prepare_root(folder)
             self.assertEqual(root, Path(folder).resolve() / "SpotDesk" / "dependencies")
             self.assertEqual(prepare_root(folder), root)
+
+    def test_activation_disables_deno_node_shim_without_global_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder).resolve()
+            original_path = os.environ.get("PATH")
+            with patch.dict(os.environ, {"DENO_DISABLE_NODE_SHIM": "0"}):
+                activate(directory)
+                self.assertEqual(os.environ["DENO_DISABLE_NODE_SHIM"], "1")
+                self.assertEqual(os.environ[ENV], str(directory))
+                self.assertEqual(os.environ["PATH"].split(os.pathsep)[0], str(directory))
+            self.assertEqual(os.environ.get("PATH"), original_path)
 
     def test_explicit_development_mode(self):
         with patch.dict(os.environ, {ENV: ""}):

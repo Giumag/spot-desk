@@ -114,10 +114,13 @@ def audio():
     from tools.check_download import check_dependencies
 
     check_dependencies()
-    # Regression: Windows path metadata became incomplete after execution.
-    # Prove the same installed generation is still verifiable before child IPC.
+    # Regression: Deno eval used to create a node.exe hard link. The
+    # documented opt-out must prevent that without loosening verification.
+    deno = directory / ("deno.exe" if sys.platform == "win32" else "deno")
+    assert deno.lstat().st_nlink == 1
+    assert not (Path(os.environ["DENO_DIR"]) / "node_compat_bin").exists()
     assert validate_runtime(managed_ffmpeg()) == managed_ffmpeg()
-    print("PASS: verified all dependency handles again after executable use", flush=True)
+    print("PASS: Deno shim disabled, all dependency hashes and single-link checks survive execution", flush=True)
     for module in ("tools.check_download", "tools.check_playlist_gui"):
         subprocess.run([sys.executable, "-m", module], check=True, timeout=600)
     print("PASS: managed workers, upstream loopback and GUI queue/playlist integration", flush=True)
