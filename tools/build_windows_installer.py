@@ -109,8 +109,7 @@ UNINSTALL_CHECK = (
     "$q=[Collections.Queue]::new();$q.Enqueue($p);while($q.Count){"
     "foreach($e in (Get-ChildItem -LiteralPath ($q.Dequeue()) -Force)){"
     "if($e.Attributes -band 1024){throw 'Redirected entry'};"
-    "if($e.PSIsContainer){$q.Enqueue($e.FullName)}}};"
-
+    "if($e.PSIsContainer){$q.Enqueue($e.FullName)}}}"
 )
 
 def ps_command(code):
@@ -192,7 +191,7 @@ def render_script(entries):
         "  StrCmp $0 0 +2", "  Goto runtime_missing",
         "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe",
         "  StrCmp $0 0 safe", "  unsafe:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder already exists or is unsafe. Uninstall the previous version before installing again. No files changed." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder already exists or is unsafe. If this is a previous SpotDesk installation, uninstall it before retrying. No files changed." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe:",
         '  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Install SpotDesk for the current user?" /SD IDOK IDOK +2',
         "  Abort", "  Return",
@@ -243,7 +242,7 @@ def render_script(entries):
     lines.extend('  RMDir "$INSTDIR\\' + p + '"' for p in
                  sorted(dirs, key=lambda x: (x.count(chr(92)), x), reverse=True))
     lines += ['  RMDir "$INSTDIR"', "  Goto uninstall_done", "  uninstall_failed:",
-              '  MessageBox MB_OK|MB_ICONSTOP "Some program files could not be removed. Close SpotDesk and retry." /SD IDOK',
+              '  MessageBox MB_OK|MB_ICONSTOP "Uninstall incomplete. Close SpotDesk and retry if the uninstaller remains available; otherwise inspect the folder." /SD IDOK',
               "  SetErrorLevel 1", "  Abort", "  uninstall_done:", "SectionEnd"]
     return "\n".join(lines) + "\n"
 
