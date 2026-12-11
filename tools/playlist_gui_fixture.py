@@ -4,6 +4,7 @@ Never include this module in an application bundle or production dispatch.
 The real guarded playlist worker launches real fresh download children.
 """
 from pathlib import Path
+import os
 import sys
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -24,6 +25,8 @@ def main():
         original = download_probe.download_track
 
         def controlled(url, ffmpeg, emit, **options):
+            if url == os.environ.get("SPOTDESK_FIXTURE_FAIL_URL"):
+                raise ValueError("Controlled download failure")
             from spotdl.types.song import Song
             from spotdl.utils.config import get_temp_path
 
