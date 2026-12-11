@@ -38,7 +38,7 @@ if __name__ == "__main__":
     if sys.platform == "win32":
         # RapidFuzz supports a Python implementation. Avoid redistributing
         # its optional C++ extensions and their private MSVC runtime.
-        for module in ("_feature_detector_cpp", "_initialize_cpp", "distance.metrics_cpp",
+        for module in ("_feature_detector_cpp", "distance._initialize_cpp", "distance.metrics_cpp",
                        "distance.metrics_cpp_avx2", "fuzz_cpp", "fuzz_cpp_avx2",
                        "process_cpp_impl", "utils_cpp"):
             args.extend(["--exclude-module", f"rapidfuzz.{module}"])
