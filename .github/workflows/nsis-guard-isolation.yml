@@ -1,0 +1,20 @@
+name: NSIS guard isolation
+
+on:
+  push:
+    branches: [probe/m16-nsis-guard-isolation]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - run: python -m tools.probe_nsis_guards
