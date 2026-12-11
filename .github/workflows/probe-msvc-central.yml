@@ -1,0 +1,79 @@
+name: Central MSVC Windows probe
+
+on:
+  push:
+    branches: [probe/m16-msvc-central-windows]
+    paths: ['.github/workflows/probe-msvc-central.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            lock: requirements-build-windows-x64.lock
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - name: Check native architecture
+        run: python -c "import platform, sys; assert platform.machine().lower() == ('amd64' if sys.platform == 'win32' else 'arm64')"
+      - name: Install pinned build wheels
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r ${{ matrix.lock }}
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python -m pip freeze
+      - run: python tools/build_probe.py
+      - name: Compare exact application and system runtime versions and signatures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = (Resolve-Path 'dist/SpotDeskProbe').Path
+          $names = @('msvcp140.dll','msvcp140_1.dll','msvcp140_2.dll','vcruntime140.dll','vcruntime140_1.dll')
+          $files = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object { $_.Name -in $names })
+          if ($files.Count -ne 10) { throw "Unexpected MSVC inventory: $($files.Count)" }
+          $quarantine = Join-Path $env:RUNNER_TEMP 'spotdesk-msvc-diagnostic'
+          New-Item -ItemType Directory -Path $quarantine | Out-Null
+          function Get-FileVersion($file) {
+            $v = $file.VersionInfo
+            return [version]::new($v.FileMajorPart,$v.FileMinorPart,$v.FileBuildPart,$v.FilePrivatePart)
+          }
+          foreach ($file in $files) {
+            $system = Get-Item -LiteralPath (Join-Path "$env:SystemRoot/System32" $file.Name)
+            $signature = Get-AuthenticodeSignature -LiteralPath $system.FullName
+            $localVersion = Get-FileVersion $file
+            $systemVersion = Get-FileVersion $system
+            Write-Host "MSVC: $($file.FullName) $localVersion SHA256=$((Get-FileHash -LiteralPath $file.FullName).Hash) -> $($system.FullName) $systemVersion SHA256=$((Get-FileHash -LiteralPath $system.FullName).Hash) signature=$($signature.Status) signer=$($signature.SignerCertificate.Subject)"
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') { throw 'Unverified system runtime' }
+            if ($systemVersion -lt $localVersion) { throw 'System runtime older than packaged version' }
+          }
+          $n = 0
+          foreach ($file in $files) {
+            Move-Item -LiteralPath $file.FullName -Destination (Join-Path $quarantine "$n-$($file.Name)")
+            $n++
+          }
+          $remaining = @(Get-ChildItem -LiteralPath $bundle -Recurse -File | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt)140.*\.dll$' })
+          if ($remaining.Count) { throw 'Remaining private MSVC copies' }
+          Write-Host "PASS: removed ten application-local copies in disposable diagnostic only."
+      - name: Verify actual frozen process with central runtime
+        env:
+          SPOTDESK_PROBE_CENTRAL_MSVC: '1'
+        run: python -m tools.check_desktop_bundle
+      - name: Record limits
+        run: echo "Diagnostic only; no installer, clean physical machine, license approval or binary distribution."
