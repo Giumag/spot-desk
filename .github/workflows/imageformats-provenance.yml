@@ -130,7 +130,7 @@ jobs:
                   package = entry.findtext("Name", "")
                   archives = [a.strip() for a in entry.findtext("DownloadableArchives", "").split(",")]
                   candidates = [a for a in archives if a.endswith(".7z") and "qtimageformats" in a.lower()]
-                  if candidates and abi in package and "src" not in package and "doc" not in package:
+                  if candidates and package == f"qt.qt6.6121.addons.qtimageformats.{abi}":
                       selected.append((entry, candidates))
               if len(selected) != 1:
                   print("Candidate package names:", [e.findtext("Name") for e in entries if "imageformats" in e.findtext("Name", "").lower()], flush=True)
