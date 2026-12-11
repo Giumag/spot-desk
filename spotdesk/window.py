@@ -1675,10 +1675,16 @@ def run(*, managed=False):
         from spotdesk.setup_dialog import SetupDialog
         from spotdesk.dependency_runtime import activate
 
+        app.setQuitOnLastWindowClosed(False)
         setup = SetupDialog(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation), language)
         if setup.exec() != QDialog.DialogCode.Accepted:
             return 0
-        activate(setup.path)
+        try:
+            activate(setup.path)
+        except (OSError, ValueError, KeyError):
+            QMessageBox.critical(None, "SpotDesk", translator(language)("Local dependencies failed verification. Restart SpotDesk to repair setup."))
+            return 1
+        app.setQuitOnLastWindowClosed(True)
     window = MainWindow(state, language=language)
     window.show()
     return app.exec()

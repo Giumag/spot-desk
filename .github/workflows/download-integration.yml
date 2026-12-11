@@ -5,6 +5,11 @@ on:
   pull_request:
     paths:
       - 'spotdesk/download_probe.py'
+      - 'spotdesk/dependency_*.py'
+      - 'spotdesk/setup_dialog.py'
+      - 'spotdesk/__main__.py'
+      - 'tools/check_managed_setup.py'
+      - 'tests/test_dependency*.py'
       - 'tools/check_download.py'
       - 'tools/playlist_gui_fixture.py'
       - 'tests/test_download_probe.py'
@@ -30,6 +35,11 @@ on:
       - 'tools/check_playlist_gui.py'
       - 'tools/playlist_gui_fixture.py'
       - 'spotdesk/download_probe.py'
+      - 'spotdesk/dependency_*.py'
+      - 'spotdesk/setup_dialog.py'
+      - 'spotdesk/__main__.py'
+      - 'tools/check_managed_setup.py'
+      - 'tests/test_dependency*.py'
       - 'spotdesk/audio.py'
       - 'spotdesk/download_process.py'
       - 'spotdesk/window.py'
@@ -82,25 +92,10 @@ jobs:
       - run: python -m pip check
       - name: Verify native curl security floor
         run: python tools/check_curl_runtime.py
-      - name: Validate pinned Deno candidate before execution
-        run: python -m tools.check_deno_candidate
-      - name: FFmpeg for Windows CI only
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
-            choco install ffmpeg --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-      - name: FFmpeg with Vorbis for macOS CI only
-        if: runner.os == 'macOS'
-        run: |
-          if ! brew list --versions ffmpeg-full; then
-            brew install ffmpeg-full
-          fi
-          bin="$(brew --prefix ffmpeg-full)/bin"
-          "$bin/ffmpeg" -hide_banner -encoders | grep -w libvorbis
-          echo "$bin" >> "$GITHUB_PATH"
+      - name: Verify first-run managed setup using exact native candidates
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m tools.check_managed_setup
       - name: Verify existing MP3 classification with synthetic audio
         run: python -m unittest discover -s tests -p test_duplicates.py -v
       - name: Verify non-destructive playlist planning with synthetic audio
@@ -127,9 +122,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -m tools.check_gui
-      - name: Download generated audio over loopback in each supported format
-        run: python -m tools.check_download
-      - name: Verify native GUI batch with real upstream loopback audio
+      - name: Verify managed runtime with real upstream loopback and GUI batch
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m tools.check_playlist_gui
+        run: python -m tools.check_managed_setup --audio
