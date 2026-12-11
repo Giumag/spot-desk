@@ -459,6 +459,7 @@ def check():
     check_track_activity(app)
     check_background(app)
     check_local_state(app, url)
+    check_italian(app, url)
     window.close()
     print("GUI flow checks passed (mocked network and download)")
 
@@ -937,6 +938,41 @@ def check_local_state(app, url):
         assert store().defaults() is None and other.audio_format.currentData() == "mp3"
         other.close()
     print("PASS: local defaults, context-safe personal presets and terminal history (isolated settings).")
+
+
+def check_italian(app, url):
+    from PySide6.QtCore import QSettings
+    from spotdesk.local_state import LocalState
+
+    with tempfile.TemporaryDirectory() as root:
+        state = LocalState(QSettings(str(Path(root) / "settings.ini"), QSettings.Format.IniFormat))
+        assert state.language() == "system"
+        window = MainWindow(state, language="it")
+        window.show()
+        assert window.preview_button.text() == "Anteprima"
+        assert window.link.accessibleName() == "Link Spotify"
+        assert window.authorized.text().startswith("Ho il permesso")
+        assert window.queue_status.text().startswith("Coda:")
+        assert window.audio_format.currentData() == "mp3"
+        assert window.bitrate.currentData() == "auto"
+        with patch.object(window._preview, "start"):
+            window.link.setText(url)
+            window.preview_button.click()
+            window._preview.finished.emit({"event": "error", "code": "metadata_failed"})
+        assert "metadati" in window.status.text() and "connessione" in window.status.text()
+        window.activity.start_single({"title": "Original title"})
+        window._finish_activity("completed")
+        assert window.activity.tracks.item(0).text() == "Brano 1: Original title — Completato"
+        assert state.history()[0]["counts"]["Completed"] == 1
+        assert state.history()[0]["outcome"] == "completed"
+        with patch("spotdesk.window.QInputDialog.getItem", return_value=("English", True)):
+            window._choose_language()
+        assert state.language() == "en"
+        window.close()
+        other = MainWindow(state, language=state.language())
+        assert other.preview_button.text() == "Preview"
+        other.close()
+    print("PASS: Italian controls, metadata errors, stable history tokens and language preference.")
 
 
 if __name__ == "__main__":
