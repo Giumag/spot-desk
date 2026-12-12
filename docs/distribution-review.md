@@ -1161,3 +1161,90 @@ path modification is not a security sandbox. No upgrade or interrupted-install
 recovery, shell registration, complete application notices, or automatic runtime
 provisioning is implemented yet. No public binary is authorized. The native
 workflow verifies the actual installed application without uploading a binary.
+
+
+### Windows shell integration, recovery and macOS DMG (11 December 2026)
+
+- PR #50 merged at edb3ef4d9f2f81e97b8454789712d967d80e6344.
+  Build-specific SHA-256 ownership manifest; exclusive reads before removal.
+  Native [48865503336](https://github.com/Giumag/spot-desk/actions/runs/48865503336)
+  passed modified/locked/tampered file refusal and missing-file retry, with
+  5 installer and 9 staging tests. Foundation 48865503511 and postmerge
+  48866181815 passed.
+- PR #51 merged at 17d4a16f4c6147391e8385937b9daf619a0bc3d0.
+  Native DMG [48865809438](https://github.com/Giumag/spot-desk/actions/runs/48865809438)
+  and synchronized [48866376139](https://github.com/Giumag/spot-desk/actions/runs/48866376139)
+  passed. The synchronized job 150273628816 produced 69,905,331 bytes,
+  SHA-256 f27ea6deddc362e4bcfb6b33951e169a8e1467f9751ce409e67c828f6a8b1b08.
+  Native HFS+/UDZO image, mount/copy exact inventory, ARM64 executable,
+  valid local signature, retained Qt formats and guarded worker IPC.
+  Foundation 48866376197 passed. Not notarized; no real Applications
+  directory used, no binary uploaded.
+- PR #52 merged at 108c8aa5447a1b73dbbb3df4f664208de7a13e60.
+  Foundation 48868114717 passed (210 total, 190 executed, 20 skipped).
+  Native installer [48868114681](https://github.com/Giumag/spot-desk/actions/runs/48868114681),
+  job 150276874373, passed six installer and nine staging tests and actual
+  frozen install/uninstall. Candidate 72,438,430 bytes, SHA-256
+  51793fb1efd099e42acb47348dcfd7d42cc1117572ce9ce7f3f9e263cd432fb6;
+  uninstaller SHA-256
+  a4f2ec4621d0feb02b3f37868400b584223d7fe074477d5db669c2f80bf12657.
+  All 1,331 payload entries verified. Current-user Start Menu target and
+  Apps & Features registration confirmed; existing shortcut, empty key,
+  foreign/changed registry values, changed shortcut, redirected tree,
+  modified/locked files and tampered marker refused without deletion.
+  The actual uninstaller recovered a modeled partial payload with intact
+  recovery metadata and no shell entries. Initial Foundation 48867587593
+  failed on a malformed generator edit, corrected at
+  fdd45e3542585c7a1f8c93787ef357651df217fb; corrected native and Foundation
+  both passed. Postmerge Foundation 48908461120 passed.
+
+The Windows candidate uses manual uninstall/reinstall, not an automatic
+updater. Interrupted writes, incomplete shell registration, unknown files
+and same-account races still require conservative manual inspection.
+No automated MSVC installation, no minimum-runtime proof, no physical
+standard-user Windows 10/11 acceptance, no Gatekeeper bypass or public release.
+
+### FFmpeg macOS vendor source correlation (11 December 2026)
+
+- [48866060519](https://github.com/Giumag/spot-desk/actions/runs/48866060519),
+  job 150269548933, commit 1f1bee4ab68eed57078be66764fac02f30093804:
+  vendor build-script commit 78d7b7d9ff77fe8442c727636c0386a8a23b6adf;
+  recursive tree JSON SHA-256
+  b85349dbf19317796a967eafc3787a2123319516ff248ef5750549ad19b18484.
+  47 selected source blobs (137,676 bytes) verified by Git blob SHA.
+  build.sh SHA-256 b896995bbb3f06d67974b70f80026ade773efd8ce18c84b796ca8ee3a43e1f4d;
+  script/build-ffmpeg.sh dfb6a52b78b7c71990a2493d755ac55d18e494f4c8ebea3d8728c0c9870d30c9.
+  script/build-x264.sh fetches a mutable master archive, not an immutable
+  revision; no corresponding-source assertion.
+- [48867915851](https://github.com/Giumag/spot-desk/actions/runs/48867915851),
+  job 150276172859, commit 988f885fd38cebe425652118a27b5470f405039a:
+  all 36 extensionless version blobs verified; exact pinned macOS FFmpeg
+  ZIP and binary SHA-256 verified without execution. Recipe declares
+  FreeType 2.13.0 (blob a3ebb9f516ec7a2a31cd5ab85409fbef63bc6935),
+  OpenSSL 3.6.5, LAME 4.0, Opus 1.6.1 and libvorbis 1.3.7 among others.
+  Prior actual binary configuration in job 149912605308 explicitly enables
+  libfreetype and libx264. The recipe builds static FreeType 2.13.0;
+  CVE-2025-27363 affects this version:
+  https://nvd.nist.gov/vuln/detail/CVE-2025-27363 .
+  No verified backport or exact linked-code proof. Treat as an additional
+  release gate, not evidence of exploitation by normal audio operations.
+  Read-only binary string inspection did not establish exact x264 revision.
+  Do not repeat the same string inspection.
+- Evaluate a source-pinned, local-only audio candidate on native ARM64,
+  branch probe/m16-ffmpeg-audio-arm64, commit
+  5af5d4aee0405a465b9f865f1bdf5165734717b4, run
+  [48908701084](https://github.com/Giumag/spot-desk/actions/runs/48908701084)
+  pending at this writing. FFmpeg 9.1, LAME 4.1, libogg 1.3.6,
+  libvorbis 1.3.7 and Opus 1.6.1, exact source archives with SHA-256,
+  no auto-detected dependencies, network protocols, FreeType or x264.
+  Source digest references: https://github.com/homebrew-ffmpeg/homebrew-ffmpeg/blob/master/Formula/ffmpeg.rb ,
+  https://fossies.org/linux/misc/lame-4.1.tar.gz/ ,
+  https://xiph.org/downloads/ and https://www.opus-codec.org/downloads/ .
+  Third-party FFmpeg/LAME hash references are not publisher signature
+  verification. This is a feasibility probe, not an adopted dependency,
+  complete corresponding-source package, security clearance, or claim of
+  support for all providers. Test WebM/M4A inputs and native Windows toolchain
+  separately before considering managed integration.
+
+All binary release gates remain open. No user system runtime changes,
+public binary publication or live-provider trial authorized.
