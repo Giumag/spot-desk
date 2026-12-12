@@ -309,3 +309,65 @@ Still require exact byte comparison against the signed nested source
 archive, inspection of distributor patch targets and relevant headers.
 The manifest generator itself must be read, not executed. No general
 license clearance or new native build follows from this review.
+
+## Exact GCC and manifest terms — targeted verification PASS
+
+[Run 48965817930](https://github.com/Giumag/spot-desk/actions/runs/48965817930),
+job 150605240624, commit d5c4ca9be19f62fc06aea5466256e7583fceeac2:
+five reviewed upstream Git blobs matched byte-for-byte in the exact signed
+MSYS2 nested GCC archive, including explicit GCC Runtime Library Exception
+3.1 text. Source SHA256 values:
+
+| Source | SHA256 |
+| --- | --- |
+| libgcc/config/i386/cygwin.S | `dcfa7bf32b80b874c74db182e57f79e3e2bb29fb0ac0e080ae6063ea910c7123` |
+| libgcc/config/i386/cygming-crtend.c | `3f94421847d09ef9bb3ea0836dfd542b7e74c65b53f75c8238a1b650a7a510b5` |
+| libgcc/config/i386/cygming-crtbegin.c | `1cc4372b67a2bf0990f84d36e7878fcb7e5cfcf21f111277ba7bc07383caa1f0` |
+| libgcc/config/i386/cpuinfo.c | `6be9a1064607e3582556691ae7e31eeb5ace02f04eade2dead51b622c067d8dc` |
+| libgcc/libgcc2.c | `83e1247be3f78dd8c70d32c4df95f04161c0f47838cf62be8cdb5b9eb2f06c34` |
+
+All 16 distributor patch files were enumerated with hashes and target paths.
+None directly modifies these five primary files; compiler configuration
+and generated/header effects are not excluded. Preserve the signed source
+package and patches. The exact manifest generator genrc.py (SHA256
+f2bfbcd92ab28d8671dda5a1485aae150ce5d5faf4395a6a4462cacd2a6fb60a) was read,
+not executed. It emits a standard XML application manifest and RC wrapper.
+The signed PKGBUILD declares public domain, but genrc.py itself has no
+explicit license header; do not claim independent author dedication.
+The initial run 48965799373 failed on module import, fixed by using
+python -m tools.check_ffmpeg_runtime_terms. No native build or artifact.
+
+## Notice delivery design and codec review
+
+FFmpeg n9.1 LICENSE.md explicitly documents GPLv3 with the configured flags,
+and the IJG attribution/modification notice for libjpeg-derived source files.
+Keep the IJG notice conservatively (even if a specific object is not in an
+observed map); confirm exact final linked files and changes. Xiph Ogg 1.3.6,
+Vorbis 1.3.7 and Opus 1.6.1 upstream COPYING files use BSD-style terms; keep
+their full texts, attribution and Opus patent-license references. LAME 4.1
+exact archive LICENSE and COPYING must be read, not inferred from older tags.
+
+The current diagnostic check_ffmpeg_managed.py produces only two binary
+members. The production dependency_install.py verifies ZIP safety and
+extracts only pinned executable members; it deletes the downloaded ZIP.
+Generation validation intentionally rejects unexpected entries. Merely
+adding notices to the managed ZIP would not retain them on the user's
+machine. Plan: include a complete FFmpeg notice set and corresponding
+source directions both in eventual standalone binary ZIPs and in the
+application's own distributed notice materials, visible after installation.
+No change to the secure managed generation contract just for license text.
+Use exact final artifact source links and hashes, not the temporary CI ZIP.
+The source archive must remain accessible with the binary release.
+
+Deno 2.9.9 exact upstream commit 2dd4b99cebf52880ce1a8549fb4bdb2b5850335f:
+Cargo.lock blob c5134ae211e89d661acd3d2f5fa107259a4e88b0 has 1128
+package records, not an actual linked SBOM. It includes v8 158.0.0
+(deno_v8 0.6.0), ring 0.17.14, rustls 0.23.48, aws-lc-sys 0.40.0
+and 0.47.0, libsqlite3-sys 0.38.2, libz-sys 1.1.20, openssl-sys 0.9.118,
+libffi-sys 4.2.2, brotli 9.1.3, zstd-sys 2.2.0+zstd.1.6.0. These are
+candidate transitive dependencies only. Continue direct vendor download
+with consent, not SpotDesk redistribution or mirroring. Keep MIT notice
+and official release/source directions; review actual upstream binary
+third-party notices and advisories separately. Do not equate lockfile
+presence with incorporation or infer a GPL obligation for separate MIT
+vendor software merely from its use as a child process.
