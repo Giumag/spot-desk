@@ -187,7 +187,7 @@ Re-read the actual linker evidence in run 48958802883 (not a new build).
 Both binaries selected eight libgcc members: _chkstk_ms.o, _ctors.o,
 _divdi3.o, _divmoddi4.o, _moddi3.o, _popcountsi2.o, _udivdi3.o, cpuinfo.o,
 plus crtbegin.o and crtend.o. Also crt2.o, default-manifest.o, 12 libmingw32
-members, 38 libmingwex members, nine libucrt_extra members in libmsvcrt.a,
+members, 40 libmingwex members, nine libucrt_extra members in libmsvcrt.a,
 nine libwinpthread members and generated import-library members.
 GCC Runtime Library Exception 3.1 applies only where the source states it
 and its conditions are met (https://www.gnu.org/licenses/gcc-exception-3.1-faq.html).
@@ -269,3 +269,43 @@ application native and Deno attribution/security review. No exploratory
 native build or repeated source/signature run is needed merely to record
 this result. A final same-artifact native/frozen validation is mandatory
 only when actual distribution assets can be retained and paired.
+
+## Selected member source follow-up
+
+At the exact MinGW commit above, reviewed the primary source candidates
+for the selected CRT, libmingw32, libmingwex and libucrt_extra objects.
+Source mapping comes from mingw-w64-crt/Makefile.am and the existing link
+maps, not a new binary build. Explicit public-domain declarations cover
+the selected math candidates (math/x86/ldexp.c, math/ldexpf.c,
+math/x86/scalbn.S, math/sincos.c, math/sincosf.c), SSP files and nine UCRT
+compatibility sources. No Cephes provenance was apparent in those five
+math source files; included headers and generated code still require
+review. The two strtof source candidates were both examined.
+The gdtoa family carries Lucent/David M. Gay notices. mingw_pformat.c
+includes Keith Marshall and Lucent terms; mingw_sformat.c is ZPL, and
+printf wrappers contain Keith Marshall terms. Four candidates have no
+specific license header: crt/cinitexe.c, misc/mkstemp.c,
+stdio/mingw_sscanf.c, stdio/mingw_vsscanf.c. General COPYING declares ZPL
+unless otherwise marked; retain it and resolve provenance rather than
+inventing file-level declarations. Include exact DISCLAIMER.PD and
+individual attribution text in the eventual notice inventory.
+
+GCC upstream tag releases/gcc-16.2.0 in gcc-mirror/gcc gives these primary
+source candidates for all eight selected archive members and two startup
+objects (Git blob SHA-1, not archive SHA256):
+
+| Source | Blob | Member mapping |
+| --- | --- | --- |
+| libgcc/libgcc2.c | 2d4434c6fd5ad92878fe8de550fc6ff2d4a11d1c | _ctors, _divdi3, _divmoddi4, _moddi3, _popcountsi2, _udivdi3 |
+| libgcc/config/i386/cygwin.S | d96578bdc45de270be6c894802a68fd7a5127721 | _chkstk_ms |
+| libgcc/config/i386/cpuinfo.c | 1af0cfb3eefe265b9d6df30c4d909779b72936f6 | cpuinfo |
+| libgcc/config/i386/cygming-crtbegin.c | 8435a125817fc6e174cde70bc7d99d373e0c6e93 | crtbegin |
+| libgcc/config/i386/cygming-crtend.c | 3dfae1eb7e425f45327907d8035e8f43d006eafb | crtend |
+
+All five upstream primary files explicitly declare GPL-3.0-or-later
+with GCC Runtime Library Exception 3.1. libgcc/config/i386/t-cygming
+and libgcc/Makefile.in corroborate the startup and libgcc2 build rules.
+Still require exact byte comparison against the signed nested source
+archive, inspection of distributor patch targets and relevant headers.
+The manifest generator itself must be read, not executed. No general
+license clearance or new native build follows from this review.
