@@ -1,0 +1,62 @@
+name: Source-pinned native FFmpeg HLS candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', '.github/workflows/ffmpeg-audio-network.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m16-ffmpeg-audio-network
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            architecture: x64
+            lock: requirements-build-windows-x64.lock
+          - runner: macos-15
+            architecture: arm64
+            lock: requirements-build-macos-arm64.lock
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: ${{ matrix.architecture }}
+      - name: Install exact development inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r ${{ matrix.lock }}
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - name: Prepare disposable UCRT64 build toolchain
+        if: runner.os == 'Windows'
+        id: msys
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          cache: false
+          install: >-
+            make
+            diffutils
+            openssl
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-nasm
+      - name: Compile exact source archives and verify local audio, HLS and TLS
+        env:
+          SPOTDESK_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
+        run: python -m tools.probe_ffmpeg_audio
+      - name: Distribution gate
+        run: echo "Diagnostic only; no binary upload, no dependency pin change, no live providers, no release."

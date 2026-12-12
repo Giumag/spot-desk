@@ -1,4 +1,4 @@
-"""Build a source-pinned, local-only native FFmpeg capability candidate in CI.
+"""Build a source-pinned, native FFmpeg with bounded HLS and system TLS capability candidate in CI.
 
 No release, binary upload, provider trial or managed dependency change.
 """
@@ -176,7 +176,8 @@ def check_pe_imports(path):
         "msvcrt.dll", "advapi32.dll", "bcrypt.dll", "crypt32.dll",
         "user32.dll", "gdi32.dll", "shell32.dll", "ole32.dll",
         "oleaut32.dll", "uuid.dll", "ws2_32.dll", "winmm.dll",
-        "version.dll", "psapi.dll", "secur32.dll", "shlwapi.dll",
+        "version.dll", "psapi.dll", "secur32.dll", "shlwapi.dll", "ncrypt.dll",
+        "iphlpapi.dll",
     }
     pe = pefile.PE(str(path), fast_load=True)
     try:
@@ -303,14 +304,15 @@ def main():
             "--pkg-config=" + pkg_config, "--pkg-config-flags=--static",
             "--extra-cflags=" + env["CPPFLAGS"] + " " + env["CFLAGS"],
             "--extra-ldflags=" + env["LDFLAGS"],
-            "--disable-autodetect", "--disable-network", "--disable-shared",
+            "--disable-autodetect", "--enable-network", "--disable-shared",
             "--enable-static", "--disable-everything", "--disable-doc",
             "--disable-debug", "--disable-ffplay", "--disable-avdevice",
             "--enable-gpl", "--enable-version3",
             "--enable-libmp3lame", "--enable-libvorbis", "--enable-libopus",
-            "--enable-protocol=file,pipe",
-            "--enable-demuxer=aac,ac3,aiff,asf,flac,matroska,mov,mp3,ogg,wav,image2",
-            "--enable-muxer=adts,flac,ipod,mp4,mp3,ogg,opus,wav,webm,matroska,null,image2",
+            "--enable-protocol=file,pipe,http,https,tcp,tls,httpproxy,crypto",
+            "--enable-demuxer=aac,ac3,aiff,asf,flac,matroska,mov,mp3,ogg,wav,image2,hls,mpegts",
+            "--enable-muxer=adts,flac,ipod,mp4,mp3,ogg,opus,wav,webm,matroska,null,image2,mpegts",
+            "--enable-bsf=aac_adtstoasc",
             "--enable-decoder=aac,aac_latm,ac3,alac,flac,mp3,mp3float,opus,vorbis,wmav1,wmav2,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,mjpeg,png,wrapped_avframe",
             "--enable-encoder=aac,flac,libmp3lame,libvorbis,libopus,pcm_s16le,mjpeg",
             "--enable-parser=aac,aac_latm,ac3,flac,mpegaudio,opus,vorbis,mjpeg,png",
@@ -319,7 +321,18 @@ def main():
             "--enable-avdevice", "--enable-indev=lavfi",
         ]
         if windows:
-            args += ["--target-os=mingw32", "--arch=x86_64"]
+            args += ["--target-os=mingw32", "--arch=x86_64", "--enable-schannel"]
+            openssl = msys / "usr/bin/openssl.exe"
+        else:
+            args += ["--enable-securetransport"]
+            openssl = Path("/usr/bin/openssl")
+        # Generate a disposable, deliberately untrusted loopback TLS certificate.
+        # Never change an OS trust store or turn verification off.
+        cert = root / "localhost.pem"
+        key = root / "localhost-key.pem"
+        run([str(openssl), "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-days", "1", "-subj", "/CN=localhost",
+             "-keyout", str(key), "-out", str(cert)], root, env, timeout=30)
         build_run(args, ffmpeg)
         targets = ["ffmpeg.exe", "ffprobe.exe"] if windows else ["ffmpeg", "ffprobe"]
         build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
@@ -348,14 +361,26 @@ def main():
                 digest = hashlib.file_digest(file, "sha256").hexdigest()
             print("Candidate", name, path.stat().st_size, digest, flush=True)
         for option, banned in (("-filters", ("zmq", "azmq", "drawtext", "subtitles")),
-                               ("-protocols", ("http", "https", "tcp", "udp", "tls")),
+                               ("-protocols", ("udp", "rtmp", "ftp", "srt", "concat", "subfile")),
                                ("-encoders", ("libx264", "libx265"))):
             output = capture([str(executable(ffmpeg, "ffmpeg")), "-hide_banner", option], env)
             print(output, flush=True)
             for name in banned:
                 if re.search(r"\b" + name + r"\b", output):
                     raise RuntimeError(f"Unexpected enabled component: {name}")
+        protocols = capture([str(executable(ffmpeg, "ffmpeg")), "-hide_banner", "-protocols"], env)
+        actual = {line.strip() for line in protocols.splitlines() if line.startswith("  ")}
+        expected = {"file", "pipe", "http", "https", "tcp", "tls", "httpproxy", "crypto"}
+        if actual != expected:
+            raise RuntimeError(f"Unexpected protocol surface: {actual}")
         env["PATH"] = os.pathsep.join((str(ffmpeg), runtime_path))
+        env["SPOTDESK_HLS_CERT"] = str(cert)
+        env["SPOTDESK_HLS_KEY"] = str(key)
+        for key_name in tuple(env):
+            if key_name.lower() in {"http_proxy", "https_proxy", "all_proxy", "no_proxy"}:
+                env.pop(key_name)
+        env["NO_PROXY"] = "127.0.0.1,localhost"
+        env["no_proxy"] = env["NO_PROXY"]
         if windows:
             os.environ["PATH"] = env["PATH"]
             os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"

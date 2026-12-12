@@ -1,10 +1,12 @@
-"""Synthetic, loopback-only HLS capability check for the network-free candidate."""
+"""Synthetic loopback HLS and default TLS rejection checks."""
 from collections import Counter
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import shutil
+import ssl
+import json
 import subprocess
 import tempfile
 import threading
@@ -26,6 +28,41 @@ class FixtureHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+class TLSFixtureServer(ThreadingHTTPServer):
+    def get_request(self):
+        connection, address = super().get_request()
+        self.attempts += 1
+        connection.settimeout(5)
+        try:
+            return self.context.wrap_socket(connection, server_side=True), address
+        except BaseException:
+            connection.close()
+            raise
+
+
+def check_tls_rejection(handler, ffmpeg):
+    with TLSFixtureServer(("127.0.0.1", 0), handler) as server:
+        server.requests = Counter()
+        server.attempts = 0
+        server.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server.context.load_cert_chain(os.environ["SPOTDESK_HLS_CERT"],
+                                       os.environ["SPOTDESK_HLS_KEY"])
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"https://localhost:{server.server_port}/audio.m3u8"
+            result = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", url,
+                                     "-map", "0:a:0", "-f", "null", "-"],
+                                    capture_output=True, text=True, timeout=20)
+            print("Expected default TLS rejection:", result.stderr, flush=True)
+            if result.returncode == 0 or server.attempts == 0 or server.requests:
+                raise RuntimeError("Default TLS did not reject untrusted peer before HTTP")
+            print("PASS: default system TLS rejects untrusted local certificate", flush=True)
+        finally:
+            server.shutdown()
+            thread.join(timeout=10)
 
 
 def main():
@@ -78,19 +115,33 @@ def main():
                 subprocess.run([ffmpeg, "-v", "error", "-xerror", "-f", "aac", "-i", str(output),
                                 "-map", "0:a:0", "-f", "null", "-"], check=True, timeout=30)
                 print("PASS: native yt-dlp HLS segment download and local AAC decode", flush=True)
-                previous = server.requests.copy()
-                result = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", url,
-                                         "-map", "0:a:0", "-f", "null", "-"],
-                                        capture_output=True, text=True, timeout=15)
-                print("Expected delegated input refusal:", result.stderr, flush=True)
-                if (result.returncode == 0 or "protocol not found" not in result.stderr.lower()
-                        or server.requests != previous):
-                    raise RuntimeError("Unexpected network-free FFmpeg behavior")
-                print("PASS: delegated HLS selection identified; network-free FFmpeg refuses HTTP before requests", flush=True)
+                server.requests.clear()
+                delegated = root / "delegated.m4a"
+                with YoutubeDL(params) as ydl:
+                    fd = fallback(ydl, ydl.params)
+                    success, _ = fd.download(str(delegated), dict(info, protocol="m3u8",
+                                                                  ext="m4a", acodec="aac"))
+                    if not success or not delegated.is_file():
+                        raise RuntimeError("Delegated HLS failed")
+                if set(server.requests) != {"/audio.m3u8", "/first.aac", "/second.aac"}:
+                    raise RuntimeError(f"Unexpected delegated requests: {server.requests}")
+                probe = shutil.which("ffprobe")
+                data = json.loads(subprocess.check_output(
+                    [probe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+                     "stream=codec_name,channels:format=duration", "-of", "json", str(delegated)],
+                    text=True, timeout=30))
+                stream = data["streams"][0]
+                if (stream["codec_name"] != "aac" or stream["channels"] != 2
+                        or not 3.9 <= float(data["format"]["duration"]) <= 4.3):
+                    raise RuntimeError(f"Unexpected delegated media: {data}")
+                subprocess.run([ffmpeg, "-v", "error", "-xerror", "-i", str(delegated),
+                                "-map", "0:a:0", "-f", "null", "-"], check=True, timeout=30)
+                print("PASS: upstream FFmpegFD HLS HTTP download and local AAC decode", flush=True)
             finally:
                 server.shutdown()
                 thread.join(timeout=10)
-        print("Scope: native downloader only, not a provider/extractor or full HLS postprocessor test.")
+        check_tls_rejection(handler, ffmpeg)
+        print("Scope: synthetic unencrypted HLS and negative TLS test only; no provider or positive trusted HTTPS test.")
 
 
 if __name__ == "__main__":
