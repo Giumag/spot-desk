@@ -1,0 +1,38 @@
+name: Retain application source candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths:
+      - '.github/workflows/application-source-candidate.yml'
+      - 'tools/retain_application_sources.py'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: consolidated-notice-review-only
+          run-id: 48975081593
+          github-token: ${{ github.token }}
+          path: review
+      - run: python -m tools.retain_application_sources review "$RUNNER_TEMP/application-source-candidate.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: application-source-candidate-review
+          path: ${{ runner.temp }}/application-source-candidate.zip
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
