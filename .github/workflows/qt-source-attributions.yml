@@ -33,7 +33,7 @@ jobs:
           run-id: 48844612652
           github-token: ${{ github.token }}
           path: qt-macos
-      - run: python -m tools.collect_qt_notice_evidence qt-windows qt-macos qt-notice-evidence
+      - run: python -m tools.collect_qt_notice_evidence qt-windows/qt-native-sbom-windows-x64 qt-macos/qt-native-sbom-macos-arm64 qt-notice-evidence
       - uses: actions/upload-artifact@v4
         with:
           name: qt-source-notice-evidence
