@@ -337,6 +337,31 @@ def main():
             configure.write_bytes(patched)
             print("FFmpeg configure patch SHA256:", hashlib.sha256(data).hexdigest(),
                   "->", hashlib.sha256(patched).hexdigest(), flush=True)
+            # SChannel also references UDP helpers inside tls_handshake.
+            # Compile the datagram-only block only when DTLS is configured,
+            # as already done for other DTLS-only code in the same file.
+            schannel = ffmpeg / "libavformat/tls_schannel.c"
+            data = schannel.read_bytes()
+            context = (
+                b"            if (s->is_dtls && !recv_addr_len) {\n"
+                b"                ff_udp_get_last_recv_addr(uc, &recv_addr, &recv_addr_len);\n"
+                b"\n"
+                b"                if (s->listen) {\n"
+                b"                    ret = ff_udp_set_remote_addr(uc, (struct sockaddr *)&recv_addr, recv_addr_len, 1);\n"
+                b"                    if (ret < 0) {\n"
+                b'                        av_log(h, AV_LOG_ERROR, "Failed connecting udp context\\n");\n'
+                b"                        goto fail;\n"
+                b"                    }\n"
+                b'                    av_log(h, AV_LOG_TRACE, "Set UDP remote addr on UDP socket, now \'connected\'\\n");\n'
+                b"                }\n"
+                b"            }\n"
+            )
+            if data.count(context) != 1:
+                raise RuntimeError("Unexpected SChannel UDP handshake context")
+            patched = data.replace(context, b"#if CONFIG_DTLS_PROTOCOL\n" + context + b"#endif\n", 1)
+            schannel.write_bytes(patched)
+            print("SChannel source patch SHA256:", hashlib.sha256(data).hexdigest(),
+                  "->", hashlib.sha256(patched).hexdigest(), flush=True)
             openssl = msys / "usr/bin/openssl.exe"
         else:
             args += ["--enable-securetransport"]
