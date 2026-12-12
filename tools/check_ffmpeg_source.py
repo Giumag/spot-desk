@@ -4,8 +4,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -198,6 +201,23 @@ def build_source_candidate(root, notice_paths):
     print("Temporary candidate only; nothing uploaded. No durable hosting or complete source claim.")
 
 
+
+def fetch_source_for_review(root, name, url, digest):
+    try:
+        return fetch_source(root, name, url, digest)
+    except urllib.error.URLError as error:
+        # The observed runner failure was a TLS EOF during the handshake,
+        # before creating an archive. Retry once with unchanged verification.
+        # Certificate errors, partial files and digest failures fail closed.
+        if (not isinstance(error.reason, ssl.SSLEOFError)
+                or (root / (name + ".archive")).exists()
+                or (root / name).exists()):
+            raise
+        print("Retrying source handshake EOF once:", name, flush=True)
+        time.sleep(2)
+        return fetch_source(root, name, url, digest)
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true" or not shutil.which("gpg"):
         raise RuntimeError("Disposable CI with GnuPG required")
@@ -227,7 +247,7 @@ def main():
             raise RuntimeError(f"Unexpected release key fingerprint: {primary}")
         notice_paths = []
         for name, url, sha in SOURCES:
-            path = fetch_source(root, name, url, sha)
+            path = fetch_source_for_review(root, name, url, sha)
             if name == "ffmpeg-9.1":
                 status = subprocess.check_output(
                     [*gpg, "--status-fd", "1", "--verify", str(sig), str(root / (name + ".archive"))],
