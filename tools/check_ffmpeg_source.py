@@ -1,11 +1,13 @@
 """Source-only evidence; never compile or publish a binary."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import urllib.request
+import zipfile
 
 from tools.probe_ffmpeg_audio import SOURCES, Redirects, approved, fetch_source
 
@@ -24,6 +26,85 @@ def fetch_small(url, path):
     with path.open("xb") as file:
         file.write(data)
     print("Source evidence", path.name, len(data), hashlib.sha256(data).hexdigest(), flush=True)
+
+
+# Exact successful recipes, not the current mutable branch or a new binary.
+RECIPES = {
+    "windows-x64": "665dae0b77478406da8093cf8f27c7486db36551",
+    "macos-arm64": "9f864a393c70097d26c32b6b4550c9923a782afa",
+}
+PATCH_INPUTS = {
+    "libvorbis-1.3.7/configure": "6ea0eb76f8c2996c59ed9a5b67d3215a610cd4bcda7a68c09c4f66b5ab82605b",
+    "ffmpeg-9.1/configure": "cef6d8a2bbe34a2752665187ac6853a33eb2981c4d253909af16c0fb0372ee63",
+    "ffmpeg-9.1/libavformat/tls_schannel.c": "a4f335af8726cee7463fc368a217fdff01687c6a879edde2372f39eb914cad54",
+}
+PATCH_RESULTS = {
+    "macos-arm64/libvorbis-1.3.7/configure": "fd233bc328b87307aea56f868da743f7100daa98e2771d6bb916b6817f57a3a2",
+    "windows-x64/ffmpeg-9.1/configure": "25738d0886b3e8b7a0c8db29bdc94fc5183b36b7ad442171c0636b0f2a782d52",
+    "windows-x64/ffmpeg-9.1/libavformat/tls_schannel.c": "ded62f16c864c00a2c77f85e12bebd9024b3a0f7383bbea09e6756b58f57c7bc",
+}
+
+
+def build_source_candidate(root, notice_paths):
+    """Assemble and re-read exact source bytes and build recipes, without upload."""
+    for name, digest in PATCH_INPUTS.items():
+        if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"Unexpected patch input: {name}")
+    entries = {}
+    for name, url, sha in SOURCES:
+        suffix = ".tar.xz" if url.endswith(".tar.xz") else ".tar.gz"
+        entries["sources/" + name + suffix] = root / (name + ".archive")
+    entries["signatures/ffmpeg-devel.asc"] = root / "ffmpeg-devel.asc"
+    entries["signatures/ffmpeg-9.1.tar.xz.asc"] = root / "ffmpeg-9.1.tar.xz.asc"
+    for notice in notice_paths:
+        entries["notices/" + notice.relative_to(root).as_posix()] = notice
+    for target, commit in RECIPES.items():
+        recipe = root / (target + "-recipe.tar")
+        # Full public tracked repository snapshot contains the exact build
+        # and patch scripts, workflows, tests, lockfiles and MIT notice.
+        subprocess.run(["git", "archive", "--format=tar", "--output=" + str(recipe), commit],
+                       check=True, timeout=60)
+        import tarfile
+        with tarfile.open(recipe, "r:") as tar:
+            names = set(tar.getnames())
+            if not {"tools/probe_ffmpeg_audio.py", "tools/check_hls_candidate.py",
+                    ".github/workflows/ffmpeg-audio-network.yml", "LICENSE"} <= names:
+                raise RuntimeError(f"Incomplete recipe snapshot: {target}")
+        entries["recipes/" + recipe.name] = recipe
+    manifest = {
+        "scope": "FFmpeg five-source and build-recipe candidate only; not distribution clearance",
+        "recipes": RECIPES,
+        "patch_input_sha256": PATCH_INPUTS,
+        "observed_patched_sha256": PATCH_RESULTS,
+        "source_origins": [{"name": n, "url": u, "sha256": s} for n, u, s in SOURCES],
+        "open": ["exact Windows linked runtime attribution and notices",
+                 "durable equivalent access next to eventual binaries",
+                 "positive trusted HTTPS and full managed integration",
+                 "complete application and Deno corresponding source"],
+        "files": {},
+    }
+    output = root / "ffmpeg-source-candidate.zip"
+    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_STORED) as archive:
+        for name, path in sorted(entries.items()):
+            data = path.read_bytes()
+            manifest["files"][name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            archive.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), data)
+        archive.writestr(zipfile.ZipInfo("manifest.json", (1980, 1, 1, 0, 0, 0)),
+                         json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    with zipfile.ZipFile(output) as archive:
+        if archive.testzip() is not None or len(archive.namelist()) != len(entries) + 1:
+            raise RuntimeError("Source candidate ZIP integrity failure")
+        reread = json.loads(archive.read("manifest.json"))
+        if reread != manifest or set(archive.namelist()) != set(entries) | {"manifest.json"}:
+            raise RuntimeError("Unexpected source manifest")
+        for name, expected in manifest["files"].items():
+            data = archive.read(name)
+            if len(data) != expected["size"] or hashlib.sha256(data).hexdigest() != expected["sha256"]:
+                raise RuntimeError(f"Source candidate entry mismatch: {name}")
+    print("SOURCE CANDIDATE MANIFEST", json.dumps(manifest, sort_keys=True), flush=True)
+    print("PASS: source-only ZIP round-trip", output.stat().st_size,
+          hashlib.sha256(output.read_bytes()).hexdigest(), flush=True)
+    print("Temporary candidate only; nothing uploaded. No durable hosting or complete source claim.")
 
 
 def main():
@@ -53,6 +134,7 @@ def main():
                 pending = False
         if primary != [FINGERPRINT]:
             raise RuntimeError(f"Unexpected release key fingerprint: {primary}")
+        notice_paths = []
         for name, url, sha in SOURCES:
             path = fetch_source(root, name, url, sha)
             if name == "ffmpeg-9.1":
@@ -70,9 +152,11 @@ def main():
                                                            "NOTICE", "PATENTS", "COPYRIGHT")))
             if not notices:
                 raise RuntimeError(f"No top-level license files for {name}")
+            notice_paths.extend(notices)
             for notice in notices:
                 print("LICENSE FILE", name, notice.name, notice.stat().st_size,
                       hashlib.sha256(notice.read_bytes()).hexdigest(), flush=True)
+        build_source_candidate(root, notice_paths)
         print("PASS: source archives and top-level license inventory; not full license clearance.")
         print("PQ signature, other publisher signatures, linked toolchain and durable source distribution remain open.")
 
