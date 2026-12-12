@@ -60,8 +60,10 @@ def capture(app, root, output, language, size):
         assert not pixmap.isNull() and pixmap.save(str(path), "PNG"), name
         image = QImage(str(path))
         assert not image.isNull() and image.size() == pixmap.size(), name
-        samples = [image.pixel(x, y) for x in range(0, image.width(), 13)
-                   for y in range(0, image.height(), 13)]
+        # Small menus have sparse text. A 13px lattice can miss every glyph.
+        step = 2 if min(image.width(), image.height()) < 220 else 13
+        samples = [image.pixel(x, y) for x in range(0, image.width(), step)
+                   for y in range(0, image.height(), step)]
         assert len(set(samples)) > 4, f"Apparently blank screenshot: {name}"
         dark_fraction = sum(QColor.fromRgba(pixel).lightness() < 128 for pixel in samples) / len(samples)
         if app.styleHints().colorScheme() == Qt.ColorScheme.Dark:
@@ -232,6 +234,10 @@ def capture(app, root, output, language, size):
             shot("12-activity-running")
             window.activity.details.setChecked(True)
             shot("13-activity-details")
+            assert window.activity.log.isHidden()
+            window.activity.log_toggle.setChecked(True)
+            shot("13b-activity-log")
+            window.activity.log_toggle.setChecked(False)
             window.cancel_button.click()
             window._download.finished.emit(dict(event="cancelled"))
             assert window._queue.paused and window._download is None

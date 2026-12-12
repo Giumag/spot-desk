@@ -11,6 +11,7 @@ MODERN_STYLE = """
 QMainWindow, QDialog { background: palette(window); }
 QLabel[visualRole="heading"] { font-size: 19px; font-weight: 600; }
 QLabel[visualRole="brand"] { font-size: 16px; font-weight: 600; }
+QLabel[visualRole="section"] { font-size: 14px; font-weight: 600; }
 QLabel[visualRole="muted"] { color: palette(placeholder-text); }
 QPushButton, QLineEdit, QComboBox {
     border: 1px solid palette(mid);
@@ -106,7 +107,8 @@ QProgressBar {
     background: palette(alternate-base); text-align: center;
 }
 QProgressBar::chunk { background: palette(highlight); border-radius: 5px; }
-QWidget#downloadSettings {
+QListWidget::item { padding: 5px 8px; }
+QWidget#downloadSettings, QWidget#sectionCard {
     border: 1px solid palette(mid); border-radius: 12px; background: palette(base);
 }
 QLabel#emptyPreview {

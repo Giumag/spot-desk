@@ -301,6 +301,8 @@ class MainWindow(QMainWindow):
 
         activity_page = QWidget()
         activity_layout = QVBoxLayout(activity_page)
+        activity_layout.setContentsMargins(0, 6, 0, 0)
+        activity_layout.setSpacing(10)
         self.activity_scroll = QScrollArea()
         self.activity_scroll.setWidgetResizable(True)
         self.activity_scroll.setWidget(activity_page)
@@ -308,6 +310,8 @@ class MainWindow(QMainWindow):
 
         settings_page = QWidget()
         settings_layout = QVBoxLayout(settings_page)
+        settings_layout.setContentsMargins(0, 6, 0, 0)
+        settings_layout.setSpacing(10)
         self.settings_scroll = QScrollArea()
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setWidget(settings_page)
@@ -320,8 +324,8 @@ class MainWindow(QMainWindow):
         heading_row = QHBoxLayout()
         heading_row.setSpacing(12)
         heading_row.addWidget(heading)
-        heading_row.addStretch(1)
-        heading_row.addWidget(intro, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        intro.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        heading_row.addWidget(intro, 1)
         download_layout.addLayout(heading_row)
         row = QHBoxLayout()
         self.link = QLineEdit()
@@ -425,10 +429,11 @@ class MainWindow(QMainWindow):
         self.options_panel = QDialog(self)
         self.options_panel.setWindowTitle(self._tr("Download options"))
         self.options_panel.setModal(False)
-        self.options_panel.setMinimumWidth(420)
+        self.options_panel.setMinimumWidth(380)
         options_layout = QVBoxLayout(self.options_panel)
-        options_layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-        options_layout.setSpacing(8)
+        options_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        options_layout.setContentsMargins(16, 16, 16, 16)
+        options_layout.setSpacing(10)
         explanation = QLabel(self._tr("Changes apply immediately to the next download."))
         explanation.setWordWrap(True)
         options_layout.addWidget(explanation)
@@ -504,6 +509,7 @@ class MainWindow(QMainWindow):
         self.advanced_options.hide()
         options_layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
+        self.advanced_toggle.toggled.connect(lambda _: self.options_panel.adjustSize())
         self.options_close = QPushButton(self._tr("Close"))
         self.options_close.setAutoDefault(False)
         self.options_close.clicked.connect(self.options_panel.accept)
@@ -598,16 +604,14 @@ class MainWindow(QMainWindow):
         self.elapsed.hide()
         outer.addWidget(self.elapsed)
         self.tabs.currentChanged.connect(self._download_tab_changed)
-        current_group = QGroupBox(self._tr("Current or last audio activity"))
-        current_layout = QVBoxLayout(current_group)
+        current_group, current_layout = self._section_card("Current or last audio activity")
         self.empty_activity = QLabel(self._tr("No audio operation yet. Start a download from Download."))
         self.empty_activity.setWordWrap(True)
         current_layout.addWidget(self.empty_activity)
         self.activity = ActivityPanel(self, language=self._language)
         current_layout.addWidget(self.activity)
         activity_layout.addWidget(current_group)
-        queue_group = QGroupBox(self._tr("Queue"))
-        queue_layout = QVBoxLayout(queue_group)
+        queue_group, queue_layout = self._section_card("Queue")
         queue_row = QHBoxLayout()
         self.queue_start_button = QPushButton(self._tr("Start / resume queue"))
         self.queue_clear_button = QPushButton(self._tr("Clear waiting jobs"))
@@ -630,10 +634,11 @@ class MainWindow(QMainWindow):
         retry_row.addWidget(self.playlist_retry_button)
         retry_row.addStretch(1)
         queue_layout.addLayout(retry_row)
-        activity_layout.insertWidget(0, queue_group)
+        activity_layout.addWidget(queue_group)
         if self._local_state is not None:
-            history_group = QGroupBox(self._tr("History"))
-            history_layout = QHBoxLayout(history_group)
+            history_group, history_content = self._section_card("History")
+            history_layout = QHBoxLayout()
+            history_content.addLayout(history_layout)
             for label, handler in (("View local history…", self._show_history),
                                    ("Clear local history…", self._clear_history)):
                 button = QPushButton(self._tr(label))
@@ -646,6 +651,7 @@ class MainWindow(QMainWindow):
         if self._local_state is not None:
             settings_note = QLabel(self._tr("Configure the next download in Download. Save those settings here to reuse them."))
             settings_note.setWordWrap(True)
+            settings_note.setProperty("visualRole", "muted")
             settings_layout.addWidget(settings_note)
             for title, items in (
                 ("Defaults", (("Save current settings as defaults", self._save_defaults),
@@ -655,21 +661,23 @@ class MainWindow(QMainWindow):
                                       ("Remove personal preset…", self._remove_personal_preset))),
                 ("General", (("Language…", self._choose_language),)),
             ):
-                group = QGroupBox(self._tr(title))
-                group_layout = QHBoxLayout(group)
+                group, content = self._section_card(title)
+                group_layout = QHBoxLayout()
+                content.addLayout(group_layout)
                 for label, handler in items:
                     button = QPushButton(self._tr(label))
                     button.clicked.connect(handler)
                     group_layout.addWidget(button)
                 group_layout.addStretch(1)
                 settings_layout.addWidget(group)
-        updates_group = QGroupBox(self._tr("Updates"))
-        updates_layout = QVBoxLayout(updates_group)
-        updates_layout.addWidget(QLabel(self._tr("Version: {version}", version=__version__)))
+        updates_group, updates_layout = self._section_card("Updates")
+        updates_row = QHBoxLayout()
+        updates_row.addWidget(QLabel(self._tr("Version: {version}", version=__version__)), 1)
         update_button = QPushButton(self._update_action.text())
         update_button.clicked.connect(self._update_action.trigger)
         self._update_action.changed.connect(lambda: update_button.setEnabled(self._update_action.isEnabled()))
-        updates_layout.addWidget(update_button, 0, Qt.AlignmentFlag.AlignLeft)
+        updates_row.addWidget(update_button)
+        updates_layout.addLayout(updates_row)
         settings_layout.addWidget(updates_group)
         settings_layout.addStretch(1)
         self.enqueue_button.clicked.connect(self._enqueue_selection)
@@ -732,12 +740,27 @@ class MainWindow(QMainWindow):
             self._install_compact_menu()
         self._refresh()
 
+    def _section_card(self, title):
+        card = QWidget()
+        card.setObjectName("sectionCard")
+        content = QVBoxLayout(card)
+        content.setContentsMargins(12, 10, 12, 10)
+        content.setSpacing(8)
+        heading = QLabel(self._tr(title))
+        heading.setProperty("visualRole", "section")
+        content.addWidget(heading)
+        return card, content
+
     def _install_compact_menu(self):
         # The tabs already provide navigation. Keep all existing commands
         # accessible through one menu rather than repeating the tab labels.
         self.main_menu_button = QPushButton(self._tr("Menu"), self.tabs)
         self.main_menu = QMenu(self.main_menu_button)
-        for action in self.menuBar().actions():
+        file_menu, help_menu = (action.menu() for action in self.menuBar().actions()[:2])
+        for action in help_menu.actions():
+            self.main_menu.addAction(action)
+        self.main_menu.addSeparator()
+        for action in file_menu.actions():
             self.main_menu.addAction(action)
         self.main_menu_button.setMenu(self.main_menu)
         self.tabs.setCornerWidget(self.main_menu_button, Qt.Corner.TopRightCorner)
@@ -746,6 +769,7 @@ class MainWindow(QMainWindow):
     def _set_options_visible(self, visible):
         self.options_toggle.setText(self._tr("Hide options" if visible else "More options…"))
         if visible:
+            self.options_panel.adjustSize()
             self.options_panel.show()
             self.options_panel.raise_()
             self.options_panel.activateWindow()
@@ -1167,6 +1191,9 @@ class MainWindow(QMainWindow):
             self.queue_list.clear()
             self.queue_list.addItems(labels)
         self.queue_list.setVisible(bool(labels))
+        if labels:
+            row_height = max(22, self.queue_list.sizeHintForRow(0))
+            self.queue_list.setFixedHeight(min(120, row_height * len(labels) + 2 * self.queue_list.frameWidth() + 4))
 
     def _enqueue_selection(self):
         if not self.enqueue_button.isEnabled():
@@ -1439,8 +1466,10 @@ class MainWindow(QMainWindow):
             )
             if group:
                 for row, plan in zip(rows, plans):
-                    self.table.setItem(row, 4, QTableWidgetItem(
-                        self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")) if plan.conflict else self._tr("Ready")))
+                    status = QTableWidgetItem(self._tr("Conflict" if plan.conflict else "Ready"))
+                    if plan.conflict:
+                        status.setToolTip(self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")))
+                    self.table.setItem(row, 4, status)
                     item = QTableWidgetItem(str(plan.relative))
                     item.setToolTip("<qt>" + escape(str(plan.relative)) + "</qt>")
                     self.table.setItem(row, 5, item)
@@ -1979,11 +2008,12 @@ class MainWindow(QMainWindow):
                 entry = {key: item[key] for key in ("url", "relative", "state", "conflict")}
                 self._playlist_entries[index] = entry
                 label = {"existing": self._tr("Verified"), "missing": self._tr("Missing"), "conflict": self._tr("Conflict")}[entry["state"]]
+                status = QTableWidgetItem(label)
                 if entry["conflict"]:
-                    label += ": " + self._tr(CONFLICTS.get(entry["conflict"],
+                    status.setToolTip(self._tr(CONFLICTS.get(entry["conflict"],
                         "Existing audio could not be verified." if entry["conflict"] == "previous_unverified"
-                        else "Destination unavailable."))
-                self.table.setItem(index, 4, QTableWidgetItem(label))
+                        else "Destination unavailable.")))
+                self.table.setItem(index, 4, status)
                 item = QTableWidgetItem(str(Path(entry["relative"])))
                 item.setToolTip("<qt>" + escape(item.text()) + "</qt>")
                 self.table.setItem(index, 5, item)

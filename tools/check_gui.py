@@ -128,6 +128,10 @@ def check():
             assert window.status.text().startswith("Skipped:")
             assert window.open_button.isEnabled()
             window.activity.details.setChecked(True)
+            assert window.activity.log.isHidden()
+            window.activity.log_toggle.setChecked(True)
+            assert not window.activity.log.isHidden()
+            window.activity.log_toggle.setChecked(False)
             window.activity.tracks.setCurrentRow(0)
             assert window.activity.open_file.isEnabled()
             with patch("spotdesk.activity.QDesktopServices.openUrl", return_value=True) as opened:
@@ -1141,7 +1145,8 @@ def check_compact_preview(app, url):
             if hasattr(window, "main_menu"):
                 assert window.menuBar().isHidden()
                 assert window.main_menu_button.isVisible()
-                assert len(window.main_menu.actions()) == len(window.menuBar().actions())
+                assert window._update_action in window.main_menu.actions()
+                assert any(a.shortcut().toString() for a in window.main_menu.actions())
             assert len(window._selected_rows()) == 64
             window.deselect_all.click()
             assert not window._selected_rows() and not window.download_button.isEnabled()
@@ -1206,7 +1211,10 @@ def check_compact_preview(app, url):
             window.tabs.setCurrentWidget(window.activity_scroll)
             assert window.options_panel.isHidden() and not window.options_toggle.isChecked()
             window.tabs.setCurrentWidget(window.download_tab)
-            assert window.activity_scroll.widget().layout().itemAt(0).widget().isAncestorOf(window.queue_start_button)
+            activity_layout = window.activity_scroll.widget().layout()
+            assert any(activity_layout.itemAt(index).widget() is not None
+                       and activity_layout.itemAt(index).widget().isAncestorOf(window.queue_start_button)
+                       for index in range(activity_layout.count()))
             central = window.centralWidget()
             for button in (window.download_button, window.enqueue_button):
                 assert button.isVisible()
