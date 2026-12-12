@@ -3,7 +3,7 @@ name: Source-pinned Windows x64 audio FFmpeg candidate
 on:
   push:
     branches: [probe/m16-ffmpeg-audio-windows]
-    paths: ['tools/probe_ffmpeg_audio.py', '.github/workflows/ffmpeg-audio-windows.yml']
+    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_source.py', '.github/workflows/ffmpeg-audio-windows.yml']
 
 permissions:
   contents: read
@@ -38,6 +38,7 @@ jobs:
           cache: false
           install: >-
             make
+            diffutils
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-nasm
@@ -47,3 +48,14 @@ jobs:
         run: python -m tools.probe_ffmpeg_audio
       - name: Distribution gate
         run: echo "No binary upload, no dependency pin change, no live providers, no release."
+
+  source-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify source hashes, publisher signature and license inventory
+        run: python -m tools.check_ffmpeg_source

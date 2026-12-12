@@ -1,0 +1,97 @@
+"""Synthetic, loopback-only HLS capability check for the network-free candidate."""
+from collections import Counter
+import functools
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+
+from tools.check_conversion import create_tone
+from yt_dlp import YoutubeDL
+from yt_dlp.downloader import get_suitable_downloader
+from yt_dlp.downloader.hls import HlsFD
+from yt_dlp.downloader.external import FFmpegFD
+
+
+class FixtureHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path not in {"/audio.m3u8", "/first.aac", "/second.aac"}:
+            self.send_error(404)
+            return
+        self.server.requests[self.path] += 1
+        super().do_GET()
+
+    def log_message(self, *_):
+        pass
+
+
+def main():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Disposable CI only")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("Missing candidate FFmpeg")
+    with tempfile.TemporaryDirectory(prefix="spotdesk-hls-") as directory:
+        root = Path(directory)
+        tone = root / "tone.wav"
+        create_tone(tone)
+        for name in ("first.aac", "second.aac"):
+            subprocess.run([ffmpeg, "-v", "error", "-i", str(tone), "-t", "2",
+                            "-c:a", "aac", "-b:a", "128k", "-f", "adts", str(root / name)],
+                           check=True, timeout=30)
+        (root / "audio.m3u8").write_text(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:3\n"
+            "#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.0,\nfirst.aac\n"
+            "#EXTINF:2.0,\nsecond.aac\n#EXT-X-ENDLIST\n", encoding="ascii")
+        handler = functools.partial(FixtureHandler, directory=str(root))
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.requests = Counter()
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}/audio.m3u8"
+                info = {"url": url, "id": "synthetic-hls", "ext": "aac",
+                        "protocol": "m3u8_native", "is_live": False}
+                params = {"proxy": "", "socket_timeout": 5, "retries": 0,
+                          "fragment_retries": 0, "noprogress": True,
+                          "skip_unavailable_fragments": False,
+                          "ffmpeg_location": str(Path(ffmpeg).parent)}
+                output = root / "joined.aac"
+                with YoutubeDL(params) as ydl:
+                    selected = get_suitable_downloader(dict(info), ydl.params)
+                    if selected is not HlsFD:
+                        raise RuntimeError(f"Unexpected HLS downloader: {selected}")
+                    success, _ = selected(ydl, ydl.params).download(str(output), dict(info))
+                    if not success or not output.is_file():
+                        raise RuntimeError("Native HLS fixture failed")
+                    fallback = get_suitable_downloader(dict(info, protocol="m3u8"), ydl.params)
+                    if fallback is not FFmpegFD:
+                        raise RuntimeError(f"Unexpected delegated HLS downloader: {fallback}")
+                if set(server.requests) != {"/audio.m3u8", "/first.aac", "/second.aac"}:
+                    raise RuntimeError(f"Unexpected loopback requests: {server.requests}")
+                expected = (root / "first.aac").read_bytes() + (root / "second.aac").read_bytes()
+                if not expected or output.read_bytes() != expected:
+                    raise RuntimeError("Native HLS altered or omitted encoded segment data")
+                subprocess.run([ffmpeg, "-v", "error", "-xerror", "-f", "aac", "-i", str(output),
+                                "-map", "0:a:0", "-f", "null", "-"], check=True, timeout=30)
+                print("PASS: native yt-dlp HLS segment download and local AAC decode", flush=True)
+                previous = server.requests.copy()
+                result = subprocess.run([ffmpeg, "-nostdin", "-v", "error", "-i", url,
+                                         "-map", "0:a:0", "-f", "null", "-"],
+                                        capture_output=True, text=True, timeout=15)
+                print("Expected delegated input refusal:", result.stderr, flush=True)
+                if (result.returncode == 0 or "protocol not found" not in result.stderr.lower()
+                        or server.requests != previous):
+                    raise RuntimeError("Unexpected network-free FFmpeg behavior")
+                print("PASS: delegated HLS selection identified; network-free FFmpeg refuses HTTP before requests", flush=True)
+            finally:
+                server.shutdown()
+                thread.join(timeout=10)
+        print("Scope: native downloader only, not a provider/extractor or full HLS postprocessor test.")
+
+
+if __name__ == "__main__":
+    main()

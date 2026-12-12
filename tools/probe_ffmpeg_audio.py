@@ -256,6 +256,9 @@ def main():
             print("Toolchain:", capture([str(compiler), "--version"], env), flush=True)
             print("Target:", capture([str(compiler), "-dumpmachine"], env), flush=True)
             print("Toolchain package inventory:", capture([str(msys / "usr/bin/pacman.exe"), "-Q"], env), flush=True)
+            for utility in ("cmp", "diff"):
+                if not (msys / "usr/bin" / (utility + ".exe")).is_file():
+                    raise RuntimeError(f"Missing required build utility: {utility}")
 
         def build_run(args, cwd, timeout=900):
             if windows:
@@ -362,6 +365,7 @@ def main():
         run([sys.executable, "-m", "tools.check_conversion"], Path.cwd(), env, timeout=600)
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
         asyncio.run(check_input_containers(ffmpeg, env, root))
+        run([sys.executable, "-m", "tools.check_hls_candidate"], Path.cwd(), env, timeout=180)
         check_loopback(root, ffmpeg, env)
         print("PASS: local WebM/M4A matrix and guarded loopback with pinned Deno")
         print("Not a release, not complete source/license clearance, no live providers or managed setup tested.")
