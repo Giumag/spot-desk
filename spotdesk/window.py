@@ -595,14 +595,22 @@ class MainWindow(QMainWindow):
         actions.addLayout(row)
         outer.addWidget(self.download_actions)
         self.tabs.currentChanged.connect(lambda index: self.download_actions.setVisible(index == 0))
+        self.operation_controls = QWidget()
+        operation_layout = QVBoxLayout(self.operation_controls)
+        operation_layout.setContentsMargins(0, 0, 0, 0)
+        operation_layout.setSpacing(5)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
+        self.progress.setMaximumHeight(max(18, self.progress.fontMetrics().height() + 6))
         self.progress.hide()
-        outer.addWidget(self.progress)
+        operation_layout.addWidget(self.progress)
         self.elapsed = QLabel()
         self.elapsed.setAccessibleName(self._tr("Elapsed time"))
+        self.elapsed.setProperty("visualRole", "muted")
         self.elapsed.hide()
-        outer.addWidget(self.elapsed)
+        operation_layout.addWidget(self.elapsed)
+        outer.addWidget(self.operation_controls)
+        self._outer_layout = outer
         self.tabs.currentChanged.connect(self._download_tab_changed)
         current_group, current_layout = self._section_card("Current or last audio activity")
         self.empty_activity = QLabel(self._tr("No audio operation yet. Start a download from Download."))
@@ -610,6 +618,7 @@ class MainWindow(QMainWindow):
         current_layout.addWidget(self.empty_activity)
         self.activity = ActivityPanel(self, language=self._language)
         current_layout.addWidget(self.activity)
+        self._activity_operation_layout = current_layout
         activity_layout.addWidget(current_group)
         queue_group, queue_layout = self._section_card("Queue")
         queue_row = QHBoxLayout()
@@ -653,22 +662,30 @@ class MainWindow(QMainWindow):
             settings_note.setWordWrap(True)
             settings_note.setProperty("visualRole", "muted")
             settings_layout.addWidget(settings_note)
-            for title, items in (
-                ("Defaults", (("Save current settings as defaults", self._save_defaults),
-                              ("Reset defaults", self._reset_defaults))),
-                ("Personal presets", (("Save personal preset…", self._save_personal_preset),
-                                      ("Apply personal preset…", self._apply_personal_preset),
-                                      ("Remove personal preset…", self._remove_personal_preset))),
-                ("General", (("Language…", self._choose_language),)),
+            for title, description, items in (
+                ("Defaults", "Settings used on the next launch.",
+                 (("Save current", "Save current settings as defaults", self._save_defaults),
+                  ("Reset", "Reset defaults", self._reset_defaults))),
+                ("Personal presets", "Reusable download settings.",
+                 (("Save…", "Save personal preset…", self._save_personal_preset),
+                  ("Apply…", "Apply personal preset…", self._apply_personal_preset),
+                  ("Remove…", "Remove personal preset…", self._remove_personal_preset))),
+                ("General", "Choose the app language.",
+                 (("Language…", "Language…", self._choose_language),)),
             ):
                 group, content = self._section_card(title)
                 group_layout = QHBoxLayout()
-                content.addLayout(group_layout)
-                for label, handler in items:
+                description_label = QLabel(self._tr(description))
+                description_label.setWordWrap(True)
+                description_label.setProperty("visualRole", "muted")
+                group_layout.addWidget(description_label, 1)
+                for label, full_label, handler in items:
                     button = QPushButton(self._tr(label))
+                    button.setAccessibleName(self._tr(full_label))
+                    button.setToolTip(self._tr(full_label))
                     button.clicked.connect(handler)
                     group_layout.addWidget(button)
-                group_layout.addStretch(1)
+                content.addLayout(group_layout)
                 settings_layout.addWidget(group)
         updates_group, updates_layout = self._section_card("Updates")
         updates_row = QHBoxLayout()
@@ -698,7 +715,7 @@ class MainWindow(QMainWindow):
         footer.addWidget(self.cancel_button)
         footer.addStretch(1)
         footer.addWidget(self.open_button)
-        outer.addLayout(footer)
+        operation_layout.addLayout(footer)
         self.link.textChanged.connect(self._link_changed)
         self.preview_button.clicked.connect(self._start_preview)
         self.link.returnPressed.connect(self._start_preview)
@@ -752,8 +769,8 @@ class MainWindow(QMainWindow):
         return card, content
 
     def _install_compact_menu(self):
-        # The tabs already provide navigation. Keep all existing commands
-        # accessible through one menu rather than repeating the tab labels.
+        # Settings and Activity already expose their commands. Keep only the
+        # remaining application commands in this compact Windows menu.
         self.main_menu_button = QPushButton(self._tr("Menu"), self.tabs)
         self.main_menu = QMenu(self.main_menu_button)
         file_menu, help_menu = (action.menu() for action in self.menuBar().actions()[:2])
@@ -779,6 +796,12 @@ class MainWindow(QMainWindow):
     def _download_tab_changed(self, index):
         if index != 0:
             self.options_toggle.setChecked(False)
+        # Move the existing widgets rather than maintaining a second set of
+        # progress values or cancellation controls.
+        if index == 1:
+            self._activity_operation_layout.addWidget(self.operation_controls)
+        else:
+            self._outer_layout.insertWidget(self._outer_layout.indexOf(self.status), self.operation_controls)
         self._sync_elapsed_visibility()
 
     def _sync_elapsed_visibility(self):
@@ -786,6 +809,8 @@ class MainWindow(QMainWindow):
         # the editor. Keep actual progress visible while work is running.
         self.elapsed.setVisible(bool(self.elapsed.text()) and (
             self._mode is not None or self.tabs.currentWidget() is self.activity_scroll))
+        self.operation_controls.setVisible(any(not widget.isHidden() for widget in (
+            self.progress, self.elapsed, self.cancel_button, self.open_button)))
 
     def _check_updates(self):
         if self._release_check.start():

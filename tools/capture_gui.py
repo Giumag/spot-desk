@@ -231,7 +231,13 @@ def capture(app, root, output, language, size):
             download.assert_called_once()
             assert window._queue.active is not None and len(window._queue.pending) == 2
             window._download.event.emit(dict(event="stage", stage="downloading"))
+            assert window.activity_scroll.isAncestorOf(window.progress)
+            assert window.progress.isVisible() and window.progress.maximum() == 0
             shot("12-activity-running")
+            window.tabs.setCurrentWidget(window.download_tab)
+            assert not window.activity_scroll.isAncestorOf(window.progress) and window.progress.isVisible()
+            shot("12b-download-while-running")
+            window.tabs.setCurrentWidget(window.activity_scroll)
             window.activity.details.setChecked(True)
             shot("13-activity-details")
             assert window.activity.log.isHidden()

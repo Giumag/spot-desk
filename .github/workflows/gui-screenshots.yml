@@ -6,6 +6,7 @@ on:
     paths:
       - 'spotdesk/**'
       - 'tools/capture_gui.py'
+      - 'tools/check_gui.py'
       - '.github/workflows/gui-screenshots.yml'
       - 'requirements.txt'
       - 'constraints.txt'
