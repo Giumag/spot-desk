@@ -321,7 +321,22 @@ def main():
             "--enable-avdevice", "--enable-indev=lavfi",
         ]
         if windows:
-            args += ["--target-os=mingw32", "--arch=x86_64", "--enable-schannel"]
+            args += ["--target-os=mingw32", "--arch=x86_64", "--enable-schannel",
+                     "--disable-protocol=dtls,udp"]
+            # FFmpeg 9.1's SChannel capability check unconditionally enables
+            # DTLS (and thus UDP) when the SDK exposes SECPKG_ATTR_DTLS_MTU.
+            # Honor explicit component selection; keep ordinary TLS intact.
+            # Preserve this exact build-only patch with corresponding source.
+            configure = ffmpeg / "configure"
+            data = configure.read_bytes()
+            context = (b'enabled schannel && check_cc dtls_protocol "windows.h security.h schnlsp.h" '
+                       b'"int i = SECPKG_ATTR_DTLS_MTU;" -DSECURITY_WIN32')
+            if data.count(context) != 1:
+                raise RuntimeError("Unexpected FFmpeg SChannel DTLS configure context")
+            patched = data.replace(context, b"enabled dtls_protocol && " + context, 1)
+            configure.write_bytes(patched)
+            print("FFmpeg configure patch SHA256:", hashlib.sha256(data).hexdigest(),
+                  "->", hashlib.sha256(patched).hexdigest(), flush=True)
             openssl = msys / "usr/bin/openssl.exe"
         else:
             args += ["--enable-securetransport"]
@@ -334,6 +349,15 @@ def main():
              "-days", "1", "-subj", "/CN=localhost",
              "-keyout", str(key), "-out", str(cert)], root, env, timeout=30)
         build_run(args, ffmpeg)
+        # Reject any unexpected protocol as soon as configure completes,
+        # before investing CI time in compiling the FFmpeg executables.
+        expected = {"file", "pipe", "http", "https", "tcp", "tls", "httpproxy", "crypto"}
+        components = (ffmpeg / "config_components.h").read_text(encoding="utf-8")
+        configured = {match.lower() for match in
+                      re.findall(r"(?m)^#define CONFIG_([A-Z0-9_]+)_PROTOCOL 1\s*$", components)}
+        print("Configured protocol surface:", sorted(configured), flush=True)
+        if configured != expected:
+            raise RuntimeError(f"Unexpected configured protocol surface: {configured}")
         targets = ["ffmpeg.exe", "ffprobe.exe"] if windows else ["ffmpeg", "ffprobe"]
         build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
         if windows:
@@ -361,7 +385,7 @@ def main():
                 digest = hashlib.file_digest(file, "sha256").hexdigest()
             print("Candidate", name, path.stat().st_size, digest, flush=True)
         for option, banned in (("-filters", ("zmq", "azmq", "drawtext", "subtitles")),
-                               ("-protocols", ("udp", "rtmp", "ftp", "srt", "concat", "subfile")),
+                               ("-protocols", ("dtls", "udp", "rtmp", "ftp", "srt", "concat", "subfile")),
                                ("-encoders", ("libx264", "libx265"))):
             output = capture([str(executable(ffmpeg, "ffmpeg")), "-hide_banner", option], env)
             print(output, flush=True)
@@ -370,7 +394,6 @@ def main():
                     raise RuntimeError(f"Unexpected enabled component: {name}")
         protocols = capture([str(executable(ffmpeg, "ffmpeg")), "-hide_banner", "-protocols"], env)
         actual = {line.strip() for line in protocols.splitlines() if line.startswith("  ")}
-        expected = {"file", "pipe", "http", "https", "tcp", "tls", "httpproxy", "crypto"}
         if actual != expected:
             raise RuntimeError(f"Unexpected protocol surface: {actual}")
         env["PATH"] = os.pathsep.join((str(ffmpeg), runtime_path))

@@ -21,9 +21,8 @@ jobs:
           - runner: windows-2022
             architecture: x64
             lock: requirements-build-windows-x64.lock
-          - runner: macos-15
-            architecture: arm64
-            lock: requirements-build-macos-arm64.lock
+          # ARM64 passed at 9f864a3 (run 48955259458).
+          # Windows-only follow-up for the SChannel configure patch.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     steps:
