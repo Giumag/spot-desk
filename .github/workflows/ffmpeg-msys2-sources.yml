@@ -1,0 +1,26 @@
+name: MSYS2 linked-runtime source evidence
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths: ['tools/check_msys2_runtime_sources.sh', '.github/workflows/ffmpeg-msys2-sources.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  source-evidence:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize MSYS2 trusted package environment
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          cache: false
+          install: curl zstd
+      - name: Read and verify exact linked-runtime source packages
+        shell: msys2 {0}
+        run: bash tools/check_msys2_runtime_sources.sh
