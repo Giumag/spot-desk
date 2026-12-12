@@ -38,7 +38,7 @@ PINS = [
     ],
     [
         "nghttp3-1.15.0.tar.bz2",
-        "https://github.com/nghttp3/nghttp3/releases/download/v1.15.0/nghttp3-1.15.0.tar.bz2",
+        "https://github.com/ngtcp2/nghttp3/releases/download/v1.15.0/nghttp3-1.15.0.tar.bz2",
         "c6c491a52804814098e446630e6efc459afc0d3da7952ffe6cbdc0b3f99b2b62"
     ],
     [
