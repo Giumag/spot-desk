@@ -2,7 +2,9 @@
 
 No release, binary upload, provider trial or managed dependency change.
 """
+import asyncio
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -85,6 +87,79 @@ def capture(args, env):
                                    stderr=subprocess.STDOUT)
 
 
+async def check_input_containers(ffmpeg, env, root):
+    """Use upstream conversion with synthetic provider-like local inputs."""
+    from tools.check_conversion import create_tone
+    from spotdl.utils.ffmpeg import async_convert, _build_ffmpeg_arguments
+
+    folder = root / "container-fixtures"
+    folder.mkdir()
+    tone = folder / "tone.wav"
+    create_tone(tone)
+    binary = str(ffmpeg / "ffmpeg")
+    probe = str(ffmpeg / "ffprobe")
+    for suffix, codec, encoder, output_format in (
+            ("webm", "opus", "libopus", "opus"),
+            ("m4a", "aac", "aac", "m4a")):
+        source = folder / ("input." + suffix)
+        run([binary, "-v", "error", "-i", str(tone), "-c:a", encoder,
+             "-b:a", "128k", str(source)], folder, env, timeout=30)
+        for fmt, expected, bitrate in ((output_format, codec, None),
+                                        (output_format, codec, "96k"),
+                                        ("mp3", "mp3", "128k")):
+            output = folder / f"{suffix}-{bitrate or 'copy'}.{fmt}"
+            arguments = _build_ffmpeg_arguments(source, output, fmt, bitrate)
+            copy_requested = "-c:a" in arguments and arguments[arguments.index("-c:a") + 1] == "copy"
+            if copy_requested != (bitrate is None):
+                raise RuntimeError(f"Unexpected upstream copy mode: {arguments}")
+            progress = []
+            ok, error = await asyncio.wait_for(
+                async_convert(source, output, ffmpeg=binary, output_format=fmt,
+                              bitrate=bitrate, progress_handler=progress.append), timeout=60)
+            if not ok or not progress or progress[0] != 0 or progress[-1] != 100:
+                raise RuntimeError(f"Input conversion failed: {error}, {progress}")
+            info = json.loads(capture([probe, "-v", "error", "-select_streams", "a:0",
+                                       "-show_entries", "stream=codec_name,channels:format=duration",
+                                       "-of", "json", str(output)], env))
+            stream = info["streams"][0]
+            if (stream["codec_name"] != expected or stream["channels"] != 2
+                    or not 3.8 <= float(info["format"]["duration"]) <= 4.2):
+                raise RuntimeError(f"Unexpected container result: {info}")
+            run([binary, "-v", "error", "-xerror", "-i", str(output),
+                 "-map", "0:a:0", "-f", "null", "-"], folder, env, timeout=30)
+            if copy_requested:
+                def packets(path):
+                    data = json.loads(capture([
+                        probe, "-v", "error", "-select_streams", "a:0", "-show_packets",
+                        "-show_entries", "packet=data_hash", "-show_data_hash", "sha256",
+                        "-of", "json", str(path)], env))
+                    return [packet["data_hash"] for packet in data["packets"]]
+
+                original = packets(source)
+                if not original or original != packets(output):
+                    raise RuntimeError("Stream copy changed encoded audio packets")
+            print(f"PASS input {suffix}/{codec} -> {fmt}/{bitrate or 'copy'}", flush=True)
+
+
+def check_loopback(root, ffmpeg, env):
+    """Reuse the pinned Deno diagnostic and guarded upstream HTTP fixture."""
+    path_file = root / "deno-path"
+    path_file.touch(exist_ok=False)
+    deno_env = dict(env, RUNNER_TEMP=str(root), GITHUB_PATH=str(path_file))
+    run([sys.executable, "-m", "tools.check_deno_candidate"], Path.cwd(), deno_env, timeout=300)
+    paths = path_file.read_text(encoding="utf-8").splitlines()
+    if len(paths) != 1:
+        raise RuntimeError("Unexpected validated Deno path")
+    directory = Path(paths[0]).resolve(strict=True)
+    if directory.parent != root or not (directory / "deno").is_file():
+        raise RuntimeError("Unexpected Deno fixture directory")
+    fixture_env = dict(env, PATH=os.pathsep.join((str(ffmpeg), str(directory), env["PATH"])),
+                       DENO_DIR=str(root / "deno-cache"), DENO_DISABLE_NODE_SHIM="1")
+    if Path(shutil.which("deno", path=fixture_env["PATH"])).resolve() != directory / "deno":
+        raise RuntimeError("Unexpected Deno on private PATH")
+    run([sys.executable, "-m", "tools.check_download"], Path.cwd(), fixture_env, timeout=1000)
+
+
 def main():
     if (platform.system(), platform.machine(), os.environ.get("GITHUB_ACTIONS")) != ("Darwin", "arm64", "true"):
         raise RuntimeError("Disposable native ARM64 CI only")
@@ -156,7 +231,7 @@ def main():
             "--enable-protocol=file,pipe",
             "--enable-demuxer=aac,ac3,aiff,asf,flac,matroska,mov,mp3,ogg,wav,image2",
             "--enable-muxer=adts,flac,ipod,mp4,mp3,ogg,opus,wav,webm,matroska,null,image2",
-            "--enable-decoder=aac,aac_latm,ac3,alac,flac,mp3,mp3float,opus,vorbis,wmav1,wmav2,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,mjpeg,png",
+            "--enable-decoder=aac,aac_latm,ac3,alac,flac,mp3,mp3float,opus,vorbis,wmav1,wmav2,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,mjpeg,png,wrapped_avframe",
             "--enable-encoder=aac,flac,libmp3lame,libvorbis,libopus,pcm_s16le,mjpeg",
             "--enable-parser=aac,aac_latm,ac3,flac,mpegaudio,opus,vorbis,mjpeg,png",
             "--enable-filter=aformat,aresample,anull,atrim,asetpts,format,scale,null,trim,setpts,color",
@@ -197,6 +272,9 @@ def main():
                 raise RuntimeError("Unexpected executable on private PATH")
         run([sys.executable, "-m", "tools.check_conversion"], Path.cwd(), env, timeout=600)
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
+        asyncio.run(check_input_containers(ffmpeg, env, root))
+        check_loopback(root, ffmpeg, env)
+        print("PASS: local WebM/M4A matrix and guarded loopback with pinned Deno")
         print("Not a release, not complete source/license clearance, no live providers or managed setup tested.")
 
 
