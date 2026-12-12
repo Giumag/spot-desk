@@ -1,4 +1,4 @@
-"""Build a source-pinned, local-only ARM64 FFmpeg capability candidate in CI.
+"""Build a source-pinned, local-only native FFmpeg capability candidate in CI.
 
 No release, binary upload, provider trial or managed dependency change.
 """
@@ -96,8 +96,8 @@ async def check_input_containers(ffmpeg, env, root):
     folder.mkdir()
     tone = folder / "tone.wav"
     create_tone(tone)
-    binary = str(ffmpeg / "ffmpeg")
-    probe = str(ffmpeg / "ffprobe")
+    binary = str(executable(ffmpeg, "ffmpeg"))
+    probe = str(executable(ffmpeg, "ffprobe"))
     for suffix, codec, encoder, output_format in (
             ("webm", "opus", "libopus", "opus"),
             ("m4a", "aac", "aac", "m4a")):
@@ -151,22 +151,77 @@ def check_loopback(root, ffmpeg, env):
     if len(paths) != 1:
         raise RuntimeError("Unexpected validated Deno path")
     directory = Path(paths[0]).resolve(strict=True)
-    if directory.parent != root or not (directory / "deno").is_file():
+    deno = executable(directory, "deno")
+    if directory.parent != root or not deno.is_file():
         raise RuntimeError("Unexpected Deno fixture directory")
     fixture_env = dict(env, PATH=os.pathsep.join((str(ffmpeg), str(directory), env["PATH"])),
                        DENO_DIR=str(root / "deno-cache"), DENO_DISABLE_NODE_SHIM="1")
-    if Path(shutil.which("deno", path=fixture_env["PATH"])).resolve() != directory / "deno":
+    if Path(shutil.which("deno", path=fixture_env["PATH"])).resolve() != deno:
         raise RuntimeError("Unexpected Deno on private PATH")
     run([sys.executable, "-m", "tools.check_download"], Path.cwd(), fixture_env, timeout=1000)
 
 
+def executable(directory, name):
+    return directory / (name + (".exe" if os.name == "nt" else ""))
+
+
+def check_pe_imports(path):
+    from tools.check_deno_candidate import check_architecture
+    import pefile
+
+    check_architecture(path, "win32")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    allowed = {
+        "kernel32.dll", "kernelbase.dll", "ntdll.dll", "ucrtbase.dll",
+        "msvcrt.dll", "advapi32.dll", "bcrypt.dll", "crypt32.dll",
+        "user32.dll", "gdi32.dll", "shell32.dll", "ole32.dll",
+        "oleaut32.dll", "uuid.dll", "ws2_32.dll", "winmm.dll",
+        "version.dll", "psapi.dll", "secur32.dll", "shlwapi.dll",
+    }
+    pe = pefile.PE(str(path), fast_load=True)
+    try:
+        pe.parse_data_directories(directories=[
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+        imports = sorted({entry.dll.decode("ascii").lower()
+                          for table in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
+                          for entry in getattr(pe, table, [])})
+        if not imports:
+            raise RuntimeError("Missing PE import table")
+        print("PE imports:", path.name, imports, flush=True)
+        for lib in imports:
+            if lib.startswith(("api-ms-win-crt-", "api-ms-win-core-")) and lib.endswith(".dll"):
+                continue
+            if lib not in allowed or not (system / lib).is_file():
+                raise RuntimeError(f"Unreviewed native import: {lib}")
+        print("PE subsystem/minimum header:", pe.OPTIONAL_HEADER.Subsystem,
+              pe.OPTIONAL_HEADER.MajorSubsystemVersion, pe.OPTIONAL_HEADER.MinorSubsystemVersion,
+              flush=True)
+    finally:
+        pe.close()
+
+
 def main():
-    if (platform.system(), platform.machine(), os.environ.get("GITHUB_ACTIONS")) != ("Darwin", "arm64", "true"):
-        raise RuntimeError("Disposable native ARM64 CI only")
-    pkg_config = shutil.which("pkg-config")
-    if not pkg_config:
-        raise RuntimeError("Runner build-only pkg-config is missing")
-    print("Toolchain:", capture(["/usr/bin/clang", "--version"], os.environ), flush=True)
+    target = (platform.system(), platform.machine().lower())
+    windows = target == ("Windows", "amd64")
+    if (target not in {("Darwin", "arm64"), ("Windows", "amd64")}
+            or os.environ.get("GITHUB_ACTIONS") != "true"):
+        raise RuntimeError("Disposable native CI only")
+    if windows:
+        msys = Path(os.environ["SPOTDESK_MSYS2_ROOT"]).resolve(strict=True)
+        bash = msys / "usr/bin/bash.exe"
+        compiler = msys / "ucrt64/bin/gcc.exe"
+        pkg_config = "pkg-config"
+        if not all(p.is_file() for p in (bash, compiler, msys / "ucrt64/bin/pkg-config.exe")):
+            raise RuntimeError("Missing reviewed MSYS2 UCRT64 toolchain")
+        system = Path(os.environ["SystemRoot"])
+        runtime_path = os.pathsep.join(map(str, (system / "System32", system)))
+    else:
+        pkg_config = shutil.which("pkg-config")
+        if not pkg_config:
+            raise RuntimeError("Runner build-only pkg-config is missing")
+        runtime_path = "/usr/bin:/bin:/usr/sbin:/sbin"
+        print("Toolchain:", capture(["/usr/bin/clang", "--version"], os.environ), flush=True)
     with tempfile.TemporaryDirectory(prefix="spotdesk-ffmpeg-source-", dir=os.environ["RUNNER_TEMP"]) as folder:
         root = Path(folder).resolve()
         sources = {name: fetch_source(root, name, url, sha) for name, url, sha in SOURCES}
@@ -186,10 +241,32 @@ def main():
                    CPPFLAGS="-I" + str(prefix / "include"),
                    LDFLAGS="-L" + str(prefix / "lib") + " -mmacosx-version-min=13.0",
                    MACOSX_DEPLOYMENT_TARGET="13.0")
+        if windows:
+            if any(c.isspace() for c in str(prefix)):
+                raise RuntimeError("Source build requires a space-free temporary prefix")
+            env.pop("MACOSX_DEPLOYMENT_TARGET", None)
+            env.update(PATH=os.pathsep.join(map(str, (msys / "ucrt64/bin",
+                                                      msys / "usr/bin", runtime_path))),
+                       MSYSTEM="UCRT64", CHERE_INVOKING="1",
+                       CC="gcc", CXX="g++", PKG_CONFIG="pkg-config",
+                       PKG_CONFIG_LIBDIR=(prefix / "lib/pkgconfig").as_posix(),
+                       CFLAGS="-O2 -D_WIN32_WINNT=0x0A00",
+                       CPPFLAGS="-I" + (prefix / "include").as_posix(),
+                       LDFLAGS="-L" + (prefix / "lib").as_posix() + " -static -static-libgcc -static-libstdc++")
+            print("Toolchain:", capture([str(compiler), "--version"], env), flush=True)
+            print("Target:", capture([str(compiler), "-dumpmachine"], env), flush=True)
+            print("Toolchain package inventory:", capture([str(msys / "usr/bin/pacman.exe"), "-Q"], env), flush=True)
+
+        def build_run(args, cwd, timeout=900):
+            if windows:
+                args = [str(bash), "--noprofile", "--norc", "-c", 'exec "$@"', "bash", *args]
+            run(args, cwd, env, timeout=timeout)
+
+        prefix_arg = prefix.as_posix()
         jobs = str(min(os.cpu_count() or 2, 4))
         for name, *_ in SOURCES[:-1]:
             source = sources[name]
-            if name == "libvorbis-1.3.7":
+            if not windows and name == "libvorbis-1.3.7":
                 # PowerPC-era flag rejected by modern Apple ARM64 linker.
                 # Preserve this exact build-only patch with corresponding source.
                 # https://mail-index.netbsd.org/pkgsrc-changes/2023/08/04/msg280080.html
@@ -207,19 +284,19 @@ def main():
                 configure.write_bytes(patched)
                 print("Vorbis configure patch SHA256:", hashlib.sha256(data).hexdigest(),
                       "->", hashlib.sha256(patched).hexdigest(), flush=True)
-            args = ["./configure", "--prefix=" + str(prefix), "--disable-shared", "--enable-static"]
+            args = ["./configure", "--prefix=" + prefix_arg, "--disable-shared", "--enable-static"]
             if name.startswith("lame-"):
                 args += ["--disable-frontend", "--disable-decoder", "--disable-gtktest"]
             if name.startswith("opus-"):
                 args += ["--disable-extra-programs", "--disable-doc"]
-            run(args, source, env)
-            run(["make", "-j" + jobs], source, env)
-            run(["make", "install"], source, env)
+            build_run(args, source)
+            build_run(["make", "-j" + jobs], source)
+            build_run(["make", "install"], source)
         ffmpeg = sources["ffmpeg-9.1"]
         # Explicit minimal media scope. Enable a small set of native codecs
         # and containers for typical local audio and the existing JPEG fixture.
         args = [
-            "./configure", "--prefix=" + str(prefix), "--cc=/usr/bin/clang",
+            "./configure", "--prefix=" + prefix_arg, "--cc=" + env["CC"],
             "--pkg-config=" + pkg_config, "--pkg-config-flags=--static",
             "--extra-cflags=" + env["CPPFLAGS"] + " " + env["CFLAGS"],
             "--extra-ldflags=" + env["LDFLAGS"],
@@ -238,37 +315,49 @@ def main():
             # Existing synthetic cover generation uses a local lavfi input.
             "--enable-avdevice", "--enable-indev=lavfi",
         ]
-        run(args, ffmpeg, env)
-        run(["make", "-j" + jobs, "ffmpeg", "ffprobe"], ffmpeg, env, timeout=1800)
+        if windows:
+            args += ["--target-os=mingw32", "--arch=x86_64"]
+        build_run(args, ffmpeg)
+        targets = ["ffmpeg.exe", "ffprobe.exe"] if windows else ["ffmpeg", "ffprobe"]
+        build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
+        if windows:
+            env["PATH"] = runtime_path
+            env["NoDefaultCurrentDirectoryInExePath"] = "1"
         for name in ("ffmpeg", "ffprobe"):
-            path = ffmpeg / name
+            path = executable(ffmpeg, name)
+            if windows:
+                check_pe_imports(path)
+            else:
+                arch = capture(["/usr/bin/lipo", "-archs", str(path)], env).strip()
+                if arch != "arm64":
+                    raise RuntimeError(f"Wrong native architecture: {arch}")
+                links = capture(["/usr/bin/otool", "-L", str(path)], env)
+                print(links, flush=True)
+                for line in links.splitlines()[1:]:
+                    lib = line.strip().split(" (", 1)[0]
+                    if not lib.startswith(("/usr/lib/", "/System/Library/")):
+                        raise RuntimeError(f"Unexpected dynamic library: {lib}")
             version = capture([str(path), "-version"], env)
             print(version, flush=True)
-            if "ffmpeg version 9.1" not in version and "ffprobe version 9.1" not in version:
+            if f"{name} version 9.1" not in version:
                 raise RuntimeError("Unexpected candidate version")
-            arch = capture(["/usr/bin/lipo", "-archs", str(path)], env).strip()
-            if arch != "arm64":
-                raise RuntimeError(f"Wrong native architecture: {arch}")
-            links = capture(["/usr/bin/otool", "-L", str(path)], env)
-            print(links, flush=True)
-            for line in links.splitlines()[1:]:
-                lib = line.strip().split(" (", 1)[0]
-                if not lib.startswith(("/usr/lib/", "/System/Library/")):
-                    raise RuntimeError(f"Unexpected dynamic library: {lib}")
             with path.open("rb") as file:
                 digest = hashlib.file_digest(file, "sha256").hexdigest()
             print("Candidate", name, path.stat().st_size, digest, flush=True)
         for option, banned in (("-filters", ("zmq", "azmq", "drawtext", "subtitles")),
                                ("-protocols", ("http", "https", "tcp", "udp", "tls")),
                                ("-encoders", ("libx264", "libx265"))):
-            output = capture([str(ffmpeg / "ffmpeg"), "-hide_banner", option], env)
+            output = capture([str(executable(ffmpeg, "ffmpeg")), "-hide_banner", option], env)
             print(output, flush=True)
             for name in banned:
                 if re.search(r"\b" + name + r"\b", output):
                     raise RuntimeError(f"Unexpected enabled component: {name}")
-        env["PATH"] = str(ffmpeg) + ":/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = os.pathsep.join((str(ffmpeg), runtime_path))
+        if windows:
+            os.environ["PATH"] = env["PATH"]
+            os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
         for name in ("ffmpeg", "ffprobe"):
-            if Path(shutil.which(name, path=env["PATH"])).resolve() != ffmpeg / name:
+            if Path(shutil.which(name, path=env["PATH"])).resolve() != executable(ffmpeg, name):
                 raise RuntimeError("Unexpected executable on private PATH")
         run([sys.executable, "-m", "tools.check_conversion"], Path.cwd(), env, timeout=600)
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
