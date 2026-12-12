@@ -1,0 +1,74 @@
+name: Windows raster-only candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths:
+      - '.github/workflows/windows-raster-only.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  raster:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install exact build inputs
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple --only-binary=:all:
+          --ignore-installed --require-hashes --report build-pip.json
+          -c constraints.txt -r requirements-build-windows-x64.lock
+      - run: python -m pip check
+      - run: python -m tools.record_build_evidence --check-inputs --pip-report build-pip.json
+      - run: python tools/build_probe.py
+      - name: Omit exact software OpenGL fallback in disposable output only
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          import pefile
+          root = Path("dist/SpotDeskProbe")
+          dll = root / "_internal/PySide6/opengl32sw.dll"
+          if list(root.rglob("opengl32sw.dll")) != [dll] or dll.is_symlink():
+              raise RuntimeError("Unexpected renderer inventory")
+          data = dll.read_bytes()
+          if hashlib.sha256(data).hexdigest() != "f1bc949f81f758f4c22357cf157e30409caf104d3c6b7293c15bd27c79434b9b":
+              raise RuntimeError("Unexpected renderer identity")
+          for path in root.rglob("*"):
+              if not path.is_file() or path.suffix.lower() not in {".dll", ".pyd", ".exe"} or path == dll:
+                  continue
+              with pefile.PE(str(path), fast_load=True) as pe:
+                  pe.parse_data_directories(directories=[
+                      pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                      pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+                  for attr in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+                      if any(row.dll.lower() == b"opengl32sw.dll" for row in getattr(pe, attr, ())):
+                          raise RuntimeError(f"Static or delay-loaded renderer import in {path}")
+          dll.unlink()
+          print("PASS: exact renderer omitted; no direct/delay import; bytes removed:", len(data), flush=True)
+          PY
+      - name: Smoke with native Windows platform
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python -m tools.check_desktop_bundle
+      - name: Smoke with offscreen platform
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m tools.check_desktop_bundle
+      - name: Record actual output inventory
+        run: python -m tools.record_build_evidence --pip-report build-pip.json --output build-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-raster-only-evidence
+          path: build-evidence.json
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Diagnostic only; default build unchanged, physical Windows acceptance still required."
