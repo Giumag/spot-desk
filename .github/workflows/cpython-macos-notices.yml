@@ -1,0 +1,68 @@
+name: CPython macOS source notice evidence
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths:
+      - '.github/workflows/cpython-macos-notices.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify missing source notices from exact CPython build recipe
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import io
+          import json
+          from pathlib import Path
+          import tarfile
+          from tools.collect_native_notice_evidence import fetch, tar_members, read_member, save_notice
+
+          # CPython v3.13.17 Mac/BuildScript/build-installer.py
+          # blob 3009b775f82dde664accba7aa21d5d91d00734fd.
+          inputs = [
+              ("ncurses-6.5", "https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz",
+               {"ftp.gnu.org"}, "136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6", "COPYING"),
+              ("mpdecimal-4.0.1", "https://www.bytereef.org/software/mpdecimal/releases/mpdecimal-4.0.1.tar.gz",
+               {"www.bytereef.org"}, "96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8", "COPYRIGHT.txt"),
+          ]
+          output = Path("cpython-macos-notice-evidence")
+          output.mkdir(exist_ok=False)
+          rows = []
+          for name, url, hosts, sha, filename in inputs:
+              data = fetch(url, hosts, 16 * 1024 * 1024, sha)
+              notices = []
+              with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                  for path, member in tar_members(archive):
+                      if path == name + "/" + filename:
+                          notices.append(save_notice(output, name, 0, path,
+                                                     read_member(archive, member, 2 * 1024 * 1024)))
+              if len(notices) != 1:
+                  raise ValueError(f"Missing exact source notice: {name}")
+              rows.append({"name": name, "url": url, "archive_sha256": sha,
+                           "bytes": len(data), "notices": notices})
+              print("CPYTHON NATIVE SOURCE", name, sha, notices[0], flush=True)
+          manifest = {"scope": "exact recipe source candidates, not actual runtime build proof", "sources": rows}
+          (output / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          print("PASS: missing source notices, manifest SHA256",
+                hashlib.sha256((output / "manifest.json").read_bytes()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpython-macos-notice-evidence
+          path: cpython-macos-notice-evidence/
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Review-only text; no build or executable upload."
