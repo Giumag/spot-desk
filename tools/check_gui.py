@@ -1128,6 +1128,11 @@ def check_compact_preview(app, url):
                 "{selected} of {total} tracks selected", selected=0, total=64)
             window.playlist_select_all.click()
             assert len(window._selected_rows()) == 64
+            from PySide6.QtCore import Qt
+            from spotdesk.window import SELECTION_COLUMN
+            assert window.table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked
+            assert window.table.isColumnHidden(5)
+            assert window.table.item(0, 0).toolTip() == tracks[0]["title"]
             assert window.path_preview.isReadOnly() and window.path_preview.tabChangesFocus()
             # A deliberately long display-only path must not enlarge the footer.
             message = "<literal> " + "/".join(["long-folder" * 10] * 16)
@@ -1150,6 +1155,10 @@ def check_compact_preview(app, url):
             assert not window.audio_format.isVisible()
             window.options_toggle.click()
             app.processEvents()
+            window.show_paths.setChecked(True)
+            assert not window.table.isColumnHidden(5)
+            window.show_paths.setChecked(False)
+            assert window.table.isColumnHidden(5)
             for control in (window.audio_format, window.bitrate, window.preset, window.advanced_toggle):
                 assert control.isVisible()
                 assert tab.rect().contains(control.rect().translated(

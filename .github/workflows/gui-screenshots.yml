@@ -38,6 +38,8 @@ jobs:
         run: python -m tools.capture_gui --output artifacts/gui/it-800x600 --language it --size 800 600
       - name: Capture wide English window
         run: python -m tools.capture_gui --output artifacts/gui/en-1200x800 --language en --size 1200 800
+      - name: Capture dark Italian window
+        run: python -m tools.capture_gui --output artifacts/gui/it-dark-800x600 --language it --size 800 600 --theme dark
       - name: GUI interaction checks
         env:
           QT_QPA_PLATFORM: offscreen

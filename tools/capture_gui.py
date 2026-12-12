@@ -12,11 +12,12 @@ from unittest.mock import patch
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
 from PySide6.QtGui import QImage, QRawFont
 from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
 
 from spotdesk.download_process import DownloadProcess
 from spotdesk.local_state import LocalState
 from spotdesk.publication import Destination
-from spotdesk.window import MainWindow
+from spotdesk.window import MainWindow, SELECTION_COLUMN
 
 
 def link(kind, identifier):
@@ -107,9 +108,25 @@ def capture(app, root, output, language, size):
             finish(tracks(24))
             assert len(window.table.selectionModel().selectedRows()) == 24
             shot("05-album-all")
-            window.table.clearSelection()
-            window.table.selectRow(2)
-            assert len(window.table.selectionModel().selectedRows()) == 1
+            # Exercise real mouse clicks without Ctrl, on the checkbox and title.
+            table = window.table
+            assert table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                             pos=table.visualItemRect(table.item(0, SELECTION_COLUMN)).center())
+            assert 0 not in window._selected_rows()
+            assert table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Unchecked
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                             pos=table.visualItemRect(table.item(1, 0)).center())
+            assert window._selected_rows() == list(range(2, 24))
+            table.clearSelection()
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                             pos=table.visualItemRect(table.item(2, SELECTION_COLUMN)).center())
+            assert window._selected_rows() == [2]
+            assert table.item(2, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked
+            QTest.keyClick(table, Qt.Key.Key_Space)
+            assert not window._selected_rows()
+            QTest.keyClick(table, Qt.Key.Key_Space)
+            assert window._selected_rows() == [2]
             shot("06-album-selection")
             window.deselect_all.click()
             assert not window._selected_rows() and not window.download_button.isEnabled()

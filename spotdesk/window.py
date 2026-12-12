@@ -5,12 +5,12 @@ import sys
 from time import monotonic
 import unicodedata
 
-from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl
+from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -75,6 +75,17 @@ ERRORS = {
 
 def application_icon():
     return QIcon(str(Path(__file__).with_name("icon.svg")))
+
+
+SELECTION_COLUMN = 6
+
+
+class SelectionCheckDelegate(QStyledItemDelegate):
+    """The checkmark mirrors the row selection; it must not toggle independently."""
+
+    def editorEvent(self, event, model, option, index):
+        # The table's MultiSelection mode handles mouse and keyboard toggling.
+        return False
 
 
 class MainWindow(QMainWindow):
@@ -209,15 +220,34 @@ class MainWindow(QMainWindow):
         download_layout.addWidget(self.editor_status)
         self.editor_status.hide()
         self.preview_cancel.clicked.connect(self._preview.cancel)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination")])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination"), ""])
+        self.table.setItemDelegateForColumn(SELECTION_COLUMN, SelectionCheckDelegate(self.table))
+        self.table.horizontalHeaderItem(SELECTION_COLUMN).setToolTip(self._tr("Selected for download"))
+        self.table.horizontalHeader().moveSection(SELECTION_COLUMN, 0)
+        self.table.verticalHeader().hide()
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().setDefaultSectionSize(max(30, self.table.fontMetrics().height() + 10))
+        self.table.setStyleSheet(
+            "QTableWidget { selection-background-color: palette(alternate-base); "
+            "selection-color: palette(text); }")
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setColumnHidden(4, True)
         self.table.setColumnHidden(5, True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(SELECTION_COLUMN, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(SELECTION_COLUMN, 32)
+        header.resizeSection(1, 120)
+        header.resizeSection(2, 125)
+        header.resizeSection(4, 100)
+        header.resizeSection(5, 230)
         self.table.setAccessibleName(self._tr("Loaded tracks"))
         self.table.setMinimumHeight(80)
         self.table.setAlternatingRowColors(True)
@@ -302,6 +332,9 @@ class MainWindow(QMainWindow):
         row.addWidget(label)
         row.addWidget(self.preset, 1)
         options_layout.addLayout(row)
+        self.show_paths = QCheckBox(self._tr("Show file paths in list"))
+        options_layout.addWidget(self.show_paths)
+        self.show_paths.toggled.connect(self._update_path_column)
         self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
         options_layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
@@ -379,6 +412,12 @@ class MainWindow(QMainWindow):
         actions.addWidget(note)
         row = QHBoxLayout()
         self.download_button = QPushButton(self._tr("Download selected track"))
+        self.download_button.setMinimumHeight(34)
+        self.download_button.setStyleSheet(
+            "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); "
+            "border: 1px solid palette(highlight); border-radius: 4px; padding: 5px 12px; font-weight: bold; }"
+            "QPushButton:enabled:focus { border: 2px solid palette(text); }"
+            "QPushButton:enabled:pressed { background: palette(mid); }")
         self.verify_button = QPushButton(self._tr("Verify existing file"))
         self.enqueue_button = QPushButton(self._tr("Add to queue"))
         self.cancel_button = QPushButton(self._tr("Cancel"))
@@ -497,6 +536,7 @@ class MainWindow(QMainWindow):
         self.preview_button.setShortcut(QKeySequence("Ctrl+Return"))
         self.progress.setAccessibleName(self._tr("Operation progress"))
         self.queue_status.setWordWrap(True)
+        self.table.selectionModel().selectionChanged.connect(self._sync_selection_checks)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
         self.bitrate.currentIndexChanged.connect(self._audio_settings_changed)
@@ -806,7 +846,7 @@ class MainWindow(QMainWindow):
         self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked
                                              and not needs_creation)
         self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
-        self.deselect_all.setVisible(playlist or group)
+        self.deselect_all.setVisible(bool(self._tracks))
         self.deselect_all.setEnabled(editing and bool(selected))
         self.download_button.setText(self._tr("Update selected tracks") if playlist else
                                      self._tr("Download selected tracks") if len(selected) > 1 else self._tr("Download selected track"))
@@ -1067,10 +1107,10 @@ class MainWindow(QMainWindow):
         self._source_kind = source_kind
         playlist = source_kind == "playlist"
         multiple = source_kind in ("playlist", "album", "artist")
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection if multiple
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection if multiple
                                     else QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setColumnHidden(4, not multiple)
-        self.table.setColumnHidden(5, not multiple)
+        self._update_path_column()
         self.preset.blockSignals(True)
         self.preset.clear()
         for value in available_presets(source_kind) if source_kind else ("auto",):
@@ -1081,6 +1121,22 @@ class MainWindow(QMainWindow):
         self.numbering.blockSignals(True)
         self.numbering.setCurrentIndex(max(0, self.numbering.findData(self._preferred_layout["numbering"])))
         self.numbering.blockSignals(False)
+
+    def _update_path_column(self):
+        multiple = self._source_kind in ("playlist", "album", "artist")
+        self.show_paths.setVisible(multiple)
+        self.table.setColumnHidden(5, not (multiple and self.show_paths.isChecked()))
+
+    def _sync_selection_checks(self, selected, deselected):
+        # Only the existing selection model decides which tracks can be downloaded.
+        with QSignalBlocker(self.table):
+            for selection, state in ((deselected, Qt.CheckState.Unchecked),
+                                     (selected, Qt.CheckState.Checked)):
+                for span in selection:
+                    for row in range(span.top(), span.bottom() + 1):
+                        item = self.table.item(row, SELECTION_COLUMN)
+                        if item is not None:
+                            item.setCheckState(state)
 
     def _set_numbering(self, source_kind):
         selected = self.numbering.currentData()
@@ -1124,7 +1180,9 @@ class MainWindow(QMainWindow):
                 for row, plan in zip(rows, plans):
                     self.table.setItem(row, 4, QTableWidgetItem(
                         self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")) if plan.conflict else self._tr("Ready")))
-                    self.table.setItem(row, 5, QTableWidgetItem(str(plan.relative)))
+                    item = QTableWidgetItem(str(plan.relative))
+                    item.setToolTip(str(plan.relative))
+                    self.table.setItem(row, 5, item)
             if len(plans) == 1:
                 plan = plans[0]
                 text = self._tr("Planned destination: {path}", path=root / plan.relative)
@@ -1303,7 +1361,13 @@ class MainWindow(QMainWindow):
                 ]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
+                    item.setToolTip(str(value))
                     self.table.setItem(row, column, item)
+                check = QTableWidgetItem()
+                check.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable)
+                check.setCheckState(Qt.CheckState.Unchecked)
+                check.setToolTip(self._tr("Selected for download"))
+                self.table.setItem(row, SELECTION_COLUMN, check)
             if self._tracks:
                 if self._source_kind in ("playlist", "album"):
                     self.table.selectAll()
@@ -1651,7 +1715,9 @@ class MainWindow(QMainWindow):
                         "Existing audio could not be verified." if entry["conflict"] == "previous_unverified"
                         else "Destination unavailable."))
                 self.table.setItem(index, 4, QTableWidgetItem(label))
-                self.table.setItem(index, 5, QTableWidgetItem(str(Path(entry["relative"]))))
+                item = QTableWidgetItem(str(Path(entry["relative"])))
+                item.setToolTip(item.text())
+                self.table.setItem(index, 5, item)
             elif self._playlist_operation == "update" and kind == "playlist_progress":
                 if "workspace" in item:
                     raw = item["workspace"]
