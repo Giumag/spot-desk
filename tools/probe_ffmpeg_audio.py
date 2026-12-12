@@ -114,6 +114,19 @@ def main():
         jobs = str(min(os.cpu_count() or 2, 4))
         for name, *_ in SOURCES[:-1]:
             source = sources[name]
+            if name == "libvorbis-1.3.7":
+                # PowerPC-era flag rejected by modern Apple ARM64 linker.
+                # Preserve this exact build-only patch with corresponding source.
+                # https://mail-index.netbsd.org/pkgsrc-changes/2023/08/04/msg280080.html
+                configure = source / "configure"
+                data = configure.read_bytes()
+                flag = b" -force_cpusubtype_ALL"
+                if data.count(flag) != 1:
+                    raise RuntimeError("Unexpected Vorbis compatibility patch context")
+                patched = data.replace(flag, b"")
+                configure.write_bytes(patched)
+                print("Vorbis configure patch SHA256:", hashlib.sha256(data).hexdigest(),
+                      "->", hashlib.sha256(patched).hexdigest(), flush=True)
             args = ["./configure", "--prefix=" + str(prefix), "--disable-shared", "--enable-static"]
             if name.startswith("lame-"):
                 args += ["--disable-frontend", "--disable-decoder", "--disable-gtktest"]
