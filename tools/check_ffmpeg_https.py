@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 from urllib.request import HTTPRedirectHandler, build_opener
 import wave
@@ -22,8 +23,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def run():
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise RuntimeError("Disposable CI only")
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            and sys.argv[1:] != ["--owner-local"]):
+        raise RuntimeError("Disposable CI or explicit owner-local build only")
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise RuntimeError("Missing candidate binaries")

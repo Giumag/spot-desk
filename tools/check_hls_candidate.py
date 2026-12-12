@@ -8,6 +8,7 @@ import shutil
 import ssl
 import json
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -66,8 +67,9 @@ def check_tls_rejection(handler, ffmpeg):
 
 
 def main():
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise RuntimeError("Disposable CI only")
+    if (os.environ.get("GITHUB_ACTIONS") != "true"
+            and sys.argv[1:] != ["--owner-local"]):
+        raise RuntimeError("Disposable CI or explicit owner-local build only")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("Missing candidate FFmpeg")

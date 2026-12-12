@@ -2,6 +2,7 @@
 
 No release, binary upload, provider trial or managed dependency change.
 """
+import argparse
 import asyncio
 import hashlib
 import json
@@ -202,14 +203,44 @@ def check_pe_imports(path):
         pe.close()
 
 
+REVIEWED_WINDOWS_LINK_OWNERS = {
+    "mingw-w64-ucrt-x86_64-crt 14.0.0.r777.g38da246f8-2",
+    "mingw-w64-ucrt-x86_64-windows-default-manifest 20260815-1",
+    "mingw-w64-ucrt-x86_64-gcc 16.2.0-7",
+    "mingw-w64-ucrt-x86_64-winpthreads 14.0.0.r777.g38da246f8-2",
+}
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--owner-output", type=Path,
+                        help="Retain the checked native binary pair privately in a new directory")
+    cli = parser.parse_args()
     target = (platform.system(), platform.machine().lower())
     windows = target == ("Windows", "amd64")
+    ci = os.environ.get("GITHUB_ACTIONS") == "true"
+    owner = cli.owner_output is not None
     if (target not in {("Darwin", "arm64"), ("Windows", "amd64")}
-            or os.environ.get("GITHUB_ACTIONS") != "true"):
-        raise RuntimeError("Disposable native CI only")
+            or owner == ci):
+        raise RuntimeError("Native CI or explicit owner-local build required")
+    if owner:
+        if sys.version_info[:2] != (3, 13):
+            raise RuntimeError("Use the native locked CPython 3.13 environment")
+        repo = Path(__file__).resolve().parents[1]
+        if Path.cwd().resolve() != repo:
+            raise RuntimeError("Run from the repository root")
+        output = cli.owner_output.absolute()
+        if os.path.lexists(output) or not output.parent.is_dir():
+            raise RuntimeError("Owner output must be a new directory with an existing parent")
+        commit = capture(["git", "rev-parse", "HEAD"], os.environ).strip()
+        if not re.fullmatch(r"[a-f0-9]{40}", commit) or capture(
+                ["git", "status", "--porcelain", "--untracked-files=no"], os.environ).strip():
+            raise RuntimeError("Owner build requires an exact clean tracked checkout")
     if windows:
-        msys = Path(os.environ["SPOTDESK_MSYS2_ROOT"]).resolve(strict=True)
+        msys_path = os.environ.get("SPOTDESK_MSYS2_ROOT")
+        if not msys_path:
+            raise RuntimeError("Set SPOTDESK_MSYS2_ROOT to the prepared native UCRT64 toolchain")
+        msys = Path(msys_path).resolve(strict=True)
         bash = msys / "usr/bin/bash.exe"
         compiler = msys / "ucrt64/bin/gcc.exe"
         pkg_config = "pkg-config"
@@ -222,8 +253,10 @@ def main():
         if not pkg_config:
             raise RuntimeError("Runner build-only pkg-config is missing")
         runtime_path = "/usr/bin:/bin:/usr/sbin:/sbin"
-        print("Toolchain:", capture(["/usr/bin/clang", "--version"], os.environ), flush=True)
-    with tempfile.TemporaryDirectory(prefix="spotdesk-ffmpeg-source-", dir=os.environ["RUNNER_TEMP"]) as folder:
+        toolchain = capture(["/usr/bin/clang", "--version"], os.environ)
+        print("Toolchain:", toolchain, flush=True)
+    with tempfile.TemporaryDirectory(prefix="spotdesk-ffmpeg-source-",
+                                     dir=os.environ["RUNNER_TEMP"] if ci else None) as folder:
         root = Path(folder).resolve()
         sources = {name: fetch_source(root, name, url, sha) for name, url, sha in SOURCES}
         prefix = root / "prefix"
@@ -254,9 +287,13 @@ def main():
                        CFLAGS="-O2 -D_WIN32_WINNT=0x0A00",
                        CPPFLAGS="-I" + (prefix / "include").as_posix(),
                        LDFLAGS="-L" + (prefix / "lib").as_posix() + " -static -static-libgcc -static-libstdc++")
-            print("Toolchain:", capture([str(compiler), "--version"], env), flush=True)
+            toolchain = capture([str(compiler), "--version"], env)
+            print("Toolchain:", toolchain, flush=True)
             print("Target:", capture([str(compiler), "-dumpmachine"], env), flush=True)
-            print("Toolchain package inventory:", capture([str(msys / "usr/bin/pacman.exe"), "-Q"], env), flush=True)
+            packages = capture([str(msys / "usr/bin/pacman.exe"), "-Q"], env)
+            print("Toolchain package inventory:", packages, flush=True)
+            if owner and not REVIEWED_WINDOWS_LINK_OWNERS <= set(packages.splitlines()):
+                raise RuntimeError("UCRT64 linked package versions differ from the retained source set")
             for utility in ("cmp", "diff"):
                 if not (msys / "usr/bin" / (utility + ".exe")).is_file():
                     raise RuntimeError(f"Missing required build utility: {utility}")
@@ -395,7 +432,13 @@ def main():
                 encoding="ascii")
             build_run(["make", "-f", "Makefile", "-f", makefile.name,
                        "-j" + jobs, *targets], ffmpeg, timeout=1800)
-            check_link_maps(ffmpeg, prefix, msys, env)
+            reports = check_link_maps(ffmpeg, prefix, msys, env)
+            if owner:
+                owners = {item["owner"].split(" is owned by ", 1)[1]
+                          for report in reports.values() for item in report["inputs"]
+                          if item["group"] == "toolchain"}
+                if owners != REVIEWED_WINDOWS_LINK_OWNERS:
+                    raise RuntimeError(f"Unmatched linked Windows source packages: {owners}")
         else:
             build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
         if windows:
@@ -448,14 +491,40 @@ def main():
         for name in ("ffmpeg", "ffprobe"):
             if Path(shutil.which(name, path=env["PATH"])).resolve() != executable(ffmpeg, name):
                 raise RuntimeError("Unexpected executable on private PATH")
-        run([sys.executable, "-m", "tools.check_ffmpeg_https"], Path.cwd(), env, timeout=120)
-        if os.environ.get("SPOTDESK_HTTPS_ONLY") == "1":
+        local_arg = ["--owner-local"] if owner else []
+        run([sys.executable, "-m", "tools.check_ffmpeg_https", *local_arg], Path.cwd(), env, timeout=120)
+        if ci and os.environ.get("SPOTDESK_HTTPS_ONLY") == "1":
             print("Targeted trusted HTTPS diagnostic; other matrices previously validated at 2ade7ab.")
             return
         run([sys.executable, "-m", "tools.check_conversion"], Path.cwd(), env, timeout=600)
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
         asyncio.run(check_input_containers(ffmpeg, env, root))
-        run([sys.executable, "-m", "tools.check_hls_candidate"], Path.cwd(), env, timeout=180)
+        run([sys.executable, "-m", "tools.check_hls_candidate", *local_arg], Path.cwd(), env, timeout=180)
+        if owner:
+            from tools.check_ffmpeg_managed import pack_candidate, sha
+            archive, manifest_file, manifest = pack_candidate(root, ffmpeg)
+            evidence = {
+                "scope": "Private owner-local native FFmpeg candidate, not distribution clearance",
+                "recipe_commit": commit,
+                "platform": list(target),
+                "python": platform.python_version(),
+                "toolchain": toolchain,
+                "sources": [{"name": n, "url": u, "sha256": h} for n, u, h in SOURCES],
+                "windows_link_maps": reports if windows else None,
+                "archive_sha256": manifest["digest"],
+            }
+            output.mkdir()
+            for item in (archive, manifest_file):
+                destination = output / item.name
+                with item.open("rb") as source, destination.open("xb") as dest:
+                    shutil.copyfileobj(source, dest)
+                if sha(destination) != sha(item):
+                    raise RuntimeError("Retained file changed")
+            with (output / "build-evidence.json").open("x", encoding="utf-8") as stream:
+                json.dump(evidence, stream, indent=2, sort_keys=True)
+            print("PASS: owner-local native binary pair retained:", output, flush=True)
+            print("No managed Deno transfer, binary upload or public distribution.", flush=True)
+            return
         run([sys.executable, "-m", "tools.check_ffmpeg_managed",
              str(root), str(ffmpeg)], Path.cwd(), env, timeout=1200)
         print("PASS: native audio, HLS and managed ZIP fixture")

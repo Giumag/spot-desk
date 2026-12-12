@@ -60,9 +60,8 @@ def child(manifest_file, directory, fmt, rate):
             raise RuntimeError("Managed generation changed after download")
 
 
-def main(root, ffmpeg):
-    if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise RuntimeError("Native disposable CI only")
+def pack_candidate(root, ffmpeg):
+    """Package the exact built binary pair; do not install or download Deno."""
     root = root.resolve(strict=True)
     ffmpeg = ffmpeg.resolve(strict=True)
     if ffmpeg.parent != root:
@@ -84,7 +83,23 @@ def main(root, ffmpeg):
     manifest = {"size": archive.stat().st_size, "digest": sha(archive), "binaries": members}
     print("LOCAL CANDIDATE ZIP", json.dumps(manifest, sort_keys=True), flush=True)
     manifest_file = root / "managed-candidate.json"
-    manifest_file.write_text(json.dumps(manifest), encoding="utf-8")
+    with manifest_file.open("x", encoding="utf-8") as stream:
+        json.dump(manifest, stream, sort_keys=True)
+    with zipfile.ZipFile(archive) as source:
+        if source.namelist() != [row["member"] for row in members]:
+            raise RuntimeError("Unexpected candidate ZIP entries")
+        for row in members:
+            with source.open(row["member"]) as stream:
+                _copy_verified(stream, None, row["size"], row["digest"])
+    return archive, manifest_file, manifest
+
+
+def main(root, ffmpeg):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Native disposable CI only")
+    root = root.resolve(strict=True)
+    archive, manifest_file, manifest = pack_candidate(root, ffmpeg)
+    members = manifest["binaries"]
     assets = assets_for(manifest)
     managed_root = root / "managed-fixture"
     managed_root.mkdir()

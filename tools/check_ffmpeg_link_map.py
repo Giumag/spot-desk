@@ -82,3 +82,4 @@ def check_link_maps(build, prefix, msys, env):
     print("LINK MAP EVIDENCE", json.dumps(reports, sort_keys=True), flush=True)
     print("PASS: actual Windows executable link maps and input ownership; "
           "archive references include import stubs, not necessarily shipped implementation code.", flush=True)
+    return reports
