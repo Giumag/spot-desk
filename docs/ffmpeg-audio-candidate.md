@@ -20,7 +20,7 @@ ZMQ/FreeType/x264 concerns in the earlier vendor candidates, not every CVE.
 Both passed 17 audio conversions, six container cases, six guarded
 spotDL loopback cases, native and delegated HLS, rejection of an untrusted
 local TLS certificate, and pinned Deno. Eight protocols only.
-Positive trusted HTTPS and encrypted HLS are not verified. SecureTransport
+Positive trusted HTTPS was subsequently verified (see below); encrypted HLS is not verified. SecureTransport
 is deprecated; no claim of TLS-version interoperability.
 
 ## Source and linking evidence
@@ -131,3 +131,141 @@ No recipe execution or source checkout. Collect actual license text candidates
 and the exact managed/HTTPS build recipes in the temporary ZIP. This is not a
 complete per-file license review, public hosting or a release. The eventual
 artifact must have a matching complete source bundle and its own full validation.
+
+## Exact runtime source assembly — PASS
+
+[Run 48964056602](https://github.com/Giumag/spot-desk/actions/runs/48964056602),
+job 150599674034, commit 7d6aa64ef9515fcecf6463db465fc84bc3777138,
+completed successfully on Ubuntu 24.04 with CPython 3.13.18. ZIP round-trip:
+266500877 bytes, SHA256
+`64fa7404d83dcfc53a54c204f78d8bc654cfbd7fff547c38e1025f8f28574acc`.
+Nine source archives, six detached signatures/key files, 23 notice candidates
+and two recipe snapshots were recorded in the manifest (40 payload entries).
+The FFmpeg PGP fingerprint matched; GPG reported TRUST_UNDEFINED, not a
+certified web-of-trust identity. MSYS2 signatures were verified in
+48960392704 and the new run matched the pinned archive/signature digests.
+Nested GCC archive and five license files passed. CRT and winpthreads
+contained the same exact Git commit 38da246f8b5ba7bf4a8c7f01fca63febd2de53a1
+and tree 62edd24eac304543f4aca2379d82542b74aa72fd; connectivity passed.
+The manifest generator digest matched the signed recipe; it was not executed.
+No binary or source artifact was retained/uploaded.
+
+Notice/recipe inventory from the actual manifest (the full source and
+signature inventory and patch hashes are in the linked job log):
+
+| Path | Bytes | SHA256 |
+| --- | ---: | --- |
+| `notices/ffmpeg-9.1/COPYING.GPLv2` | 18092 | `8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643` |
+| `notices/ffmpeg-9.1/COPYING.GPLv3` | 35147 | `8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903` |
+| `notices/ffmpeg-9.1/COPYING.LGPLv2.1` | 26517 | `246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30` |
+| `notices/ffmpeg-9.1/COPYING.LGPLv3` | 7651 | `da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768` |
+| `notices/ffmpeg-9.1/LICENSE.md` | 4352 | `e6dc72d5665a1ebd6dcc841de59278dad4ca77ecc47b03f1064a55c3e9ea8bb8` |
+| `notices/lame-4.1/COPYING` | 25281 | `e64f9c5a18f56828c10a575df13ade641aa3af4512a7afe6c411256943b57aaf` |
+| `notices/lame-4.1/LICENSE` | 503 | `5c1f8d44f1eacbea3e1c31ff6ee11a4e1690ccbed4ee4af16de3b6eb61dc69a8` |
+| `notices/libogg-1.3.6/COPYING` | 1466 | `d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814` |
+| `notices/libvorbis-1.3.7/COPYING` | 1470 | `ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a` |
+| `notices/msys2/crt/COPYING` | 2326 | `99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f` |
+| `notices/msys2/crt/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt` | 12155 | `1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f` |
+| `notices/msys2/crt/COPYING.MinGW-w64/COPYING.MinGW-w64.txt` | 5905 | `f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1` |
+| `notices/msys2/crt/mingw-w64-libraries/winpthreads/COPYING` | 2883 | `63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177` |
+| `notices/msys2/gcc/COPYING` | 18002 | `231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c` |
+| `notices/msys2/gcc/COPYING.LIB` | 26527 | `a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861` |
+| `notices/msys2/gcc/COPYING.RUNTIME` | 3324 | `9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74` |
+| `notices/msys2/gcc/COPYING3` | 35147 | `8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903` |
+| `notices/msys2/gcc/COPYING3.LIB` | 7639 | `a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c` |
+| `notices/msys2/winpthreads/COPYING` | 2326 | `99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f` |
+| `notices/msys2/winpthreads/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt` | 12155 | `1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f` |
+| `notices/msys2/winpthreads/COPYING.MinGW-w64/COPYING.MinGW-w64.txt` | 5905 | `f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1` |
+| `notices/msys2/winpthreads/mingw-w64-libraries/winpthreads/COPYING` | 2883 | `63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177` |
+| `notices/opus-1.6.1/COPYING` | 1945 | `01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551` |
+| `recipes/managed-both-platforms-recipe.tar` | 1044480 | `eb77782a90926d109dcf95043885b909b8d47038ae146e1e1117bc1d3aa348e8` |
+| `recipes/trusted-https-both-platforms-recipe.tar` | 1054720 | `58ee48c01f2c617686c1a45dd8ec895a6396a49f0c2de1d5615e60e43841bae7` |
+
+## Linked runtime license review — partial, 12 December 2026
+
+Re-read the actual linker evidence in run 48958802883 (not a new build).
+Both binaries selected eight libgcc members: _chkstk_ms.o, _ctors.o,
+_divdi3.o, _divmoddi4.o, _moddi3.o, _popcountsi2.o, _udivdi3.o, cpuinfo.o,
+plus crtbegin.o and crtend.o. Also crt2.o, default-manifest.o, 12 libmingw32
+members, 38 libmingwex members, nine libucrt_extra members in libmsvcrt.a,
+nine libwinpthread members and generated import-library members.
+GCC Runtime Library Exception 3.1 applies only where the source states it
+and its conditions are met (https://www.gnu.org/licenses/gcc-exception-3.1-faq.html).
+Keep GPLv3 text and exception; exact GCC member-to-source mapping and
+headers are still open. No blanket exception assumed.
+
+Read upstream MinGW source and notices at exact signed-package commit:
+https://github.com/mingw-w64/mingw-w64/tree/38da246f8b5ba7bf4a8c7f01fca63febd2de53a1
+
+- `COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt` (blob
+  776d5f1034240f6dae0ce59d592f9c6f4ad29e7d) includes overall terms, getopt,
+  gdtoa/Lucent/David M. Gay, math/Sun and uncertain Cephes wording, musl
+  (Rich Felker et al.) and LGPL Wine header/IDL notices. This is not a
+  single ZPL-only package. The selected gdtoa.o maps to gdtoa/gdtoa.c
+  (blob 1cfe1953e4c16b19dfd7a0446da5d20ec67f3de4); its license header
+  requires preservation of the Lucent attribution and supporting notices.
+  Review every selected math/CRT/SSP/stdio source and relevant headers;
+  determine whether the uncertain Cephes terms actually affect compiled
+  code rather than declaring the whole package cleared.
+- `mingw-w64-crt/Makefile.am` (blob 6640a0ac8f56d8e75cdb089e915e18a3adaf872b)
+  maps the selected gdtoa, math/x86, SSP and stdio objects to source.
+  `crt/crtexe.c` (fd8dc5954b65dc5eeb02b11c48a9fe5681f4f420) and
+  `crt/pseudo-reloc.c` (dd2a28e8c2a82fbd0d00731c38e666c09738d1f3)
+  contain public-domain declarations. Include upstream DISCLAIMER.PD
+  (91fb0d6dc9d1f65394cbec575a857e635868ed74); it was not separately
+  collected in the notice candidate. Exact startup and header mapping
+  remains to be finished.
+- All nine selected winpthreads C source headers were read at this commit:
+  affinity (7beca8af029223e91ddfdece08f2f3a95398e2eb),
+  cond (bb78b219f11a929f423fe1b780decd0054c9008d),
+  misc (46a2016fbc5423c74502f4d3aa6e7d379217389a),
+  mutex (6f35170e52e111d8bf3aa53161d8fa1c709bdd27),
+  rwlock (f2559c9e3c2805ede1a48afd49be635a42250f82),
+  sched (9d0bef38fe2e28f54ba20b70278ae6d59d9bc8be),
+  spinlock (592e583bb8be87a4ef9e9e975df17d3246496002),
+  thread (07a33119c33e6fd70039da861a4d91038248d787),
+  time (e091ea069141aa056c2d82707f57abed9d12591e).
+  All have MIT-form headers; preserve exact years and holders (including
+  Intel in mutex.c). Keep full winpthreads COPYING, including Lockless BSD
+  terms, and check included headers/derived code. cond.c references ACE;
+  investigate provenance before clearance. Not a complete license opinion.
+
+## Distribution gate — proposed same-release source pairing
+
+Use the already approved GitHub Releases channel, not expiring Actions
+artifacts, mutable upstream-only links or a new server. GitHub documents
+a per-asset limit below 2 GiB and no total release/bandwidth cap:
+https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases
+The diagnostic 266.5 MB source ZIP fits. GPLv3 section 6(d) requires
+equivalent corresponding-source access alongside the object code without
+additional charge: https://opensource.org/license/gpl-3.0
+For a future owner-authorized release, retain the exact final Windows and
+macOS FFmpeg ZIPs and complete corresponding source(s) together, with
+SHA256, actual build commit, toolchain package versions and hashes,
+patches, build/install instructions and per-file notices. Collect final
+link maps and config from the very same build that produces retained
+binaries. No claim of bit-identical rebuilds. Put license and source
+directions in the binary package and release notes; retain matching
+sources for as long as binary access is offered. Verify public access
+and hash before production pin changes. No release or upload authorized now.
+Do not install source archives on users' machines. Separate application
+source and notices also need completion.
+
+MSVC: Microsoft Learn confirms x64 v14 runtime compatibility with
+2017–2026 tools and Windows 10/11, and requires a version at least as
+recent as the compiler used. The actual minimum remains unproven.
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+The official end-user license page still exposes an embedded document,
+not readable full terms. Do not retry the already failed DOCX route:
+https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/
+Keep central vendor provisioning, no private DLLs, no bundled redistributable,
+no silent consent or execution. Clean-host provisioning with owner approval
+and exact minimum OS/runtime are separate open gates.
+
+Next: finish selected MinGW/GCC member source headers, manifest generator
+terms and codec notices, resolve Cephes/ACE applicability, then complete
+application native and Deno attribution/security review. No exploratory
+native build or repeated source/signature run is needed merely to record
+this result. A final same-artifact native/frozen validation is mandatory
+only when actual distribution assets can be retained and paired.
