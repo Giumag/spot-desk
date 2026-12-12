@@ -1232,3 +1232,27 @@ is the targeted assembly check, including refusal of a changed lock and
 notice. No change to production packaging or native dependencies yet.
 Final native attribution, final source correspondence, retained FFmpeg
 binary/source pair, MSVC and physical acceptance remain release gates.
+
+Notice assembly result: run 48968854212, job 150614825977, PASS.
+Both negative checks passed: mismatched lock and modified notice refused.
+Text-only artifact 16614596307 (expires 19 December), 283454 bytes,
+SHA256 b0676a2d6284ab5ffcad09225b9e2ff722fb748be258e3a57d52c3bb58caba6f.
+Downloaded and independently checked CRC, exact four entries and
+per-platform text identities:
+
+| Target | Inputs | Wheel notices included | THIRD-PARTY-NOTICES.txt SHA256 | SOURCE-CANDIDATES.json SHA256 |
+| --- | ---: | ---: | --- | --- |
+| Windows x64 | 73 | 98 | 842a0413a6954118a169fb60f8301d215d17545347bdb379ef88e7d71e462803 | f606663de27acdf20bda5579dc0f939accdfee620316a3d93c8fee6fc524cf59 |
+| macOS ARM64 | 72 | 97 | 027d2a074d72843ded3d6e841f9b9a59c23924b6080e583da4bded51dfb9cb9d | 5a14045d568a51cfd3674330fdd3c6a7585d12b2d28b3509f3a494461576aff6 |
+
+Includes seven reference texts plus the target wheel notices, with
+commercial Qt references deliberately excluded. No release authorization,
+no installation, no production packaging modification. Do not repeat
+these collection/assembly runs merely to reconfirm identical inputs.
+Next focus: close actual native curl-impersonate and Rust dependency
+attribution, then the native Qt/CPython/Pillow notice gaps using existing
+exact build/SBOM evidence. Integrate approved final notice/source files
+before freezing and signing the final application, not by modifying an
+already signed macOS bundle. Verify the installer retains the final
+notice files and source directions. Do not treat this review-only text
+artifact as final materials.
