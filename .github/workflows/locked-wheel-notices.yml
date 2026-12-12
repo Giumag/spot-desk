@@ -1,0 +1,34 @@
+name: Locked wheel notice inventory
+
+on:
+  push:
+    branches:
+      - probe/m16-ffmpeg-audio-network
+    paths:
+      - 'tools/collect_locked_wheel_notices.py'
+      - 'tests/test_locked_wheel_notices.py'
+      - '.github/workflows/locked-wheel-notices.yml'
+      - 'requirements-build-*.lock'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s tests -p test_locked_wheel_notices.py -v
+      - run: python -m tools.collect_locked_wheel_notices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: locked-wheel-notice-evidence
+          path: wheel-notice-evidence/
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Review-only text evidence; no executable, wheel, source archive or release uploaded."
