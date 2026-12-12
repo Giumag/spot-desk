@@ -21,6 +21,7 @@ QPushButton, QLineEdit, QComboBox {
     padding: 5px 9px;
 }
 QPushButton { background: palette(button); }
+QPushButton[compact="true"] { min-height: 16px; padding: 3px 8px; border-radius: 7px; }
 QPushButton:hover, QComboBox:hover { background: palette(alternate-base); }
 QPushButton:pressed, QPushButton:checked { background: palette(midlight); }
 QPushButton:focus, QLineEdit:focus, QComboBox:focus {
@@ -64,11 +65,11 @@ QMenuBar::item { padding: 3px 8px; border-radius: 6px; }
 QMenuBar::item:selected { background: palette(alternate-base); }
 QTabWidget::pane { border: none; background: palette(window); }
 QTabBar::tab {
-    background: palette(alternate-base); color: palette(text);
-    border: 1px solid transparent; border-radius: 9px;
-    padding: 5px 16px; margin: 2px 3px;
+    background: transparent; color: palette(placeholder-text);
+    border: 1px solid transparent; border-radius: 8px;
+    padding: 6px 17px; margin: 1px 2px;
 }
-QTabBar::tab:selected { background: palette(base); border-color: palette(mid); font-weight: 600; }
+QTabBar::tab:selected { background: palette(base); color: palette(text); border-color: palette(mid); font-weight: 600; }
 QTabBar::tab:hover:!selected { background: palette(midlight); }
 QTabBar::tab:focus { border-color: palette(highlight); }
 QScrollArea { border: none; background: transparent; }
@@ -78,7 +79,9 @@ QTableWidget, QListWidget, QPlainTextEdit {
     alternate-background-color: palette(alternate-base);
     selection-background-color: palette(midlight); selection-color: palette(text);
 }
+QTableWidget { selection-background-color: palette(alternate-base); }
 QTableWidget::item { padding: 3px; border: none; }
+QTableWidget::item:focus { border-bottom: 1px solid palette(highlight); }
 QHeaderView { background: palette(base); }
 QHeaderView::section {
     background: palette(base); color: palette(placeholder-text);
@@ -86,6 +89,11 @@ QHeaderView::section {
     padding: 4px 5px;
 }
 QPlainTextEdit { padding: 3px 5px; }
+QPlainTextEdit#pathPreview {
+    background: palette(base); border: 1px solid transparent;
+    border-radius: 6px; color: palette(text); padding: 1px 2px;
+}
+QPlainTextEdit#pathPreview:focus { border-color: palette(highlight); }
 QGroupBox {
     border: 1px solid palette(mid); border-radius: 10px;
     margin-top: 12px; padding: 9px; background: palette(base);

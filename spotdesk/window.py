@@ -236,6 +236,7 @@ class MainWindow(QMainWindow):
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         quit_action.triggered.connect(self._request_exit)
         self.menuBar().addMenu(self._tr("File")).addAction(quit_action)
+        self.addAction(quit_action)
         from spotdesk import __version__
         from spotdesk.updates import ReleaseCheck
 
@@ -264,8 +265,8 @@ class MainWindow(QMainWindow):
 
         central = QWidget(self)
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(12, 6, 12, 6)
-        outer.setSpacing(4)
+        outer.setContentsMargins(16, 8, 16, 8)
+        outer.setSpacing(6)
         self.tabs = QTabWidget(central)
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setExpanding(False)
@@ -287,7 +288,7 @@ class MainWindow(QMainWindow):
 
         self.download_tab = QWidget()
         download_layout = QVBoxLayout(self.download_tab)
-        download_layout.setContentsMargins(4, 6, 4, 4)
+        download_layout.setContentsMargins(0, 6, 0, 0)
         download_layout.setSpacing(6)
         download_page = QWidget()
         layout = QVBoxLayout(download_page)
@@ -317,8 +318,10 @@ class MainWindow(QMainWindow):
         intro.setProperty("visualRole", "muted")
         intro.setWordWrap(True)
         heading_row = QHBoxLayout()
+        heading_row.setSpacing(12)
         heading_row.addWidget(heading)
-        heading_row.addWidget(intro, 1)
+        heading_row.addStretch(1)
+        heading_row.addWidget(intro, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         download_layout.addLayout(heading_row)
         row = QHBoxLayout()
         self.link = QLineEdit()
@@ -326,11 +329,13 @@ class MainWindow(QMainWindow):
         self.link.setAccessibleName(self._tr("Spotify link"))
         self.preview_button = QPushButton(self._tr("Load link"))
         self.preview_button.setProperty("primary", True)
+        self.preview_button.setMinimumWidth(94)
         row.addWidget(self.link, 1)
         row.addWidget(self.preview_button)
         self.preview_cancel = QPushButton(self._tr("Cancel loading"))
         row.addWidget(self.preview_cancel)
-        self.import_links_button = QPushButton(self._tr("Paste multiple links…"))
+        self.import_links_button = QPushButton(self._tr("Multiple links…"))
+        self.import_links_button.setToolTip(self._tr("Paste multiple links…"))
         row.addWidget(self.import_links_button)
         download_layout.addLayout(row)
         self.imported_row = QWidget()
@@ -377,8 +382,8 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(SELECTION_COLUMN, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(SELECTION_COLUMN, 32)
         header.resizeSection(1, 120)
-        header.resizeSection(2, 158)
-        header.resizeSection(4, 108)
+        header.resizeSection(2, 176)
+        header.resizeSection(4, 128)
         header.resizeSection(5, 230)
         self.table.setAccessibleName(self._tr("Loaded tracks"))
         self.table.setMinimumHeight(80)
@@ -400,11 +405,15 @@ class MainWindow(QMainWindow):
         self.selection_summary.setFont(selection_font)
         self.playlist_select_all = QPushButton(self._tr("Select all"))
         self.deselect_all = QPushButton(self._tr("Deselect all"))
+        for button in (self.playlist_select_all, self.deselect_all):
+            button.setProperty("compact", True)
         selection_row.addWidget(self.selection_summary, 1)
         selection_row.addWidget(self.playlist_select_all)
         selection_row.addWidget(self.deselect_all)
         download_layout.addWidget(self.selection_bar)
-        playlist_actions = QHBoxLayout()
+        self.playlist_actions = QWidget()
+        playlist_actions = QHBoxLayout(self.playlist_actions)
+        playlist_actions.setContentsMargins(0, 0, 0, 0)
         self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
         self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
         for button in (self.playlist_plan_button, self.playlist_export_button):
@@ -500,19 +509,19 @@ class MainWindow(QMainWindow):
         self.options_close.clicked.connect(self.options_panel.accept)
         options_layout.addWidget(self.options_close, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(self.preview_stack, 1)
-        layout.addLayout(playlist_actions)
         download_layout.addWidget(self.download_scroll, 1)
+        download_layout.addWidget(self.playlist_actions)
         download_settings = QWidget()
         download_settings.setObjectName("downloadSettings")
         settings_strip = QVBoxLayout(download_settings)
-        settings_strip.setContentsMargins(9, 6, 9, 6)
-        settings_strip.setSpacing(4)
+        settings_strip.setContentsMargins(10, 8, 10, 6)
+        settings_strip.setSpacing(5)
         settings_strip.addLayout(destination_row)
         row = QHBoxLayout()
         for control, label_text, minimum in (
-            (self.audio_format, "Format", 5),
-            (self.bitrate, "Bitrate", 9),
-            (self.preset, "Folder preset", 12),
+            (self.audio_format, "Format", 4),
+            (self.bitrate, "Bitrate", 8),
+            (self.preset, "Folder preset", 10),
         ):
             control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             control.setMinimumContentsLength(minimum)
@@ -524,11 +533,12 @@ class MainWindow(QMainWindow):
             field.addWidget(label)
             field.addWidget(control)
             row.addLayout(field, 2 if control is self.preset else 1)
-        self.options_toggle = QPushButton(self._tr("Edit options"))
+        self.options_toggle = QPushButton(self._tr("More options…"))
         self.options_toggle.setCheckable(True)
         self.options_toggle.toggled.connect(self._set_options_visible)
         self.options_panel.finished.connect(lambda _: self.options_toggle.setChecked(False))
         self.personal_presets_button = QPushButton(self._tr("Personal presets"))
+        self.personal_presets_button.setToolTip(self._tr("Save or apply your download settings."))
         self.personal_presets_menu = QMenu(self.personal_presets_button)
         self.personal_presets_menu.aboutToShow.connect(self._populate_personal_presets_menu)
         self.personal_presets_button.setMenu(self.personal_presets_menu)
@@ -539,16 +549,20 @@ class MainWindow(QMainWindow):
         download_layout.addWidget(download_settings)
         self.options_panel.hide()
         self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
+        self.path_preview.setObjectName("pathPreview")
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
+        self.path_preview.setToolTip(self._tr("Planned destination"))
         self.path_preview.setReadOnly(True)
         self.path_preview.setTabChangesFocus(True)
         self.path_preview.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.path_preview.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         # Keep long paths scrollable and copyable without growing the fixed footer.
         self._set_path_preview_height(2)
-        self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
+        self.playlist_note = QLabel(self._tr("Existing audio is never replaced or removed."))
+        self.playlist_note.setProperty("visualRole", "muted")
         self.playlist_note.setWordWrap(True)
-        layout.addWidget(self.playlist_note)
+        playlist_actions.addWidget(self.playlist_note, 1)
+        settings_strip.addWidget(self.path_preview)
 
         # Keep the path, authorization notice and primary actions outside the
         # scrolling editor so they cannot disappear below a long preview.
@@ -556,14 +570,14 @@ class MainWindow(QMainWindow):
         actions = QVBoxLayout(self.download_actions)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(4)
-        actions.addWidget(self.path_preview)
-        note = QLabel(self._tr("Audio comes from external sources, not Spotify. Download or queue only audio you have permission to download."))
+        note = QLabel(self._tr("Audio from external sources, not Spotify. Authorized content only."))
         note.setWordWrap(True)
         note.setProperty("visualRole", "muted")
         row = QHBoxLayout()
         row.addWidget(note, 1)
         self.download_button = QPushButton(self._tr("Download selected track"))
         self.download_button.setMinimumHeight(34)
+        self.download_button.setMinimumWidth(132)
         self.download_button.setProperty("primary", True)
         self.verify_button = QPushButton(self._tr("Verify existing file"))
         self.enqueue_button = QPushButton(self._tr("Add to queue"))
@@ -668,6 +682,7 @@ class MainWindow(QMainWindow):
         self._elapsed_timer.timeout.connect(self._update_elapsed)
         self.status = QLabel(self._tr("Ready. This is a development preview, not a release."))
         self.status.setWordWrap(True)
+        self.status.setProperty("visualRole", "muted")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         outer.addWidget(self.status)
@@ -713,10 +728,23 @@ class MainWindow(QMainWindow):
                     self.destination.setText(defaults["destination"])
             except OSError:
                 self.status.setText(self._tr("Could not read local preferences. Using defaults."))
+        if sys.platform == "win32":
+            self._install_compact_menu()
         self._refresh()
 
+    def _install_compact_menu(self):
+        # The tabs already provide navigation. Keep all existing commands
+        # accessible through one menu rather than repeating the tab labels.
+        self.main_menu_button = QPushButton(self._tr("Menu"), self.tabs)
+        self.main_menu = QMenu(self.main_menu_button)
+        for action in self.menuBar().actions():
+            self.main_menu.addAction(action)
+        self.main_menu_button.setMenu(self.main_menu)
+        self.tabs.setCornerWidget(self.main_menu_button, Qt.Corner.TopRightCorner)
+        self.menuBar().hide()
+
     def _set_options_visible(self, visible):
-        self.options_toggle.setText(self._tr("Hide options" if visible else "Edit options"))
+        self.options_toggle.setText(self._tr("Hide options" if visible else "More options…"))
         if visible:
             self.options_panel.show()
             self.options_panel.raise_()
@@ -1040,6 +1068,7 @@ class MainWindow(QMainWindow):
         self.preset.setEnabled(editing and has_tracks)
         self.advanced_toggle.setEnabled(editing and has_tracks)
         self.advanced_options.setEnabled(editing and has_tracks)
+        self.playlist_actions.setVisible(playlist)
         self.playlist_note.setVisible(playlist)
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
@@ -1049,8 +1078,12 @@ class MainWindow(QMainWindow):
         self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
         self.deselect_all.setVisible(bool(self._tracks))
         self.deselect_all.setEnabled(editing and bool(selected))
-        self.download_button.setText(self._tr("Update selected tracks") if playlist else
-                                     self._tr("Download selected tracks") if len(selected) > 1 else self._tr("Download selected track"))
+        self.download_button.setText(
+            self._tr("Update {count} tracks", count=len(selected)) if playlist and len(selected) > 1 else
+            self._tr("Update track") if playlist and len(selected) == 1 else
+            self._tr("Update selected tracks") if playlist else
+            self._tr("Download {count} tracks", count=len(selected)) if len(selected) > 1 else
+            self._tr("Download track") if len(selected) == 1 else self._tr("Download"))
         if playlist:
             selected = self._selected_rows()
             planned = (self._playlist_payload is not None and self._playlist_scope is not None
@@ -1071,6 +1104,13 @@ class MainWindow(QMainWindow):
             can_verify = (planned is not None and len(planned[2]) == 1
                           and planned[2][0].conflict == "existing_path")
             self.playlist_export_button.setEnabled(False)
+            if editing:
+                # The column is useful for actual conflicts, not a wall of
+                # identical "Ready" entries. Keep the underlying plan intact.
+                self.table.setColumnHidden(4, not (group and planned is not None
+                                                   and any(plan.conflict for plan in planned[2])))
+        if playlist:
+            self.table.setColumnHidden(4, False)
         self.verify_button.setVisible(can_verify)
         self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
         can_confirm = editing and ready and not self._queue_blocked
@@ -1412,7 +1452,7 @@ class MainWindow(QMainWindow):
                             + "\n" + text)
             else:
                 conflicts = sum(bool(plan.conflict) for plan in plans)
-                text = self._tr("{count} selected · {conflicts} conflicts. File paths available in Edit options.",
+                text = self._tr("{count} selected · {conflicts} conflicts. File paths in More options.",
                                 count=len(plans), conflicts=conflicts)
             self._set_path_preview(text)
             return root, tracks, plans
@@ -1605,8 +1645,8 @@ class MainWindow(QMainWindow):
             missing = result.get("unavailable_returned", 0)
             self._unavailable_returned = missing
             self._editor_message(
-                self._tr("{count} tracks returned; {missing} unusable returned entries. The source may omit unavailable tracks.",
-                         count=len(self._tracks), missing=missing)
+                self._tr("{missing} returned entries unavailable. The source may omit others.", missing=missing)
+                if missing else self._tr("Tracks loaded. The source may omit unavailable tracks.")
             )
         else:
             code = result.get("code", "unknown")

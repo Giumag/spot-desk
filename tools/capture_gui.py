@@ -115,6 +115,8 @@ def capture(app, root, output, language, size):
             finish(tracks(24))
             assert len(window.table.selectionModel().selectedRows()) == 24
             shot("05-album-all")
+            assert window.table.isColumnHidden(4)
+            assert window.download_button.text() == window._tr("Download {count} tracks", count=24)
             assert window.audio_format.isVisible() and window.bitrate.isVisible() and window.preset.isVisible()
             table_height = window.table.viewport().height()
             assert table_height >= 120
@@ -177,6 +179,12 @@ def capture(app, root, output, language, size):
             app.processEvents()
             shot("07d-presets-menu", window.personal_presets_menu, "presets-menu")
             window.personal_presets_menu.hide()
+            if hasattr(window, "main_menu"):
+                window.main_menu.popup(window.main_menu_button.mapToGlobal(
+                    window.main_menu_button.rect().bottomLeft()))
+                app.processEvents()
+                shot("07e-main-menu", window.main_menu, "main-menu")
+                window.main_menu.hide()
 
             begin("playlist")
             items = tracks(6)
@@ -201,6 +209,9 @@ def capture(app, root, output, language, size):
             assert len(window._playlist_entries) == len(items)
             assert not window.download_button.isEnabled()
             shot("09-playlist-partial")
+            assert window.playlist_plan_button.isVisible() and window.playlist_export_button.isVisible()
+            assert not window.download_scroll.isAncestorOf(window.playlist_plan_button)
+            assert not window.table.isColumnHidden(4)
             window.table.clearSelection()
             window.table.selectRow(1)
             assert window.download_button.isEnabled()

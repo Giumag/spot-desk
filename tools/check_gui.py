@@ -1135,7 +1135,13 @@ def check_compact_preview(app, url):
             assert window.options_panel.isHidden()
             assert window.audio_format.currentText() == "MP3"
             assert window.table.isColumnHidden(1)
+            assert window.table.isColumnHidden(4)  # all paths are ready
             assert window.audio_format.isVisible()
+            assert window.download_button.text() == window._tr("Download {count} tracks", count=64)
+            if hasattr(window, "main_menu"):
+                assert window.menuBar().isHidden()
+                assert window.main_menu_button.isVisible()
+                assert len(window.main_menu.actions()) == len(window.menuBar().actions())
             assert len(window._selected_rows()) == 64
             window.deselect_all.click()
             assert not window._selected_rows() and not window.download_button.isEnabled()
