@@ -120,10 +120,15 @@ def main():
                 # https://mail-index.netbsd.org/pkgsrc-changes/2023/08/04/msg280080.html
                 configure = source / "configure"
                 data = configure.read_bytes()
+                # Match the Darwin CFLAGS assignment documented in pkgsrc,
+                # not every occurrence in the generated libtool configure.
                 flag = b" -force_cpusubtype_ALL"
-                if data.count(flag) != 1:
-                    raise RuntimeError("Unexpected Vorbis compatibility patch context")
-                patched = data.replace(flag, b"")
+                context = b'CFLAGS="-DDARWIN -fno-common -force_cpusubtype_ALL -Wall -g -O3 -ffast-math -fsigned-char"'
+                count = data.count(context)
+                print("Vorbis configure flag/context counts:", data.count(flag), count, flush=True)
+                if count != 1:
+                    raise RuntimeError("Unexpected Vorbis Darwin CFLAGS context")
+                patched = data.replace(context, context.replace(flag, b""), 1)
                 configure.write_bytes(patched)
                 print("Vorbis configure patch SHA256:", hashlib.sha256(data).hexdigest(),
                       "->", hashlib.sha256(patched).hexdigest(), flush=True)
