@@ -917,9 +917,20 @@ def check_local_state(app, url):
         assert other.preset.currentData() == "playlist-artist"
         assert other.numbering.currentData() == "playlist"
         other.audio_format.setCurrentIndex(other.audio_format.findData("mp3"))
+        other._set_presets("track")
+        other._populate_personal_presets_menu()
+        action = next(a for a in other.personal_presets_menu.actions() if a.text() == "My FLAC")
+        assert not action.isEnabled()
+        other._set_presets("playlist")
+        other._populate_personal_presets_menu()
+        action = next(a for a in other.personal_presets_menu.actions() if a.text() == "My FLAC")
+        assert action.isEnabled()
+        action.trigger()
+        assert other.audio_format.currentData() == "flac" and not other.download_button.isEnabled()
+        other.audio_format.setCurrentIndex(other.audio_format.findData("mp3"))
         with patch("spotdesk.window.QInputDialog.getItem", return_value=("My FLAC", True)):
             other._apply_personal_preset()
-        assert other.audio_format.currentData() == "flac" and not other.download_button.isEnabled()
+        assert other.audio_format.currentData() == "flac"
 
         other.activity.start_single({"title": "Synthetic track", "url": url})
         other._finish_activity("cancelled")
@@ -1161,19 +1172,30 @@ def check_compact_preview(app, url):
                 assert tab.rect().contains(control.rect().translated(
                     control.mapTo(tab, control.rect().topLeft())))
             assert not window.audio_format.isVisible()
+            viewport_height = window.table.viewport().height()
             window.options_toggle.click()
             app.processEvents()
+            assert window.options_panel.isVisible() and not window.options_panel.isModal()
+            assert window.table.viewport().height() == viewport_height
             window.show_paths.setChecked(True)
             assert not window.table.isColumnHidden(5)
             window.show_paths.setChecked(False)
             assert window.table.isColumnHidden(5)
             for control in (window.audio_format, window.bitrate, window.preset, window.advanced_toggle):
                 assert control.isVisible()
-                assert tab.rect().contains(control.rect().translated(
-                    control.mapTo(tab, control.rect().topLeft())))
-            window.options_toggle.click()
+                assert window.options_panel.rect().contains(control.rect().translated(
+                    control.mapTo(window.options_panel, control.rect().topLeft())))
+            window.advanced_toggle.setChecked(True)
             app.processEvents()
-            assert window.options_panel.isHidden()
+            assert window.table.viewport().height() == viewport_height
+            assert window.advanced_options.isVisible()
+            window.options_close.click()
+            app.processEvents()
+            assert window.options_panel.isHidden() and not window.options_toggle.isChecked()
+            window.options_toggle.click()
+            window.tabs.setCurrentWidget(window.activity_scroll)
+            assert window.options_panel.isHidden() and not window.options_toggle.isChecked()
+            window.tabs.setCurrentWidget(window.download_tab)
             assert window.activity_scroll.widget().layout().itemAt(0).widget().isAncestorOf(window.queue_start_button)
             central = window.centralWidget()
             for button in (window.download_button, window.enqueue_button):

@@ -50,11 +50,12 @@ def capture(app, root, output, language, size):
     window.show()
     manifest = []
 
-    def shot(name):
+    def shot(name, target=None):
         app.processEvents()
         app.processEvents()
-        assert window.isVisible()
-        pixmap = window.grab()
+        target = window if target is None else target
+        assert target.isVisible()
+        pixmap = target.grab()
         path = output / (name + ".png")
         assert not pixmap.isNull() and pixmap.save(str(path), "PNG"), name
         image = QImage(str(path))
@@ -66,7 +67,8 @@ def capture(app, root, output, language, size):
         if app.styleHints().colorScheme() == Qt.ColorScheme.Dark:
             assert dark_fraction > 0.6, f"Dark scheme did not render dark: {name} ({dark_fraction:.2f})"
         record = dict(file=path.name, requested=list(size),
-                      widget=[window.width(), window.height()],
+                      widget=[target.width(), target.height()],
+                      surface="main" if target is window else "options",
                       pixels=[image.width(), image.height()],
                       device_pixel_ratio=pixmap.devicePixelRatio(),
                       dark_fraction=round(dark_fraction, 3),
@@ -140,12 +142,29 @@ def capture(app, root, output, language, size):
             assert len(window._selected_rows()) == 24
             window.table.clearSelection()
             window.table.selectRow(2)
+            height = window.table.viewport().height()
             window.options_toggle.click()
-            shot("07a-options")
+            shot("07a-options", window.options_panel)
+            assert window.table.viewport().height() == height
             window.advanced_toggle.setChecked(True)
-            shot("07-advanced")
+            shot("07-advanced", window.options_panel)
+            assert window.table.viewport().height() == height
             window.advanced_toggle.setChecked(False)
-            window.options_toggle.click()
+            window.options_close.click()
+            assert window.options_panel.isHidden() and not window.options_toggle.isChecked()
+            # Save and apply via the actual Download controls, using isolated preferences.
+            with patch("spotdesk.window.QInputDialog.getText", return_value=("Fixture MP3", True)):
+                window._populate_personal_presets_menu()
+                save = next(a for a in window.personal_presets_menu.actions()
+                            if a.text() == window._tr("Save personal preset…"))
+                save.trigger()
+            window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
+            window._populate_personal_presets_menu()
+            preset = next(a for a in window.personal_presets_menu.actions() if a.text() == "Fixture MP3")
+            preset.trigger()
+            assert window.audio_format.currentData() == "mp3"
+            assert window._selected_rows() == [2]
+            shot("07b-preset-applied")
 
             begin("playlist")
             items = tracks(6)

@@ -9,7 +9,7 @@ import unicodedata
 from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker, QItemSelectionModel, QRectF, QPointF
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption, QPainter, QPen, QPalette, QPainterPath
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLayout,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
     QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -312,11 +312,20 @@ class MainWindow(QMainWindow):
             playlist_actions.addWidget(button)
         playlist_actions.addStretch(1)
 
-        self.options_panel = QWidget()
+        # Details are optional and modeless: opening them never shrinks the
+        # track list, and every change still updates the same live controls.
+        self.options_panel = QDialog(self)
+        self.options_panel.setWindowTitle(self._tr("Download options"))
+        self.options_panel.setModal(False)
+        self.options_panel.setMinimumWidth(420)
         options_layout = QVBoxLayout(self.options_panel)
-        options_layout.setContentsMargins(0, 0, 0, 0)
-        options_layout.setSpacing(4)
-        row = QHBoxLayout()
+        options_layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        options_layout.setSpacing(8)
+        explanation = QLabel(self._tr("Changes apply immediately to the next download."))
+        explanation.setWordWrap(True)
+        options_layout.addWidget(explanation)
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.audio_format = QComboBox()
         self.audio_format.setAccessibleName(self._tr("Audio format"))
         for value in BITRATES:
@@ -327,13 +336,10 @@ class MainWindow(QMainWindow):
         self._set_bitrates()
         label = QLabel(self._tr("Format"))
         label.setBuddy(self.audio_format)
-        row.addWidget(label)
-        row.addWidget(self.audio_format, 1)
+        form.addRow(label, self.audio_format)
         label = QLabel(self._tr("Bitrate"))
         label.setBuddy(self.bitrate)
-        row.addWidget(label)
-        row.addWidget(self.bitrate, 1)
-        options_layout.addLayout(row)
+        form.addRow(label, self.bitrate)
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
@@ -360,12 +366,10 @@ class MainWindow(QMainWindow):
         self.preset = QComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
-        row = QHBoxLayout()
         label = QLabel(self._tr("Folder preset"))
         label.setBuddy(self.preset)
-        row.addWidget(label)
-        row.addWidget(self.preset, 1)
-        options_layout.addLayout(row)
+        form.addRow(label, self.preset)
+        options_layout.addLayout(form)
         self.show_paths = QCheckBox(self._tr("Show file paths in list"))
         options_layout.addWidget(self.show_paths)
         self.show_paths.toggled.connect(self._update_path_column)
@@ -375,7 +379,8 @@ class MainWindow(QMainWindow):
         self.advanced_options = QWidget()
         advanced = QVBoxLayout(self.advanced_options)
         advanced.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
+        naming_form = QFormLayout()
+        naming_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.filename = QComboBox()
         self.filename.setAccessibleName(self._tr("File name pattern"))
         for value, label in (
@@ -389,13 +394,11 @@ class MainWindow(QMainWindow):
         self._set_numbering(None)
         label = QLabel(self._tr("File name"))
         label.setBuddy(self.filename)
-        row.addWidget(label)
-        row.addWidget(self.filename, 1)
+        naming_form.addRow(label, self.filename)
         label = QLabel(self._tr("Numbering"))
         label.setBuddy(self.numbering)
-        row.addWidget(label)
-        row.addWidget(self.numbering, 1)
-        advanced.addLayout(row)
+        naming_form.addRow(label, self.numbering)
+        advanced.addLayout(naming_form)
         self.all_artists = QCheckBox(self._tr("Use all track artists in names"))
         self.split_compilations = QCheckBox(self._tr("Group by track artist instead of album artist"))
         advanced.addWidget(self.all_artists)
@@ -403,6 +406,10 @@ class MainWindow(QMainWindow):
         self.advanced_options.hide()
         options_layout.addWidget(self.advanced_options)
         self.advanced_toggle.toggled.connect(self.advanced_options.setVisible)
+        self.options_close = QPushButton(self._tr("Close"))
+        self.options_close.setAutoDefault(False)
+        self.options_close.clicked.connect(self.options_panel.accept)
+        options_layout.addWidget(self.options_close, 0, Qt.AlignmentFlag.AlignRight)
         layout.addWidget(self.preview_stack, 1)
         layout.addLayout(playlist_actions)
         download_layout.addWidget(self.download_scroll, 1)
@@ -413,13 +420,17 @@ class MainWindow(QMainWindow):
         self.options_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.options_toggle = QPushButton(self._tr("Edit options"))
         self.options_toggle.setCheckable(True)
-        self.options_toggle.toggled.connect(self.options_panel.setVisible)
-        self.options_toggle.toggled.connect(lambda expanded: self.options_toggle.setText(
-            self._tr("Hide options" if expanded else "Edit options")))
+        self.options_toggle.toggled.connect(self._set_options_visible)
+        self.options_panel.finished.connect(lambda _: self.options_toggle.setChecked(False))
         row.addWidget(self.options_summary, 1)
+        self.personal_presets_button = QPushButton(self._tr("Personal presets"))
+        self.personal_presets_menu = QMenu(self.personal_presets_button)
+        self.personal_presets_menu.aboutToShow.connect(self._populate_personal_presets_menu)
+        self.personal_presets_button.setMenu(self.personal_presets_menu)
+        self.personal_presets_button.setVisible(self._local_state is not None)
+        row.addWidget(self.personal_presets_button)
         row.addWidget(self.options_toggle)
         download_layout.addLayout(row)
-        download_layout.addWidget(self.options_panel)
         self.options_panel.hide()
         self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
@@ -472,6 +483,7 @@ class MainWindow(QMainWindow):
         self.elapsed.setAccessibleName(self._tr("Elapsed time"))
         self.elapsed.hide()
         outer.addWidget(self.elapsed)
+        self.tabs.currentChanged.connect(self._download_tab_changed)
         current_group = QGroupBox(self._tr("Current or last audio activity"))
         current_layout = QVBoxLayout(current_group)
         self.empty_activity = QLabel(self._tr("No audio operation yet. Start a download from Download."))
@@ -602,6 +614,26 @@ class MainWindow(QMainWindow):
             except OSError:
                 self.status.setText(self._tr("Could not read local preferences. Using defaults."))
         self._refresh()
+
+    def _set_options_visible(self, visible):
+        self.options_toggle.setText(self._tr("Hide options" if visible else "Edit options"))
+        if visible:
+            self.options_panel.show()
+            self.options_panel.raise_()
+            self.options_panel.activateWindow()
+        else:
+            self.options_panel.hide()
+
+    def _download_tab_changed(self, index):
+        if index != 0:
+            self.options_toggle.setChecked(False)
+        self._sync_elapsed_visibility()
+
+    def _sync_elapsed_visibility(self):
+        # The previous operation's elapsed time belongs to Activity, not
+        # the editor. Keep actual progress visible while work is running.
+        self.elapsed.setVisible(bool(self.elapsed.text()) and (
+            self._mode is not None or self.tabs.currentWidget() is self.activity_scroll))
 
     def _check_updates(self):
         if self._release_check.start():
@@ -742,19 +774,48 @@ class MainWindow(QMainWindow):
                                               sorted(presets), 0, False)
         return (name, presets[name]) if accepted else (None, None)
 
+    def _preset_compatible(self, layout):
+        return self._source_kind in (None, "playlist") or not (
+            layout["preset"].startswith("playlist") or layout["numbering"] == "playlist")
+
+    def _apply_saved_layout(self, layout):
+        if not self._editor_ready():
+            return
+        try:
+            if not self._preset_compatible(layout):
+                raise ValueError("This preset requires playlist context.")
+            self._apply_layout(layout)
+            self._editor_message(self._tr("Personal preset applied. Confirm the new destination preview before downloading."))
+        except (ValueError, OSError) as error:
+            self._local_error(error)
+
+    def _populate_personal_presets_menu(self):
+        menu = self.personal_presets_menu
+        menu.clear()
+        if self._local_state is None:
+            return
+        try:
+            presets = self._local_state.presets()
+        except (ValueError, OSError):
+            menu.addAction(self._tr("Could not read local preferences. Using defaults.")).setEnabled(False)
+            return
+        if not presets:
+            menu.addAction(self._tr("No personal presets saved.")).setEnabled(False)
+        for name, layout in sorted(presets.items()):
+            action = menu.addAction(name.replace("&", "&&"))
+            action.setEnabled(self._editor_ready() and self._preset_compatible(layout))
+            action.triggered.connect(lambda checked=False, value=layout: self._apply_saved_layout(value))
+        menu.addSeparator()
+        menu.addAction(self._tr("Save personal preset…"), self._save_personal_preset)
+        menu.addAction(self._tr("Remove personal preset…"), self._remove_personal_preset).setEnabled(bool(presets))
+
     def _apply_personal_preset(self):
         if not self._editor_ready():
             return
         try:
             name, layout = self._choose_personal_preset()
-            if name is None or not self._editor_ready():
-                return
-            if self._source_kind not in (None, "playlist") and (
-                layout["preset"].startswith("playlist") or layout["numbering"] == "playlist"
-            ):
-                raise ValueError("This preset requires playlist context.")
-            self._apply_layout(layout)
-            self._editor_message(self._tr("Personal preset applied. Confirm the new destination preview before downloading."))
+            if name is not None:
+                self._apply_saved_layout(layout)
         except (ValueError, OSError) as error:
             self._local_error(error)
 
@@ -870,6 +931,10 @@ class MainWindow(QMainWindow):
             format=self.audio_format.currentText(), bitrate=self.bitrate.currentText(),
             preset=self.preset.currentText()))
         has_tracks = bool(self._tracks) if playlist else bool(selected)
+        self.options_toggle.setEnabled(editing)
+        self.personal_presets_button.setEnabled(editing)
+        if not editing:
+            self.options_toggle.setChecked(False)
         self.audio_format.setEnabled(editing)
         self.bitrate.setEnabled(editing and bool(BITRATES[self.audio_format.currentData()]))
         self.preset.setEnabled(editing and has_tracks)
@@ -941,6 +1006,7 @@ class MainWindow(QMainWindow):
             self._update_elapsed()
             self._elapsed_timer.stop()
             self._activity_started = None
+        self._sync_elapsed_visibility()
 
     def _refresh_queue(self):
         active = self._queue.active
@@ -2014,6 +2080,7 @@ class MainWindow(QMainWindow):
             self._explicit_exit = False
 
     def closeEvent(self, event):
+        self.options_toggle.setChecked(False)
         if (not self._closing and not self._explicit_exit and self._has_work()
                 and self._hide_in_background()):
             event.ignore()

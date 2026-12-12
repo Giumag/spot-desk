@@ -53,6 +53,8 @@ IT = {
     "Loaded tracks": "Brani caricati",
     "Paste a Spotify link and click Load link to see tracks.": "Incolla un link Spotify e premi Carica link per visualizzare i brani.",
     "Edit options": "Modifica opzioni",
+    "Download options": "Opzioni di download",
+    "Changes apply immediately to the next download.": "Le modifiche si applicano subito al prossimo download.",
     "Hide options": "Nascondi opzioni",
     "Deselect all": "Deseleziona tutto",
     "Selected for download": "Selezionato per il download",
