@@ -1,0 +1,75 @@
+name: Notice payload candidate
+
+on:
+  push:
+    branches:
+      - probe/m16-ffmpeg-audio-network
+    paths:
+      - '.github/workflows/notice-payload-candidate.yml'
+      - 'tools/prepare_notice_candidate.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: locked-wheel-notice-evidence
+          run-id: 48968552488
+          github-token: ${{ github.token }}
+          path: wheel-notice-evidence
+      - run: python -m tools.prepare_notice_candidate wheel-notice-evidence notice-payload-candidate
+      - name: Check fail-closed lock mismatch and altered notice
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from tools.prepare_notice_candidate import prepare
+          evidence = Path("wheel-notice-evidence")
+          manifest = evidence / "manifest.json"
+          original = manifest.read_bytes()
+          changed = json.loads(original)
+          lock = next(iter(changed["locks"]))
+          changed["locks"][lock] = "0" * 64
+          manifest.write_text(json.dumps(changed))
+          try:
+              prepare(evidence, Path("wrong-lock-output"))
+          except ValueError as exc:
+              assert str(exc) == "Wheel notice evidence uses different platform locks"
+          else:
+              raise AssertionError("Wrong lock accepted")
+          finally:
+              manifest.write_bytes(original)
+          row = next(r for r in changed["wheels"] if r["notices"])
+          notice = evidence / row["notices"][0]["file"]
+          data = notice.read_bytes()
+          try:
+              notice.write_bytes(data + b"\nchanged")
+              try:
+                  prepare(evidence, Path("changed-notice-output"))
+              except ValueError as exc:
+                  assert str(exc) == "Notice identity mismatch"
+              else:
+                  raise AssertionError("Changed notice accepted")
+          finally:
+              notice.write_bytes(data)
+          print("PASS: lock mismatch and altered notice refused")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notice-payload-review-only
+          path: notice-payload-candidate/
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Review-only notice payload. No executable, source archive or public release."
