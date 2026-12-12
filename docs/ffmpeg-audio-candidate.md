@@ -110,3 +110,24 @@ No trust overrides, live media providers or production dependency changes.
 Rebuild needed because previous native binaries were discarded. Skip already
 validated audio/managed matrices on this targeted run; full checks required
 on final distribution artifacts.
+
+## Trusted HTTPS result and source payload consolidation
+
+Run 48962518106 at c9646ec61450f3ff819b0f81af4d8dee0bf017a4: both native jobs
+passed the targeted HTTPS diagnostic. Windows job 150594764813, macOS job
+150594764622. Both native binaries read the pinned CPython WAV with default
+system TLS, identical local and remote ffprobe metadata and decoded PCM.
+Reference SHA256 0c7b9ee51db4a46087da7530ade979f38e5de7a2e068b5a58cc9cc543aa8e394;
+PCM SHA256 65ec0e77ab753cacc20f37a6c6b9987ca159044c0fddfc6053ceb8ce1d8ec31f.
+This is one public source-code host; not all TLS versions/providers or encrypted HLS.
+Prior native negative TLS, controlled audio and managed integration remain valid
+for the same configuration. No additional exploratory native builds needed.
+
+The next source-only assembly includes all four exact MSYS2 signed source
+packages and detached signatures pinned to run 48960392704, checks the nested
+GCC archive digest against its signed recipe, the embedded MinGW Git pack/idx
+pairs for the exact CRT/winpthreads revision, and the manifest generator hash.
+No recipe execution or source checkout. Collect actual license text candidates
+and the exact managed/HTTPS build recipes in the temporary ZIP. This is not a
+complete per-file license review, public hosting or a release. The eventual
+artifact must have a matching complete source bundle and its own full validation.

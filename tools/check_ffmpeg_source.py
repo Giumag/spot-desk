@@ -10,6 +10,7 @@ import urllib.request
 import zipfile
 
 from tools.probe_ffmpeg_audio import SOURCES, Redirects, approved, fetch_source
+from tools.inspect_msys2_runtime_sources import collect_runtime
 
 FINGERPRINT = "FCF986EA15E6E293A5644F10B4322F04D67658D8"
 
@@ -30,8 +31,8 @@ def fetch_small(url, path):
 
 # Exact successful recipes, not the current mutable branch or a new binary.
 RECIPES = {
-    "windows-x64": "665dae0b77478406da8093cf8f27c7486db36551",
-    "macos-arm64": "9f864a393c70097d26c32b6b4550c9923a782afa",
+    "managed-both-platforms": "2ade7abfee2406947acc74fa430f5aaf05c0dc00",
+    "trusted-https-both-platforms": "c9646ec61450f3ff819b0f81af4d8dee0bf017a4",
 }
 PATCH_INPUTS = {
     "libvorbis-1.3.7/configure": "6ea0eb76f8c2996c59ed9a5b67d3215a610cd4bcda7a68c09c4f66b5ab82605b",
@@ -50,7 +51,7 @@ def build_source_candidate(root, notice_paths):
     for name, digest in PATCH_INPUTS.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Unexpected patch input: {name}")
-    entries = {}
+    entries = collect_runtime(root)
     for name, url, sha in SOURCES:
         suffix = ".tar.xz" if url.endswith(".tar.xz") else ".tar.gz"
         entries["sources/" + name + suffix] = root / (name + ".archive")
@@ -72,14 +73,15 @@ def build_source_candidate(root, notice_paths):
                 raise RuntimeError(f"Incomplete recipe snapshot: {target}")
         entries["recipes/" + recipe.name] = recipe
     manifest = {
-        "scope": "FFmpeg five-source and build-recipe candidate only; not distribution clearance",
+        "scope": "FFmpeg, codec and linked MSYS2 source candidate; not distribution clearance",
+        "msys2_signature_evidence_run": 48960392704,
         "recipes": RECIPES,
         "patch_input_sha256": PATCH_INPUTS,
         "observed_patched_sha256": PATCH_RESULTS,
         "source_origins": [{"name": n, "url": u, "sha256": s} for n, u, s in SOURCES],
-        "open": ["exact Windows linked runtime attribution and notices",
+        "open": ["per-file runtime terms and complete notices",
                  "durable equivalent access next to eventual binaries",
-                 "positive trusted HTTPS and full managed integration",
+                 "exact final build identity and final artifact verification",
                  "complete application and Deno corresponding source"],
         "files": {},
     }
@@ -158,7 +160,7 @@ def main():
                       hashlib.sha256(notice.read_bytes()).hexdigest(), flush=True)
         build_source_candidate(root, notice_paths)
         print("PASS: source archives and top-level license inventory; not full license clearance.")
-        print("PQ signature, other publisher signatures, linked toolchain and durable source distribution remain open.")
+        print("Per-file terms, final artifact identity and durable source distribution remain open.")
 
 
 if __name__ == "__main__":

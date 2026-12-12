@@ -3,7 +3,7 @@ name: FFmpeg source candidate assembly
 on:
   push:
     branches: [probe/m16-ffmpeg-audio-network]
-    paths: ['tools/check_ffmpeg_source.py', '.github/workflows/ffmpeg-source-candidate.yml']
+    paths: ['tools/check_ffmpeg_source.py', 'tools/inspect_msys2_runtime_sources.py', '.github/workflows/ffmpeg-source-candidate.yml']
 
 permissions:
   contents: read
@@ -11,7 +11,7 @@ permissions:
 jobs:
   source-candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
