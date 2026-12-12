@@ -38,6 +38,10 @@ jobs:
         run: python -m tools.capture_gui --output artifacts/gui/it-800x600 --language it --size 800 600
       - name: Capture wide English window
         run: python -m tools.capture_gui --output artifacts/gui/en-1200x800 --language en --size 1200 800
+      - name: GUI interaction checks
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m tools.check_gui
       - name: Upload screenshots and geometry manifests
         if: always()
         uses: actions/upload-artifact@v4

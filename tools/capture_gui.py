@@ -111,9 +111,19 @@ def capture(app, root, output, language, size):
             window.table.selectRow(2)
             assert len(window.table.selectionModel().selectedRows()) == 1
             shot("06-album-selection")
+            window.deselect_all.click()
+            assert not window._selected_rows() and not window.download_button.isEnabled()
+            shot("06b-album-none")
+            window.playlist_select_all.click()
+            assert len(window._selected_rows()) == 24
+            window.table.clearSelection()
+            window.table.selectRow(2)
+            window.options_toggle.click()
+            shot("07a-options")
             window.advanced_toggle.setChecked(True)
             shot("07-advanced")
             window.advanced_toggle.setChecked(False)
+            window.options_toggle.click()
 
             begin("playlist")
             items = tracks(6)

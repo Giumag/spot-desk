@@ -58,7 +58,9 @@ def check():
         assert window._download is None and not window._queue.pending
         assert window.preset.findData("playlist") == -1
         assert window.path_preview.toPlainText().endswith("Fixture - Other entry.mp3")
+        assert window.options_panel.isHidden()
         assert not window.advanced_options.isVisible()
+        window.options_toggle.click()
         window.advanced_toggle.setChecked(True)
         assert window.advanced_options.isVisible()
         assert window.numbering.findData("playlist") == -1
@@ -1025,7 +1027,7 @@ def check_italian(app, url):
         assert state.language() == "system"
         window = MainWindow(state, language="it")
         window.show()
-        assert window.preview_button.text() == "Anteprima"
+        assert window.preview_button.text() == "Carica link"
         assert window.link.accessibleName() == "Link Spotify"
         assert window.progress.accessibleName() == "Avanzamento operazione"
         assert window.download_scroll.widgetResizable()
@@ -1049,7 +1051,7 @@ def check_italian(app, url):
         assert state.language() == "en"
         window.close()
         other = MainWindow(state, language=state.language())
-        assert other.preview_button.text() == "Preview"
+        assert other.preview_button.text() == "Load link"
         other.close()
     print("PASS: Italian controls, metadata errors, stable history tokens and language preference.")
 
@@ -1117,6 +1119,15 @@ def check_compact_preview(app, url):
                     "event": "preview", "tracks": tracks, "unavailable_returned": 0,
                 })
             assert window.table.rowCount() == 64
+            assert window.options_panel.isHidden()
+            assert "MP3" in window.options_summary.text()
+            assert len(window._selected_rows()) == 64
+            window.deselect_all.click()
+            assert not window._selected_rows() and not window.download_button.isEnabled()
+            assert window.selection_summary.text() == window._tr(
+                "{selected} of {total} tracks selected", selected=0, total=64)
+            window.playlist_select_all.click()
+            assert len(window._selected_rows()) == 64
             assert window.path_preview.isReadOnly() and window.path_preview.tabChangesFocus()
             # A deliberately long display-only path must not enlarge the footer.
             message = "<literal> " + "/".join(["long-folder" * 10] * 16)
@@ -1126,17 +1137,26 @@ def check_compact_preview(app, url):
             assert window.path_preview.toPlainText() == message
             assert window.path_preview.height() == height
             assert window.path_preview.verticalScrollBar().maximum() > 0
-            # Primary settings and link stay outside the fallback scroller.
+            # Primary actions and destination stay accessible with options collapsed.
             window.download_scroll.verticalScrollBar().setValue(
                 window.download_scroll.verticalScrollBar().maximum())
             app.processEvents()
             tab = window.download_tab
-            for control in (window.link, window.preview_button, window.audio_format,
-                            window.bitrate, window.destination, window.preset):
+            for control in (window.link, window.preview_button, window.destination, window.options_toggle):
                 assert control.isVisible()
                 assert not window.download_scroll.isAncestorOf(control)
                 assert tab.rect().contains(control.rect().translated(
                     control.mapTo(tab, control.rect().topLeft())))
+            assert not window.audio_format.isVisible()
+            window.options_toggle.click()
+            app.processEvents()
+            for control in (window.audio_format, window.bitrate, window.preset, window.advanced_toggle):
+                assert control.isVisible()
+                assert tab.rect().contains(control.rect().translated(
+                    control.mapTo(tab, control.rect().topLeft())))
+            window.options_toggle.click()
+            app.processEvents()
+            assert window.options_panel.isHidden()
             assert window.activity_scroll.widget().layout().itemAt(0).widget().isAncestorOf(window.queue_start_button)
             central = window.centralWidget()
             for button in (window.download_button, window.enqueue_button):
