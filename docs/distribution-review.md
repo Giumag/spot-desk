@@ -1161,3 +1161,74 @@ path modification is not a security sandbox. No upgrade or interrupted-install
 recovery, shell registration, complete application notices, or automatic runtime
 provisioning is implemented yet. No public binary is authorized. The native
 workflow verifies the actual installed application without uploading a binary.
+
+### Exact locked wheel notices and candidate payload (12 December 2026)
+
+[48968552488](https://github.com/Giumag/spot-desk/actions/runs/48968552488),
+job 150613844821, commit b2d3cd9bf0181809b0314b4ace522bb4ea14edb0,
+PASS. Four synthetic tests passed (byte preservation, unsafe path refusal,
+lock deduplication and download-origin validation). The Ubuntu review
+downloaded 89 distinct hash-locked wheel archives (249546042 bytes) for
+73 Windows x64 and 72 macOS ARM64 build inputs, sharing identical wheels
+once. No wheel installation, module execution or frozen build.
+Lock SHA256 Windows
+72e23ec99c0dbddd29d0f50d5090d7d366ebde70856561648b638a9d901e957b;
+macOS c23cb252fce0f89fc964baa1dede068f3c41ad8e2608f4820f3c26777229153a.
+The 115 exact text candidates plus manifest were saved in text-only
+artifact 16614626599, 286155 bytes, SHA256
+27dd6eaa389918f356102f475b58346a5b9d61b762f0612d8614dc2cd963fa71.
+Downloaded independently; CRC, complete entry set and every notice
+size/SHA256 matched. Expiration 19 December 2026. This is review evidence,
+not a public source offer or final application notice payload.
+
+- Current curl_cffi 0.17.0 wheels contain only their parent MIT notice.
+  Exact source candidate sdist SHA256
+  31ee8500d06d6502ce1ec0b7ded1c5aa8e8f3401bbe37ccd78d6153d859d8f3c.
+  Upstream scripts/build.py at v0.17.0 (blob
+  1c63ff19898bfd7174e8710bdb4999f2d2d0455d) selects curl-impersonate
+  2.3.1, with platform-specific linkage. Its parent MIT LICENSE is
+  retained verbatim in docs/licenses/curl-impersonate-2.3.1-MIT.txt
+  (blob 7475f58f66a4e4049d9518476de8447c9647b2eb). Still need the
+  actual selected native library and transitive source/license evidence.
+- Pydantic-core 2.50.5 wheels contain only the parent MIT license.
+  Exact sdist candidate SHA256
+  1e740886083ff95530d694e6a3f09ed914bcf92a496d16acd307c6c3484fc36d.
+  The v2.14.4 pydantic-core/Cargo.toml blob
+  3ee529b03cbb76210f23ea1fd19c61d83ae5fbcd declares PyO3 0.30.1,
+  Rust 1.88 minimum, cdylib and fat LTO; resolve actual target/features
+  and transitive license notices, not just Cargo.lock membership.
+- Pillow 13.0.0 LICENSE texts are 78481 bytes Windows and 70307 bytes
+  macOS; both include multiple native-library attributions. Preserve the
+  complete per-platform text. Verify exact linked sources and existing
+  optional FreeType exclusion separately; wheel inventory is broader than
+  frozen inventory.
+- PyInstaller 6.22.3 COPYING.txt is present in both wheels. Reviewed
+  upstream blob d6caec5ab5778c36bd7e26d8d7a48eba1ac23dee specifies
+  GPLv2+ and the bootloader exception, and Apache-2.0 for runtime hooks
+  and additional runtime modules. Preserve full text, not just the
+  exception or an MIT-only summary.
+- The two macOS Qt binding wheels have no text notice candidate; the
+  two Windows binding wheels contain only commercial license references.
+  This confirms the prior notice gap. Do not select commercial licensing.
+  Use the previously verified GPL/LGPL texts and exact native SBOM
+  references above; the current wheel collector's text filter is not
+  exhaustive SBOM discovery or a replacement for the prior Qt SBOM work.
+- CPython 3.13.17 source LICENSE preserved verbatim in
+  docs/licenses/CPython-3.13.17.txt (blob
+  14603b95c2e23b5a4cd6ff93f50348d1817f7638). Not the complete set of
+  native or embedded stdlib notices. The exact upstream Mac/BuildScript
+  also specifies mpdecimal 4.0.1; Windows get_externals.bat specifies
+  mpdecimal 4.0.0. Correlate actual target binary inventory before
+  adopting notices and source archives.
+
+A separate review-only notice assembly at 7a3bc4f4a52f12050926ca70babb4c3c11335aa0
+reuses the existing wheel text artifact (no new wheel downloads), verifies
+the two current locks and all selected notice bytes, preserves the original
+texts, adds exact pinned reference licenses and emits per-platform
+THIRD-PARTY-NOTICES.txt plus SOURCE-CANDIDATES.json. Commercial Qt
+references excluded explicitly; source links are candidates only.
+[48968854212](https://github.com/Giumag/spot-desk/actions/runs/48968854212)
+is the targeted assembly check, including refusal of a changed lock and
+notice. No change to production packaging or native dependencies yet.
+Final native attribution, final source correspondence, retained FFmpeg
+binary/source pair, MSVC and physical acceptance remain release gates.
