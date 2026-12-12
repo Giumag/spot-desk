@@ -1,0 +1,22 @@
+name: FFmpeg runtime source terms
+on:
+  push:
+    branches:
+      - probe/m16-ffmpeg-audio-network
+    paths:
+      - tools/check_ffmpeg_runtime_terms.py
+      - .github/workflows/ffmpeg-runtime-terms.yml
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python tools/check_ffmpeg_runtime_terms.py
