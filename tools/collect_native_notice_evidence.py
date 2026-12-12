@@ -89,7 +89,7 @@ def read_member(archive, member, maximum):
 
 def save_notice(output, key, index, name, data):
     if b"\x00" in data:
-        raise ValueError(f"NUL in notice: {name}")
+        raise UnicodeError(f"NUL in notice: {name}")
     data.decode("utf-8-sig")
     path = f"text/{key}/{index:04d}.txt"
     dest = output / path
@@ -189,6 +189,8 @@ def rust_review(output):
         metadata = None
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             for name, member in tar_members(archive):
+                if name == key and member.isdir():
+                    continue
                 if not name.startswith(key + "/"):
                     raise ValueError(f"Unexpected crate prefix: {key}")
                 relative = name[len(key) + 1:]
