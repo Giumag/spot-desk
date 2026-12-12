@@ -1,69 +1,153 @@
-"""Use consistent Qt widgets on Windows, respecting the system color scheme."""
+"""SpotDesk's compact Fluent-inspired Qt widget appearance on Windows."""
 import sys
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 
 
+# Use palette roles so that a system theme change also updates the widgets.
+# Keep the operating system's window decorations and all standard Qt controls.
+MODERN_STYLE = """
+QMainWindow, QDialog { background: palette(window); }
+QLabel[visualRole="heading"] { font-size: 19px; font-weight: 600; }
+QLabel[visualRole="muted"] { color: palette(placeholder-text); }
+QPushButton, QLineEdit, QComboBox {
+    border: 1px solid palette(mid);
+    border-radius: 8px;
+    background: palette(base);
+    color: palette(text);
+    min-height: 20px;
+    padding: 5px 9px;
+}
+QPushButton { background: palette(button); }
+QPushButton:hover, QComboBox:hover { background: palette(alternate-base); }
+QPushButton:pressed, QPushButton:checked { background: palette(midlight); }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus {
+    border: 1px solid palette(highlight);
+    outline: none;
+}
+QPushButton[primary="true"]:enabled {
+    background: palette(highlight);
+    border-color: palette(highlight);
+    color: palette(highlighted-text);
+    font-weight: 600;
+}
+QPushButton[primary="true"]:enabled:hover { background: palette(link); }
+QPushButton[primary="true"]:enabled:focus { border: 2px solid palette(text); padding: 4px 8px; }
+QPushButton[primary="true"]:enabled:pressed { border: 2px solid palette(text); padding: 4px 8px; }
+QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled {
+    color: palette(placeholder-text);
+    background: palette(window);
+    border-color: palette(mid);
+}
+QComboBox { padding-right: 22px; }
+QComboBox::drop-down { width: 23px; border: none; }
+QComboBox QAbstractItemView {
+    background: palette(base); color: palette(text);
+    border: 1px solid palette(mid); border-radius: 8px;
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+    padding: 4px; outline: 0;
+}
+QMenu {
+    background: palette(base); color: palette(text);
+    border: 1px solid palette(mid); border-radius: 9px; padding: 5px;
+}
+QMenu::item { padding: 7px 22px 7px 12px; border-radius: 6px; }
+QMenu::item:selected { background: palette(alternate-base); color: palette(text); }
+QMenu::item:disabled { color: palette(placeholder-text); }
+QMenu::separator { height: 1px; background: palette(mid); margin: 4px 6px; }
+QMenuBar { background: palette(window); }
+QMenuBar::item { padding: 3px 8px; border-radius: 6px; }
+QMenuBar::item:selected { background: palette(alternate-base); }
+QTabWidget::pane { border: none; background: palette(window); }
+QTabBar::tab {
+    background: palette(alternate-base); color: palette(text);
+    border: 1px solid transparent; border-radius: 9px;
+    padding: 7px 18px; margin: 2px 3px;
+}
+QTabBar::tab:selected { background: palette(base); border-color: palette(mid); font-weight: 600; }
+QTabBar::tab:hover:!selected { background: palette(midlight); }
+QTabBar::tab:focus { border-color: palette(highlight); }
+QScrollArea { border: none; background: transparent; }
+QTableWidget, QListWidget, QPlainTextEdit {
+    background: palette(base); color: palette(text);
+    border: 1px solid palette(mid); border-radius: 10px;
+    alternate-background-color: palette(alternate-base);
+    selection-background-color: palette(midlight); selection-color: palette(text);
+}
+QTableWidget::item { padding: 3px; border: none; }
+QHeaderView { background: palette(base); }
+QHeaderView::section {
+    background: palette(base); color: palette(placeholder-text);
+    border: none; border-bottom: 1px solid palette(mid);
+    padding: 6px 5px;
+}
+QPlainTextEdit { padding: 3px 5px; }
+QGroupBox {
+    border: 1px solid palette(mid); border-radius: 10px;
+    margin-top: 12px; padding: 9px; background: palette(base);
+}
+QGroupBox::title {
+    subcontrol-origin: margin; left: 12px; padding: 0 4px; color: palette(text);
+}
+QProgressBar {
+    border: 1px solid palette(mid); border-radius: 6px;
+    background: palette(alternate-base); text-align: center;
+}
+QProgressBar::chunk { background: palette(highlight); border-radius: 5px; }
+QWidget#downloadSettings {
+    border: 1px solid palette(mid); border-radius: 12px; background: palette(base);
+}
+QLabel#emptyPreview {
+    background: palette(base); border: 1px solid palette(mid); border-radius: 12px;
+    color: palette(placeholder-text); padding: 12px;
+}
+"""
+
+
 def configure_appearance(app):
     if sys.platform != "win32":
         return
 
-    # Fusion is part of Qt Widgets. It avoids the legacy Windows classic
-    # appearance on hosts without a modern native widget style.
     app.setStyle("Fusion")
     hints = app.styleHints()
 
     def apply_scheme():
-        # Return to the platform palette before assessing each change.
-        app.setPalette(QPalette())
+        dark = hints.colorScheme() == Qt.ColorScheme.Dark
         role = QPalette.ColorRole
-        palette = app.palette()
-        if hints.colorScheme() != Qt.ColorScheme.Dark:
-            return
-        if palette.color(role.Window).lightness() < 128:
-            # Keep the native dark palette. Alternate rows must not resemble
-            # a second selection color (some hosts supply saturated blue).
-            base = palette.color(role.Base)
-            text = palette.color(role.Text)
-            palette.setColor(role.AlternateBase, QColor(
-                *(round(a * 0.92 + b * 0.08) for a, b in zip(
-                    (base.red(), base.green(), base.blue()),
-                    (text.red(), text.green(), text.blue())))))
-            app.setPalette(palette)
-            return
-        # Some Windows hosts advertise Dark but still supply a light palette.
+        palette = QPalette()
         colors = {
-            role.Window: "#22252a",
-            role.WindowText: "#f0f2f5",
-            role.Base: "#191c20",
-            role.AlternateBase: "#282c32",
-            role.Text: "#f0f2f5",
-            role.Button: "#30353c",
-            role.ButtonText: "#f0f2f5",
-            role.ToolTipBase: "#30353c",
-            role.ToolTipText: "#f0f2f5",
-            role.Highlight: "#7bbaff",
-            role.HighlightedText: "#102033",
-            role.Accent: "#7bbaff",
-            role.Link: "#8bc4ff",
-            role.LinkVisited: "#cdb4fa",
-            role.PlaceholderText: "#a6acb5",
-            role.BrightText: "#ffb4ab",
-            role.Light: "#505760",
-            role.Midlight: "#424850",
-            role.Mid: "#373c44",
-            role.Dark: "#16191d",
-            role.Shadow: "#101215",
+            role.Window: "#111318" if dark else "#f5f6fa",
+            role.WindowText: "#f2f4f8" if dark else "#20242c",
+            role.Base: "#1b1e25" if dark else "#ffffff",
+            role.AlternateBase: "#262a33" if dark else "#eef0f5",
+            role.Text: "#f2f4f8" if dark else "#20242c",
+            role.Button: "#262a33" if dark else "#ffffff",
+            role.ButtonText: "#f2f4f8" if dark else "#20242c",
+            role.ToolTipBase: "#262a33" if dark else "#ffffff",
+            role.ToolTipText: "#f2f4f8" if dark else "#20242c",
+            role.Highlight: "#79aaff" if dark else "#3267df",
+            role.HighlightedText: "#101923" if dark else "#ffffff",
+            role.Accent: "#79aaff" if dark else "#3267df",
+            role.Link: "#94bcff" if dark else "#2855bd",
+            role.LinkVisited: "#cdb4fa" if dark else "#6545a5",
+            role.PlaceholderText: "#a7b0bf" if dark else "#596575",
+            role.BrightText: "#ffb4ab" if dark else "#b42318",
+            role.Light: "#505760" if dark else "#ffffff",
+            role.Midlight: "#303641" if dark else "#e2e8f4",
+            role.Mid: "#3b414d" if dark else "#dce0e8",
+            role.Dark: "#16191d" if dark else "#a5aeba",
+            role.Shadow: "#101215" if dark else "#626d7a",
         }
         for key, value in colors.items():
             palette.setColor(key, QColor(value))
         for key in (role.Text, role.WindowText, role.ButtonText, role.PlaceholderText):
-            palette.setColor(QPalette.ColorGroup.Disabled, key, QColor("#9097a1"))
-        palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor("#3b4149"))
-        palette.setColor(QPalette.ColorGroup.Disabled, role.HighlightedText, QColor("#c1c6ce"))
+            palette.setColor(QPalette.ColorGroup.Disabled, key,
+                             QColor("#929ba8" if dark else "#697484"))
+        palette.setColor(QPalette.ColorGroup.Disabled, role.Highlight, QColor("#3b4149" if dark else "#dce0e8"))
+        palette.setColor(QPalette.ColorGroup.Disabled, role.HighlightedText, QColor("#c1c6ce" if dark else "#596575"))
         app.setPalette(palette)
 
     apply_scheme()
-    # The system may update its palette immediately after this signal.
     hints.colorSchemeChanged.connect(lambda _: QTimer.singleShot(0, apply_scheme))

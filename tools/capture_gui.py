@@ -115,6 +115,9 @@ def capture(app, root, output, language, size):
             finish(tracks(24))
             assert len(window.table.selectionModel().selectedRows()) == 24
             shot("05-album-all")
+            assert window.audio_format.isVisible() and window.bitrate.isVisible() and window.preset.isVisible()
+            table_height = window.table.viewport().height()
+            assert table_height >= 120
             # Exercise real mouse clicks without Ctrl, on the checkbox and title.
             table = window.table
             assert table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked

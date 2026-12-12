@@ -1133,7 +1133,9 @@ def check_compact_preview(app, url):
                 })
             assert window.table.rowCount() == 64
             assert window.options_panel.isHidden()
-            assert "MP3" in window.options_summary.text()
+            assert window.audio_format.currentText() == "MP3"
+            assert window.table.isColumnHidden(1)
+            assert window.audio_format.isVisible()
             assert len(window._selected_rows()) == 64
             window.deselect_all.click()
             assert not window._selected_rows() and not window.download_button.isEnabled()
@@ -1146,7 +1148,8 @@ def check_compact_preview(app, url):
             assert window.table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked
             assert window.table.isColumnHidden(5)
             from html import escape
-            assert window.table.item(0, 0).toolTip() == "<qt>" + escape(tracks[0]["title"]) + "</qt>"
+            assert window.table.item(0, 0).toolTip() == "<qt>" + escape(tracks[0]["title"]) + "<br>Fixture</qt>"
+            assert window.table.item(0, 0).data(Qt.ItemDataRole.AccessibleTextRole).endswith(" — Fixture")
             check = window.table.item(0, SELECTION_COLUMN)
             check.setCheckState(Qt.CheckState.Unchecked)
             assert window._selected_rows() == list(range(1, 64))
@@ -1166,12 +1169,13 @@ def check_compact_preview(app, url):
                 window.download_scroll.verticalScrollBar().maximum())
             app.processEvents()
             tab = window.download_tab
-            for control in (window.link, window.preview_button, window.destination, window.options_toggle):
+            for control in (window.link, window.preview_button, window.destination, window.options_toggle,
+                            window.audio_format, window.bitrate, window.preset):
                 assert control.isVisible()
                 assert not window.download_scroll.isAncestorOf(control)
                 assert tab.rect().contains(control.rect().translated(
                     control.mapTo(tab, control.rect().topLeft())))
-            assert not window.audio_format.isVisible()
+            assert window.audio_format.isVisible()
             viewport_height = window.table.viewport().height()
             window.options_toggle.click()
             app.processEvents()
@@ -1181,7 +1185,7 @@ def check_compact_preview(app, url):
             assert not window.table.isColumnHidden(5)
             window.show_paths.setChecked(False)
             assert window.table.isColumnHidden(5)
-            for control in (window.audio_format, window.bitrate, window.preset, window.advanced_toggle):
+            for control in (window.advanced_toggle, window.options_close):
                 assert control.isVisible()
                 assert window.options_panel.rect().contains(control.rect().translated(
                     control.mapTo(window.options_panel, control.rect().topLeft())))

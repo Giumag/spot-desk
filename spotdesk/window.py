@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from spotdesk.activity import ActivityPanel
+from spotdesk.appearance import MODERN_STYLE
 from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
 from spotdesk.dependency_runtime import managed_ffmpeg
@@ -121,6 +122,51 @@ class SelectionCheckDelegate(QStyledItemDelegate):
         return False
 
 
+class TrackTitleDelegate(QStyledItemDelegate):
+    """Two-line metadata and a local musical fallback, without network artwork."""
+
+    def paint(self, painter, option, index):
+        view = QStyleOptionViewItem(option)
+        self.initStyleOption(view, index)
+        title = view.text
+        artist = str(index.siblingAtColumn(1).data() or "")
+        view.text = ""
+        style = view.widget.style() if view.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, view.widget)
+        palette = view.palette
+        role = QPalette.ColorRole
+        r = view.rect
+        tile = QRectF(r.left() + 6, r.center().y() - 15, 30, 30)
+        painter.save()
+        painter.setClipRect(r)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(palette.color(role.AlternateBase))
+        painter.drawRoundedRect(tile, 6, 6)
+        painter.setBrush(palette.color(role.PlaceholderText))
+        painter.drawEllipse(QRectF(tile.left() + 8, tile.top() + 17, 7, 5))
+        painter.setPen(QPen(palette.color(role.PlaceholderText), 1.8, Qt.PenStyle.SolidLine,
+                           Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        painter.drawLine(QPointF(tile.left() + 14, tile.top() + 19), QPointF(tile.left() + 14, tile.top() + 8))
+        painter.drawLine(QPointF(tile.left() + 14, tile.top() + 8), QPointF(tile.left() + 22, tile.top() + 11))
+        left = r.left() + 44
+        width = max(0, r.right() - left - 5)
+        font = view.font
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(palette.color(role.Text))
+        painter.drawText(QRectF(left, r.top() + 3, width, r.height() / 2),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, width))
+        font.setBold(False)
+        painter.setFont(font)
+        painter.setPen(palette.color(role.PlaceholderText))
+        painter.drawText(QRectF(left, r.top() + r.height() / 2, width, r.height() / 2 - 3),
+                         Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(artist, Qt.TextElideMode.ElideRight, width))
+        painter.restore()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, local_state=None, *, language="en"):
         super().__init__()
@@ -130,6 +176,8 @@ class MainWindow(QMainWindow):
         self._preferred_layout = dict(DEFAULT_LAYOUT)
         self.setWindowTitle(self._tr("SpotDesk — development preview"))
         self.setWindowIcon(application_icon())
+        if sys.platform == "win32":
+            self.setStyleSheet(MODERN_STYLE)
         self.resize(800, 600)
         self._queue = JobQueue()
         self._queue_blocked = False
@@ -188,18 +236,23 @@ class MainWindow(QMainWindow):
 
         central = QWidget(self)
         outer = QVBoxLayout(central)
+        outer.setContentsMargins(12, 6, 12, 6)
+        outer.setSpacing(4)
         self.tabs = QTabWidget(central)
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setExpanding(False)
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setAccessibleName(self._tr("Main sections"))
         outer.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
         self.download_tab = QWidget()
         download_layout = QVBoxLayout(self.download_tab)
-        download_layout.setContentsMargins(6, 6, 6, 6)
-        download_layout.setSpacing(4)
+        download_layout.setContentsMargins(4, 6, 4, 4)
+        download_layout.setSpacing(6)
         download_page = QWidget()
         layout = QVBoxLayout(download_page)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
         self.download_scroll = QScrollArea()
         self.download_scroll.setWidgetResizable(True)
@@ -219,14 +272,21 @@ class MainWindow(QMainWindow):
         self.settings_scroll.setWidgetResizable(True)
         self.settings_scroll.setWidget(settings_page)
         self.tabs.addTab(self.settings_scroll, self._tr("Settings"))
+        heading = QLabel(self._tr("New download"))
+        heading.setProperty("visualRole", "heading")
         intro = QLabel(self._tr("Paste a public Spotify link (Share → Copy link)."))
+        intro.setProperty("visualRole", "muted")
         intro.setWordWrap(True)
-        download_layout.addWidget(intro)
+        heading_row = QHBoxLayout()
+        heading_row.addWidget(heading)
+        heading_row.addWidget(intro, 1)
+        download_layout.addLayout(heading_row)
         row = QHBoxLayout()
         self.link = QLineEdit()
         self.link.setPlaceholderText("https://open.spotify.com/...")
         self.link.setAccessibleName(self._tr("Spotify link"))
         self.preview_button = QPushButton(self._tr("Load link"))
+        self.preview_button.setProperty("primary", True)
         row.addWidget(self.link, 1)
         row.addWidget(self.preview_button)
         self.preview_cancel = QPushButton(self._tr("Cancel loading"))
@@ -254,17 +314,16 @@ class MainWindow(QMainWindow):
         self.editor_status.hide()
         self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels([self._tr("Title"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination"), ""])
+        self.table.setHorizontalHeaderLabels([self._tr("Title / Artist"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination"), ""])
+        self.table.setItemDelegateForColumn(0, TrackTitleDelegate(self.table))
+        self.table.setColumnHidden(1, True)
         self.table.setItemDelegateForColumn(SELECTION_COLUMN, SelectionCheckDelegate(self.table))
         self.table.horizontalHeaderItem(SELECTION_COLUMN).setToolTip(self._tr("Selected for download"))
         self.table.horizontalHeader().moveSection(SELECTION_COLUMN, 0)
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
-        self.table.verticalHeader().setDefaultSectionSize(max(30, self.table.fontMetrics().height() + 10))
-        self.table.setStyleSheet(
-            "QTableWidget { selection-background-color: palette(alternate-base); "
-            "selection-color: palette(text); }")
+        self.table.verticalHeader().setDefaultSectionSize(max(42, self.table.fontMetrics().height() * 2 + 10))
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setColumnHidden(4, True)
         self.table.setColumnHidden(5, True)
@@ -279,14 +338,15 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(SELECTION_COLUMN, QHeaderView.ResizeMode.Fixed)
         header.resizeSection(SELECTION_COLUMN, 32)
         header.resizeSection(1, 120)
-        header.resizeSection(2, 125)
-        header.resizeSection(4, 100)
+        header.resizeSection(2, 158)
+        header.resizeSection(4, 108)
         header.resizeSection(5, 230)
         self.table.setAccessibleName(self._tr("Loaded tracks"))
         self.table.setMinimumHeight(80)
         self.table.setAlternatingRowColors(True)
         self.preview_stack = QStackedWidget()
         self.empty_preview = QLabel(self._tr("Paste a Spotify link and click Load link to see tracks."))
+        self.empty_preview.setObjectName("emptyPreview")
         self.empty_preview.setWordWrap(True)
         self.empty_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_stack.addWidget(self.empty_preview)
@@ -324,8 +384,6 @@ class MainWindow(QMainWindow):
         explanation = QLabel(self._tr("Changes apply immediately to the next download."))
         explanation.setWordWrap(True)
         options_layout.addWidget(explanation)
-        form = QFormLayout()
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.audio_format = QComboBox()
         self.audio_format.setAccessibleName(self._tr("Audio format"))
         for value in BITRATES:
@@ -334,12 +392,6 @@ class MainWindow(QMainWindow):
         self.bitrate.setAccessibleName(self._tr("Conversion bitrate"))
         self.bitrate.setToolTip(self._tr("Conversion setting only; does not increase source quality. Existing verified files are kept."))
         self._set_bitrates()
-        label = QLabel(self._tr("Format"))
-        label.setBuddy(self.audio_format)
-        form.addRow(label, self.audio_format)
-        label = QLabel(self._tr("Bitrate"))
-        label.setBuddy(self.bitrate)
-        form.addRow(label, self.bitrate)
         row = QHBoxLayout()
         self.destination = QLineEdit()
         music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
@@ -366,10 +418,8 @@ class MainWindow(QMainWindow):
         self.preset = QComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
-        label = QLabel(self._tr("Folder preset"))
-        label.setBuddy(self.preset)
-        form.addRow(label, self.preset)
-        options_layout.addLayout(form)
+        self.preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.preset.setMinimumContentsLength(12)
         self.show_paths = QCheckBox(self._tr("Show file paths in list"))
         options_layout.addWidget(self.show_paths)
         self.show_paths.toggled.connect(self._update_path_column)
@@ -413,24 +463,41 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.preview_stack, 1)
         layout.addLayout(playlist_actions)
         download_layout.addWidget(self.download_scroll, 1)
-        download_layout.addLayout(destination_row)
+        download_settings = QWidget()
+        download_settings.setObjectName("downloadSettings")
+        settings_strip = QVBoxLayout(download_settings)
+        settings_strip.setContentsMargins(9, 6, 9, 6)
+        settings_strip.setSpacing(4)
+        settings_strip.addLayout(destination_row)
         row = QHBoxLayout()
-        self.options_summary = QLabel()
-        self.options_summary.setWordWrap(True)
-        self.options_summary.setTextFormat(Qt.TextFormat.PlainText)
+        for control, label_text, minimum in (
+            (self.audio_format, "Format", 5),
+            (self.bitrate, "Bitrate", 9),
+            (self.preset, "Folder preset", 12),
+        ):
+            control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            control.setMinimumContentsLength(minimum)
+            field = QVBoxLayout()
+            field.setSpacing(2)
+            label = QLabel(self._tr(label_text))
+            label.setProperty("visualRole", "muted")
+            label.setBuddy(control)
+            field.addWidget(label)
+            field.addWidget(control)
+            row.addLayout(field, 2 if control is self.preset else 1)
         self.options_toggle = QPushButton(self._tr("Edit options"))
         self.options_toggle.setCheckable(True)
         self.options_toggle.toggled.connect(self._set_options_visible)
         self.options_panel.finished.connect(lambda _: self.options_toggle.setChecked(False))
-        row.addWidget(self.options_summary, 1)
         self.personal_presets_button = QPushButton(self._tr("Personal presets"))
         self.personal_presets_menu = QMenu(self.personal_presets_button)
         self.personal_presets_menu.aboutToShow.connect(self._populate_personal_presets_menu)
         self.personal_presets_button.setMenu(self.personal_presets_menu)
         self.personal_presets_button.setVisible(self._local_state is not None)
-        row.addWidget(self.personal_presets_button)
-        row.addWidget(self.options_toggle)
-        download_layout.addLayout(row)
+        row.addWidget(self.personal_presets_button, 0, Qt.AlignmentFlag.AlignBottom)
+        row.addWidget(self.options_toggle, 0, Qt.AlignmentFlag.AlignBottom)
+        settings_strip.addLayout(row)
+        download_layout.addWidget(download_settings)
         self.options_panel.hide()
         self.path_preview = QPlainTextEdit(self._tr("Select a track to preview its destination."))
         self.path_preview.setAccessibleName(self._tr("Planned destination"))
@@ -455,21 +522,17 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.path_preview)
         note = QLabel(self._tr("Audio comes from external sources, not Spotify. Download or queue only audio you have permission to download."))
         note.setWordWrap(True)
-        actions.addWidget(note)
+        note.setProperty("visualRole", "muted")
         row = QHBoxLayout()
+        row.addWidget(note, 1)
         self.download_button = QPushButton(self._tr("Download selected track"))
         self.download_button.setMinimumHeight(34)
-        self.download_button.setStyleSheet(
-            "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); "
-            "border: 1px solid palette(highlight); border-radius: 4px; padding: 5px 12px; font-weight: bold; }"
-            "QPushButton:enabled:focus { border: 2px solid palette(text); }"
-            "QPushButton:enabled:pressed { border: 2px solid palette(text); }")
+        self.download_button.setProperty("primary", True)
         self.verify_button = QPushButton(self._tr("Verify existing file"))
         self.enqueue_button = QPushButton(self._tr("Add to queue"))
         self.cancel_button = QPushButton(self._tr("Cancel"))
         self.open_button = QPushButton(self._tr("Open result folder"))
         row.addWidget(self.verify_button)
-        row.addStretch(1)
         row.addWidget(self.enqueue_button)
         row.addWidget(self.download_button)
         actions.addLayout(row)
@@ -926,10 +989,7 @@ class MainWindow(QMainWindow):
         self.selection_bar.setVisible(bool(self._tracks))
         self.selection_summary.setText(self._tr(
             "{selected} of {total} tracks selected", selected=len(selected), total=len(self._tracks)))
-        self.options_summary.setText(self._tr(
-            "{format} · Bitrate: {bitrate} · Folders: {preset}",
-            format=self.audio_format.currentText(), bitrate=self.bitrate.currentText(),
-            preset=self.preset.currentText()))
+        self.preset.setToolTip(self.preset.currentText())
         has_tracks = bool(self._tracks) if playlist else bool(selected)
         self.options_toggle.setEnabled(editing)
         self.personal_presets_button.setEnabled(editing)
@@ -1483,6 +1543,9 @@ class MainWindow(QMainWindow):
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
                     item.setToolTip("<qt>" + escape(str(value)) + "</qt>")
+                    if column == 0:
+                        item.setData(Qt.ItemDataRole.AccessibleTextRole, str(value) + " — " + ", ".join(artists))
+                        item.setToolTip("<qt>" + escape(str(value)) + "<br>" + escape(", ".join(artists)) + "</qt>")
                     self.table.setItem(row, column, item)
                 check = QTableWidgetItem()
                 check.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable)

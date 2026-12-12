@@ -46,6 +46,8 @@ IT = {
     "File": "File",
     "Paste a public Spotify link (Share → Copy link).": "Incolla un link Spotify pubblico (Condividi → Copia link).",
     "Spotify link": "Link Spotify",
+    "New download": "Nuovo download",
+    "Title / Artist": "Titolo / Artista",
     "Preview": "Anteprima",
     "Load link": "Carica link",
     "Cancel loading": "Annulla caricamento",
