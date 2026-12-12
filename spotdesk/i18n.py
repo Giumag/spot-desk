@@ -57,6 +57,7 @@ IT = {
     "Deselect all": "Deseleziona tutto",
     "Selected for download": "Selezionato per il download",
     "Show file paths in list": "Mostra percorsi dei file nell'elenco",
+    "{count} selected · {conflicts} conflicts. File paths available in Edit options.": "{count} selezionati · {conflicts} conflitti. Percorsi disponibili in Modifica opzioni.",
     "{selected} of {total} tracks selected": "Brani selezionati: {selected} di {total}",
     "{format} · Bitrate: {bitrate} · Folders: {preset}": "{format} · Bitrate: {bitrate} · Cartelle: {preset}",
     "Cancel preview": "Annulla anteprima",

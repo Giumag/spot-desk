@@ -1,11 +1,12 @@
 """Development UI: one active protected operation, including playlist updates."""
 from pathlib import Path
+from html import escape
 import shutil
 import sys
 from time import monotonic
 import unicodedata
 
-from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker
+from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker, QItemSelectionModel
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
@@ -239,6 +240,7 @@ class MainWindow(QMainWindow):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         header = self.table.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
@@ -335,6 +337,7 @@ class MainWindow(QMainWindow):
         self.show_paths = QCheckBox(self._tr("Show file paths in list"))
         options_layout.addWidget(self.show_paths)
         self.show_paths.toggled.connect(self._update_path_column)
+        self._update_path_column()
         self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
         options_layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
@@ -417,7 +420,7 @@ class MainWindow(QMainWindow):
             "QPushButton:enabled { background: palette(highlight); color: palette(highlighted-text); "
             "border: 1px solid palette(highlight); border-radius: 4px; padding: 5px 12px; font-weight: bold; }"
             "QPushButton:enabled:focus { border: 2px solid palette(text); }"
-            "QPushButton:enabled:pressed { background: palette(mid); }")
+            "QPushButton:enabled:pressed { border: 2px solid palette(text); }")
         self.verify_button = QPushButton(self._tr("Verify existing file"))
         self.enqueue_button = QPushButton(self._tr("Add to queue"))
         self.cancel_button = QPushButton(self._tr("Cancel"))
@@ -537,6 +540,7 @@ class MainWindow(QMainWindow):
         self.progress.setAccessibleName(self._tr("Operation progress"))
         self.queue_status.setWordWrap(True)
         self.table.selectionModel().selectionChanged.connect(self._sync_selection_checks)
+        self.table.itemChanged.connect(self._selection_check_changed)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         self.audio_format.currentIndexChanged.connect(self._audio_format_changed)
         self.bitrate.currentIndexChanged.connect(self._audio_settings_changed)
@@ -1138,6 +1142,25 @@ class MainWindow(QMainWindow):
                         if item is not None:
                             item.setCheckState(state)
 
+    def _selection_check_changed(self, item):
+        # Accessibility tools may change the item's check role directly.
+        if item.column() != SELECTION_COLUMN:
+            return
+        model = self.table.selectionModel()
+        selected = model.isRowSelected(item.row())
+        checked = item.checkState() == Qt.CheckState.Checked
+        if selected == checked:
+            return
+        if not self.table.isEnabled():
+            with QSignalBlocker(self.table):
+                item.setCheckState(Qt.CheckState.Checked if selected else Qt.CheckState.Unchecked)
+            return
+        flags = QItemSelectionModel.SelectionFlag
+        operation = flags.Deselect if not checked else (
+            flags.ClearAndSelect if self.table.selectionMode() == QAbstractItemView.SelectionMode.SingleSelection
+            else flags.Select)
+        model.select(self.table.model().index(item.row(), SELECTION_COLUMN), operation | flags.Rows)
+
     def _set_numbering(self, source_kind):
         selected = self.numbering.currentData()
         self.numbering.blockSignals(True)
@@ -1181,7 +1204,7 @@ class MainWindow(QMainWindow):
                     self.table.setItem(row, 4, QTableWidgetItem(
                         self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")) if plan.conflict else self._tr("Ready")))
                     item = QTableWidgetItem(str(plan.relative))
-                    item.setToolTip(str(plan.relative))
+                    item.setToolTip("<qt>" + escape(str(plan.relative)) + "</qt>")
                     self.table.setItem(row, 5, item)
             if len(plans) == 1:
                 plan = plans[0]
@@ -1191,8 +1214,8 @@ class MainWindow(QMainWindow):
                             + "\n" + text)
             else:
                 conflicts = sum(bool(plan.conflict) for plan in plans)
-                text = self._tr("{count} selected · {conflicts} conflicts · Destination root: {root}. Review the relative paths in the table.",
-                                count=len(plans), conflicts=conflicts, root=root)
+                text = self._tr("{count} selected · {conflicts} conflicts. File paths available in Edit options.",
+                                count=len(plans), conflicts=conflicts)
             self._set_path_preview(text)
             return root, tracks, plans
         except ValueError as exc:
@@ -1361,7 +1384,7 @@ class MainWindow(QMainWindow):
                 ]
                 for column, value in enumerate(values):
                     item = QTableWidgetItem(str(value))
-                    item.setToolTip(str(value))
+                    item.setToolTip("<qt>" + escape(str(value)) + "</qt>")
                     self.table.setItem(row, column, item)
                 check = QTableWidgetItem()
                 check.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable)
@@ -1716,7 +1739,7 @@ class MainWindow(QMainWindow):
                         else "Destination unavailable."))
                 self.table.setItem(index, 4, QTableWidgetItem(label))
                 item = QTableWidgetItem(str(Path(entry["relative"])))
-                item.setToolTip(item.text())
+                item.setToolTip("<qt>" + escape(item.text()) + "</qt>")
                 self.table.setItem(index, 5, item)
             elif self._playlist_operation == "update" and kind == "playlist_progress":
                 if "workspace" in item:
@@ -1994,6 +2017,8 @@ def run(*, managed=False):
     from PySide6.QtWidgets import QApplication
 
     app = QApplication([])
+    from spotdesk.appearance import configure_appearance
+    configure_appearance(app)
     app.setWindowIcon(application_icon())
     state = LocalState(QSettings("SpotDesk", "SpotDesk"))
     try:

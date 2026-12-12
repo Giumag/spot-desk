@@ -10,10 +10,11 @@ import tempfile
 from unittest.mock import patch
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QImage, QRawFont
+from PySide6.QtGui import QImage, QRawFont, QColor, QPalette
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 
+from spotdesk.appearance import configure_appearance
 from spotdesk.download_process import DownloadProcess
 from spotdesk.local_state import LocalState
 from spotdesk.publication import Destination
@@ -58,13 +59,17 @@ def capture(app, root, output, language, size):
         assert not pixmap.isNull() and pixmap.save(str(path), "PNG"), name
         image = QImage(str(path))
         assert not image.isNull() and image.size() == pixmap.size(), name
-        colors = {image.pixel(x, y) for x in range(0, image.width(), 13)
-                  for y in range(0, image.height(), 13)}
-        assert len(colors) > 4, f"Apparently blank screenshot: {name}"
+        samples = [image.pixel(x, y) for x in range(0, image.width(), 13)
+                   for y in range(0, image.height(), 13)]
+        assert len(set(samples)) > 4, f"Apparently blank screenshot: {name}"
+        dark_fraction = sum(QColor.fromRgba(pixel).lightness() < 128 for pixel in samples) / len(samples)
+        if app.styleHints().colorScheme() == Qt.ColorScheme.Dark:
+            assert dark_fraction > 0.6, f"Dark scheme did not render dark: {name} ({dark_fraction:.2f})"
         record = dict(file=path.name, requested=list(size),
                       widget=[window.width(), window.height()],
                       pixels=[image.width(), image.height()],
                       device_pixel_ratio=pixmap.devicePixelRatio(),
+                      dark_fraction=round(dark_fraction, 3),
                       tab=window.tabs.currentIndex(), rows=window.table.rowCount(),
                       selected=len(window.table.selectionModel().selectedRows()),
                       table_viewport_height=(window.table.viewport().height()
@@ -200,6 +205,8 @@ def capture(app, root, output, language, size):
         (output / "manifest.json").write_text(json.dumps(dict(
             language=language, platform=app.platformName(),
             color_scheme=app.styleHints().colorScheme().name,
+            style=app.style().objectName(),
+            window_color=app.palette().color(QPalette.ColorRole.Window).name(),
             fixture="Synthetic metadata and worker events; no audio or network",
             captures=manifest), indent=2), encoding="utf-8")
 
@@ -219,6 +226,11 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     if args.theme != "system":
         app.styleHints().setColorScheme(Qt.ColorScheme.Dark if args.theme == "dark" else Qt.ColorScheme.Light)
+    configure_appearance(app)
+    app.processEvents()
+    if args.theme != "system":
+        expected = Qt.ColorScheme.Dark if args.theme == "dark" else Qt.ColorScheme.Light
+        assert app.styleHints().colorScheme() == expected, "Requested theme unavailable"
     # Qt offscreen on Windows may render every character as a missing glyph.
     # A nonblank pixmap alone is insufficient visual evidence.
     font = QRawFont.fromFont(app.font())

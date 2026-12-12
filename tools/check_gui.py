@@ -10,6 +10,8 @@ from spotdesk.duplicates import _file_snapshot
 
 def check():
     app = QApplication([])
+    from spotdesk.appearance import configure_appearance
+    configure_appearance(app)
     window = MainWindow()
     window.show()
     app.processEvents()
@@ -1132,7 +1134,13 @@ def check_compact_preview(app, url):
             from spotdesk.window import SELECTION_COLUMN
             assert window.table.item(0, SELECTION_COLUMN).checkState() == Qt.CheckState.Checked
             assert window.table.isColumnHidden(5)
-            assert window.table.item(0, 0).toolTip() == tracks[0]["title"]
+            from html import escape
+            assert window.table.item(0, 0).toolTip() == "<qt>" + escape(tracks[0]["title"]) + "</qt>"
+            check = window.table.item(0, SELECTION_COLUMN)
+            check.setCheckState(Qt.CheckState.Unchecked)
+            assert window._selected_rows() == list(range(1, 64))
+            check.setCheckState(Qt.CheckState.Checked)
+            assert len(window._selected_rows()) == 64
             assert window.path_preview.isReadOnly() and window.path_preview.tabChangesFocus()
             # A deliberately long display-only path must not enlarge the footer.
             message = "<literal> " + "/".join(["long-folder" * 10] * 16)
