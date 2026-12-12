@@ -1,0 +1,49 @@
+name: Consolidate application notice candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths:
+      - '.github/workflows/consolidate-notices.yml'
+      - 'tools/consolidate_notice_candidate.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: extended-notice-payload-review-only
+          run-id: 48970714938
+          github-token: ${{ github.token }}
+          path: base
+      - uses: actions/download-artifact@v4
+        with:
+          name: qt-source-notice-evidence
+          run-id: 48974242528
+          github-token: ${{ github.token }}
+          path: qt
+      - uses: actions/download-artifact@v4
+        with:
+          name: cpython-macos-notice-evidence
+          run-id: 48974691914
+          github-token: ${{ github.token }}
+          path: cpython-mac
+      - run: python -m tools.consolidate_notice_candidate base qt cpython-mac consolidated
+      - uses: actions/upload-artifact@v4
+        with:
+          name: consolidated-notice-review-only
+          path: consolidated/
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Review-only text; no application build or public release."
