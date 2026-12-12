@@ -3,7 +3,7 @@
 set -euo pipefail
 export LC_ALL=C
 [[ "$GITHUB_ACTIONS" == true ]]
-work=$(mktemp -d)
+work=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/spotdesk-source.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 # The Windows pacman-key wrapper rejects verification from this runner
@@ -11,7 +11,8 @@ cd "$work"
 # existing trust database to a writable disposable home. No private keys,
 # trust overrides, new trust assignments or changes to the system keyring.
 keyring="$work/public-keyring"
-mkdir -m 700 "$keyring"
+# Public key material only; use inherited Windows runner ACLs instead of POSIX chmod.
+mkdir "$keyring"
 for file in pubring.gpg pubring.kbx trustdb.gpg; do
   if [[ -f "/etc/pacman.d/gnupg/$file" ]]; then
     cp "/etc/pacman.d/gnupg/$file" "$keyring/$file"
