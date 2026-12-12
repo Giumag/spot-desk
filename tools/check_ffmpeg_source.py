@@ -100,7 +100,8 @@ def first_license_comment(data, name):
     if end < 0:
         raise RuntimeError(f"Unterminated license comment: {name}")
     comment = data[:end + 2]
-    if b"copyright" not in comment.lower() or b"warranty" not in comment.lower():
+    lower = comment.lower()
+    if b"copyright" not in lower or not (b"warranty" in lower or b"warranties" in lower):
         raise RuntimeError(f"Unexpected license comment: {name}")
     return comment + b"\n"
 
