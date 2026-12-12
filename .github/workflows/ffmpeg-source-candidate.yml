@@ -19,5 +19,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m tools.check_ffmpeg_source
-      - run: echo "Temporary source-only verification; no artifacts or binaries uploaded."
+      - name: Retain the exact previously reviewed source ZIP
+        run: |
+          python -m tools.check_ffmpeg_source --retain "$RUNNER_TEMP/ffmpeg-source-candidate.zip"
+          echo "3ded71418375d8abc66b7aa81144d8444139e8750e552ef82f3216a7b055ffdb  $RUNNER_TEMP/ffmpeg-source-candidate.zip" | sha256sum --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-source-candidate-review
+          path: ${{ runner.temp }}/ffmpeg-source-candidate.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

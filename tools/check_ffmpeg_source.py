@@ -1,4 +1,5 @@
 """Source-only evidence; never compile or publish a binary."""
+import argparse
 import hashlib
 import json
 import os
@@ -138,8 +139,8 @@ def collect_additional_notices(root, entries):
     print("LAME 4.1 LICENSE (read only)", repr(lame.read_text(encoding="utf-8")), flush=True)
 
 
-def build_source_candidate(root, notice_paths):
-    """Assemble and re-read exact source bytes and build recipes, without upload."""
+def build_source_candidate(root, notice_paths, retain=None):
+    """Assemble exact source bytes; optionally retain the reviewed archive."""
     for name, digest in PATCH_INPUTS.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Unexpected patch input: {name}")
@@ -199,7 +200,20 @@ def build_source_candidate(root, notice_paths):
     print("SOURCE CANDIDATE MANIFEST", json.dumps(manifest, sort_keys=True), flush=True)
     print("PASS: source-only ZIP round-trip", output.stat().st_size,
           hashlib.sha256(output.read_bytes()).hexdigest(), flush=True)
-    print("Temporary candidate only; nothing uploaded. No durable hosting or complete source claim.")
+    if retain is None:
+        print("Temporary candidate only; no durable hosting or complete source claim.")
+        return
+    evidence = json.loads(Path("docs/ffmpeg-source-candidate-evidence.json").read_text(
+        encoding="utf-8"))
+    with output.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if (manifest != evidence["manifest"]
+            or output.stat().st_size != evidence["archive_size"]
+            or digest != evidence["archive_sha256"]):
+        raise RuntimeError("Retained archive must match the previously reviewed candidate exactly")
+    with output.open("rb") as source, retain.open("xb") as target:
+        shutil.copyfileobj(source, target)
+    print("RETAINED review-only source archive", retain, digest, flush=True)
 
 
 
@@ -220,6 +234,9 @@ def fetch_source_for_review(root, name, url, digest):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retain", type=Path, help="Retain only the exact reviewed source ZIP")
+    args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true" or not shutil.which("gpg"):
         raise RuntimeError("Disposable CI with GnuPG required")
     with tempfile.TemporaryDirectory(prefix="spotdesk-source-evidence-",
@@ -268,7 +285,7 @@ def main():
             for notice in notices:
                 print("LICENSE FILE", name, notice.name, notice.stat().st_size,
                       hashlib.sha256(notice.read_bytes()).hexdigest(), flush=True)
-        build_source_candidate(root, notice_paths)
+        build_source_candidate(root, notice_paths, args.retain)
         print("PASS: source archives and top-level license inventory; not full license clearance.")
         print("Per-file terms, final artifact identity and durable source distribution remain open.")
 
