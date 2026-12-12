@@ -1507,3 +1507,37 @@ wheel license texts (including optional components) conservatively;
 notice presence is not proof of actual linked vulnerable code or its
 absence. Final native source/version mapping and any patent terms remain
 open. No dependency pins changed and no new Pillow build.
+
+### Consolidated review payload (12 December 2026)
+
+[48975081593](https://github.com/Giumag/spot-desk/actions/runs/48975081593),
+job 150634577760, commit 4ec17044057559c351ef7a46e40c98caa14c1d33:
+PASS. Reused the verified extended notice payload and exact Qt/CPython
+text artifacts. Checked four base hashes, the Qt manifest and all 83
+source blobs, and the tracked CPython reference Git blob. Verified that
+both exact macOS archive notice byte strings are present in that
+reference. Preserved Qt copyright records and license texts, selected
+FTL as the candidate option, and added FreeType and IJG acknowledgements.
+The earlier Pillow wheel notices remain unmodified. No additional
+dependency downloads or builds.
+
+Text-only artifact 16616897816, 508568 bytes, SHA256
+6b7f3252d4b90ef9da7f10c0c7651054a98da30ad762060f918d05ace527c0fe.
+Independent download: CRC, exact four entries and all four hashes match.
+
+| Target | THIRD-PARTY-NOTICES.txt SHA256 | SOURCE-CANDIDATES.json SHA256 |
+| --- | --- | --- |
+| Windows x64 | 937ea24ec41ecbf649c0a9e3f322312fa0ce4ac8df97755a495a2d9559276305 | fb77437ab6b17dad9563ff0970cd7d20c80d35fb7bc162af7565cb143705a6e5 |
+| macOS ARM64 | 01d362732c8c6c35f5cafc0dda46378ba2e097382cb4246d9e76c75fc0aa79a2 | 72ae03544446ad31341f9d40333778d8d33efcd56fe15ee4532da27120a4f9f9 |
+
+This is the consolidated application review payload, not the final
+installer notice payload or a complete corresponding-source offer.
+Expires 19 December 2026. Preserve the review artifact before expiry;
+do not repeat completed evidence workflows for unchanged inputs.
+Next focus: close actual native/source mapping gaps and exact
+corresponding-source packaging, choose final FFmpeg binary/source pair,
+then integrate final approved notice/source directions before freezing,
+and verify Windows/macOS physical acceptance. Mesa candidate exclusion
+needs physical acceptance, or the renderer's own source/notice review.
+No binary publication, pin changes, production packaging changes or
+runtime installation authorized or performed.
