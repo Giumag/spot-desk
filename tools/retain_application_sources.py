@@ -52,6 +52,11 @@ def plan(review):
             raise ValueError(f"Unexpected source pin: {filename}")
         path = f"sources/{group}/{filename}"
         row = {"url": url, "sha256": digest, "expected_bytes": size}
+        if parsed.netloc == "download.qt.io":
+            # Official Qt mirror, observed in run 48976340701 and listed
+            # at https://download.qt.io/static/mirrorlist/ . Keep the
+            # original upstream URL and the unchanged source hash.
+            row["download_url"] = "https://ftp.fau.de/qtproject" + parsed.path
         if path in rows and rows[path] != row:
             raise ValueError(f"Conflicting source pin: {path}")
         rows[path] = row
@@ -106,8 +111,9 @@ def retain(review, output):
             name, row = item
             dest = root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
-            data = fetch(row["url"], {urlsplit(row["url"]).netloc},
-                         MAX_BYTES, row["sha256"], row["expected_bytes"])
+            url = row.get("download_url", row["url"])
+            data = fetch(url, {urlsplit(url).netloc}, MAX_BYTES,
+                         row["sha256"], row["expected_bytes"])
             with dest.open("xb") as stream:
                 stream.write(data)
             print("RETAIN", name, len(data), flush=True)
