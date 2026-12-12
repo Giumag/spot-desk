@@ -1,0 +1,200 @@
+"""Capture the real source GUI with offline, synthetic worker events.
+
+Visual evidence only: mocked worker outcomes do not prove audio or publication.
+Run in a separate process with an isolated state directory.
+"""
+import argparse
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+
+from PySide6.QtCore import QSettings, QStandardPaths, Qt
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication
+
+from spotdesk.download_process import DownloadProcess
+from spotdesk.local_state import LocalState
+from spotdesk.publication import Destination
+from spotdesk.window import MainWindow
+
+
+def link(kind, identifier):
+    return "https://open.spotify.com/" + kind + "/" + identifier
+
+
+def tracks(count):
+    titles = ["Città di notte", "Morning light", "Un titolo particolarmente lungo — an extended instrumental version"]
+    return [
+        dict(url=link("track", str(i).zfill(22)),
+             title=titles[i - 1] if i <= len(titles) else f"Studio recording {i:02d}",
+             artists=["Fixture ensemble", "Guest"] if i == 2 else ["Fixture ensemble"],
+             album="A synthetic album", album_artist="Fixture ensemble",
+             duration=120 + i, track_number=i, list_name="Offline playlist",
+             list_position=i)
+        for i in range(1, count + 1)
+    ]
+
+
+def capture(app, root, output, language, size):
+    music = root / "Music"
+    destination = music / "SpotDesk"
+    destination.mkdir(parents=True)
+    state = LocalState(QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat))
+    with patch.object(QStandardPaths, "writableLocation", return_value=str(music)):
+        window = MainWindow(state, language=language)
+    window._playlist_state_dir = root / "playlist-state"
+    window.resize(*size)
+    window.show()
+    manifest = []
+
+    def shot(name):
+        app.processEvents()
+        app.processEvents()
+        assert window.isVisible()
+        pixmap = window.grab()
+        path = output / (name + ".png")
+        assert not pixmap.isNull() and pixmap.save(str(path), "PNG"), name
+        image = QImage(str(path))
+        assert not image.isNull() and image.size() == pixmap.size(), name
+        colors = {image.pixel(x, y) for x in range(0, image.width(), 13)
+                  for y in range(0, image.height(), 13)}
+        assert len(colors) > 4, f"Apparently blank screenshot: {name}"
+        record = dict(file=path.name, requested=list(size),
+                      widget=[window.width(), window.height()],
+                      pixels=[image.width(), image.height()],
+                      device_pixel_ratio=pixmap.devicePixelRatio(),
+                      tab=window.tabs.currentIndex(), rows=window.table.rowCount(),
+                      selected=len(window.table.selectionModel().selectedRows()),
+                      table_viewport_height=(window.table.viewport().height()
+                                             if window.table.isVisible() else None))
+        manifest.append(record)
+        print(json.dumps(record), flush=True)
+
+    def begin(kind):
+        url = link(kind, "P" * 22)
+        window.link.setText(url)
+        assert window.preview_button.isEnabled()
+        window.preview_button.click()
+        preview.assert_called_with(url)
+        assert window._preview_pending
+
+    def finish(items):
+        window._preview.finished.emit(dict(event="preview", tracks=items, unavailable_returned=0))
+        assert not window._preview_pending and window.table.rowCount() == len(items)
+
+    try:
+        # Keep worker entry points offline for the whole scenario, even when actions are enabled.
+        with patch.object(window._preview, "start") as preview, \
+                patch.object(DownloadProcess, "start") as download, \
+                patch.object(DownloadProcess, "start_playlist") as playlist, \
+                patch.object(DownloadProcess, "start_verification",
+                             side_effect=AssertionError("Unexpected verification")), \
+                patch.object(DownloadProcess, "cancel"), \
+                patch("spotdesk.window.managed_ffmpeg", return_value=None), \
+                patch("spotdesk.window.shutil.which", return_value="fixture-ffmpeg"):
+            assert not window.download_button.isEnabled()
+            shot("01-empty")
+            begin("track")
+            shot("02-loading")
+            window._preview.finished.emit(dict(event="error", code="metadata_failed"))
+            assert not window._preview_pending
+            shot("03-error")
+            begin("track")
+            finish(tracks(1))
+            shot("04-single")
+            begin("album")
+            finish(tracks(24))
+            assert len(window.table.selectionModel().selectedRows()) == 24
+            shot("05-album-all")
+            window.table.clearSelection()
+            window.table.selectRow(2)
+            assert len(window.table.selectionModel().selectedRows()) == 1
+            shot("06-album-selection")
+            window.advanced_toggle.setChecked(True)
+            shot("07-advanced")
+            window.advanced_toggle.setChecked(False)
+
+            begin("playlist")
+            items = tracks(6)
+            finish(items)
+            assert not window.download_button.isEnabled()
+            shot("08-playlist-before-plan")
+            # These are synthetic plan events, not claims about real media.
+            folder = destination / "SpotDesk-fixture"
+            folder.mkdir()
+            window.playlist_plan_button.click()
+            assert playlist.call_args.args[0]["operation"] == "plan"
+            controller = window._download
+            controller.event.emit(dict(event="playlist_scope", folder=folder.name,
+                                       identity=list(Destination.capture(folder).identity)))
+            for index, item in enumerate(items):
+                status = ("existing", "missing", "conflict")[index % 3]
+                controller.event.emit(dict(event="playlist_entry", index=index, url=item["url"],
+                                           relative=f"{folder.name}/Track-{index + 1}.mp3",
+                                           state=status,
+                                           conflict="existing_path" if status == "conflict" else None))
+            controller.finished.emit(dict(event="playlist_done", operation="plan", count=len(items)))
+            assert len(window._playlist_entries) == len(items)
+            assert not window.download_button.isEnabled()
+            shot("09-playlist-partial")
+            window.table.clearSelection()
+            window.table.selectRow(1)
+            assert window.download_button.isEnabled()
+            shot("10-playlist-selection")
+
+            begin("album")
+            finish(tracks(3))
+            assert window.enqueue_button.isEnabled()
+            window.enqueue_button.click()
+            assert len(window._queue.pending) == 3
+            window.tabs.setCurrentWidget(window.activity_scroll)
+            shot("11-queue")
+            assert window.queue_start_button.isEnabled()
+            window.queue_start_button.click()
+            download.assert_called_once()
+            assert window._queue.active is not None and len(window._queue.pending) == 2
+            window._download.event.emit(dict(event="stage", stage="downloading"))
+            shot("12-activity-running")
+            window.activity.details.setChecked(True)
+            shot("13-activity-details")
+            window.cancel_button.click()
+            window._download.finished.emit(dict(event="cancelled"))
+            assert window._queue.paused and window._download is None
+            shot("14-activity-cancelled")
+            window.tabs.setCurrentWidget(window.settings_scroll)
+            shot("15-settings")
+            assert not any(destination.rglob("*.mp3")), "Fixture wrote audio"
+    finally:
+        # Never invoke a close dialog for a synthetic pending queue.
+        window.hide()
+        window.deleteLater()
+        app.processEvents()
+        (output / "manifest.json").write_text(json.dumps(dict(
+            language=language, platform=app.platformName(),
+            color_scheme=app.styleHints().colorScheme().name,
+            fixture="Synthetic metadata and worker events; no audio or network",
+            captures=manifest), indent=2), encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--language", choices=["it", "en"], default="it")
+    parser.add_argument("--size", nargs=2, type=int, default=[800, 600], metavar=("WIDTH", "HEIGHT"))
+    parser.add_argument("--theme", choices=["system", "light", "dark"], default="system")
+    args = parser.parse_args()
+    if min(args.size) <= 0:
+        parser.error("Window dimensions must be positive")
+    args.output.mkdir(parents=True, exist_ok=False)
+    QStandardPaths.setTestModeEnabled(True)
+    app = QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    if args.theme != "system":
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark if args.theme == "dark" else Qt.ColorScheme.Light)
+    with tempfile.TemporaryDirectory(prefix="spotdesk-visual-") as directory:
+        capture(app, Path(directory).resolve(), args.output.resolve(), args.language, args.size)
+
+
+if __name__ == "__main__":
+    main()

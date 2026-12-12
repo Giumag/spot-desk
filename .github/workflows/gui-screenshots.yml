@@ -1,0 +1,48 @@
+name: Windows GUI screenshots
+
+on:
+  push:
+    branches: [ux/windows-redesign]
+    paths:
+      - 'spotdesk/**'
+      - 'tools/capture_gui.py'
+      - '.github/workflows/gui-screenshots.yml'
+      - 'requirements.txt'
+      - 'constraints.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install pinned runtime dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Capture compact Italian window
+        run: python -m tools.capture_gui --output artifacts/gui/it-800x600 --language it --size 800 600
+      - name: Capture wide English window
+        run: python -m tools.capture_gui --output artifacts/gui/en-1200x800 --language en --size 1200 800
+      - name: Upload screenshots and geometry manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotdesk-gui-screenshots-${{ github.sha }}
+          path: artifacts/gui/
+          retention-days: 7
+          if-no-files-found: warn
