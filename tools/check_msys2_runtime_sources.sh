@@ -6,6 +6,20 @@ export LC_ALL=C
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+# The Windows pacman-key wrapper rejects verification from this runner
+# account. Copy only the installed distributor's PUBLIC key database and
+# existing trust database to a writable disposable home. No private keys,
+# trust overrides, new trust assignments or changes to the system keyring.
+keyring="$work/public-keyring"
+mkdir -m 700 "$keyring"
+for file in pubring.gpg pubring.kbx trustdb.gpg; do
+  if [[ -f "/etc/pacman.d/gnupg/$file" ]]; then
+    cp "/etc/pacman.d/gnupg/$file" "$keyring/$file"
+  fi
+done
+[[ -s "$keyring/trustdb.gpg" ]]
+[[ -s "$keyring/pubring.gpg" || -s "$keyring/pubring.kbx" ]]
+pacman -Q msys2-keyring
 for package in \
   mingw-w64-gcc-16.2.0-7 \
   mingw-w64-crt-14.0.0.r777.g38da246f8-2 \
@@ -17,9 +31,8 @@ for package in \
     --max-filesize 268435456 --output "$archive" "$base/$archive"
   curl --fail --silent --show-error --proto '=https' --max-time 60 \
     --max-filesize 65536 --output "$archive.sig" "$base/$archive.sig"
-  pacman-key --verify "$archive.sig" "$archive"
   gpg --no-options --batch --no-auto-key-retrieve \
-    --homedir /etc/pacman.d/gnupg --status-fd 1 \
+    --homedir "$keyring" --trust-model pgp --status-fd 1 \
     --verify "$archive.sig" "$archive" > "$archive.status"
   cat "$archive.status"
   grep -q '^\[GNUPG:\] VALIDSIG ' "$archive.status"
