@@ -1397,3 +1397,23 @@ exclusion for the raster-only Qt Widgets app on clean Windows systems.
 Do not remove the fallback merely to avoid licensing work. No code change
 or compatibility claim for this DLL yet. CPython/Pillow native notice
 correlation and final source pairing remain open.
+
+### Windows raster-only diagnostic result (12 December 2026)
+
+[48971803481](https://github.com/Giumag/spot-desk/actions/runs/48971803481),
+job 150624077940, commit 46bccc184177d2502d484d3ca1b3bee405ea5881,
+PASS. The exact opengl32sw.dll SHA256 matched the earlier frozen inventory.
+Every remaining PE executable/DLL/PYD was checked for direct and delay
+imports of that name before omitting it in the disposable build output.
+Both native windows and offscreen Qt platform smoke tests passed, including
+icons, PNG/JPEG round trips, spotDL imports, Python RapidFuzz, preview,
+download and verification worker dispatch. 20639544 bytes removed;
+1184 file records in the output inventory. Text evidence artifact
+16615298987 SHA256 b56322600645f462c9875839a501066d1d4b39fdeda15f182831e3abd9dac4bf,
+JSON SHA256 da9c8d8d1e53e09b4e0f1a9df203c5770913f5ffafade54709aec3ddcdc8348f.
+PyInstaller reported missing optional test/emscripten modules
+(annotations_test and js) but the actual smoke tests passed. No final
+installer tested with this omission. Default packaging unchanged.
+Candidate exclusion requires physical Windows acceptance, particularly
+without usable hardware OpenGL; until then the default renderer's
+corresponding source and notices remain unresolved. No publication.
