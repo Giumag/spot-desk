@@ -1,0 +1,31 @@
+name: Retain curl corresponding-source candidate
+
+on:
+  push:
+    branches: [probe/m16-ffmpeg-audio-network]
+    paths:
+      - '.github/workflows/curl-source-candidate.yml'
+      - 'tools/retain_curl_sources.py'
+
+permissions:
+  contents: read
+
+jobs:
+  retain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m tools.retain_curl_sources "$RUNNER_TEMP/curl-source-candidate.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: curl-source-candidate-review
+          path: ${{ runner.temp }}/curl-source-candidate.zip
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
