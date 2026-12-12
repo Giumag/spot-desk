@@ -1,0 +1,381 @@
+{
+  "run": 48967770592,
+  "job": 150611376182,
+  "commit": "40994d2b22df7d9be2c2b010380aaacbb4bfd006",
+  "archive_size": 266571823,
+  "archive_sha256": "3ded71418375d8abc66b7aa81144d8444139e8750e552ef82f3216a7b055ffdb",
+  "archive_retained": false,
+  "manifest": {
+    "files": {
+      "notices/ffmpeg-9.1/COPYING.GPLv2": {
+        "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
+        "size": 18092
+      },
+      "notices/ffmpeg-9.1/COPYING.GPLv3": {
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "size": 35147
+      },
+      "notices/ffmpeg-9.1/COPYING.LGPLv2.1": {
+        "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "size": 26517
+      },
+      "notices/ffmpeg-9.1/COPYING.LGPLv3": {
+        "sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+        "size": 7651
+      },
+      "notices/ffmpeg-9.1/LICENSE.md": {
+        "sha256": "e6dc72d5665a1ebd6dcc841de59278dad4ca77ecc47b03f1064a55c3e9ea8bb8",
+        "size": 4352
+      },
+      "notices/ffmpeg-9.1/ijg/ACKNOWLEDGEMENT.txt": {
+        "sha256": "1542e14e4340ef6d000873176e6b756c458a996d913675cc41092c51835e5d36",
+        "size": 212
+      },
+      "notices/ffmpeg-9.1/ijg/jfdctfst.c.txt": {
+        "sha256": "9608a1781393c906ac6254ee965f19a599608428eaf84efdd8c7ba198f14e877",
+        "size": 3389
+      },
+      "notices/ffmpeg-9.1/ijg/jfdctint_template.c.txt": {
+        "sha256": "7469382cb23a47a033113c2c00d8e02e5071d76cb420d804f078527a906da679",
+        "size": 2937
+      },
+      "notices/ffmpeg-9.1/ijg/jrevdct.c.txt": {
+        "sha256": "c5d96aa8ff9e78b9214a1bec3d2dd5d65e3196eae08fa7c6ba7466a5a793ba0f",
+        "size": 3035
+      },
+      "notices/lame-4.1/COPYING": {
+        "sha256": "e64f9c5a18f56828c10a575df13ade641aa3af4512a7afe6c411256943b57aaf",
+        "size": 25281
+      },
+      "notices/lame-4.1/LICENSE": {
+        "sha256": "5c1f8d44f1eacbea3e1c31ff6ee11a4e1690ccbed4ee4af16de3b6eb61dc69a8",
+        "size": 503
+      },
+      "notices/libogg-1.3.6/COPYING": {
+        "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814",
+        "size": 1466
+      },
+      "notices/libvorbis-1.3.7/COPYING": {
+        "sha256": "ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a",
+        "size": 1470
+      },
+      "notices/msys2/crt/COPYING": {
+        "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "size": 2326
+      },
+      "notices/msys2/crt/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt": {
+        "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+        "size": 12155
+      },
+      "notices/msys2/crt/COPYING.MinGW-w64/COPYING.MinGW-w64.txt": {
+        "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+        "size": 5905
+      },
+      "notices/msys2/crt/DISCLAIMER.PD": {
+        "sha256": "87f33608570312a0f2a9745edcb2527275df813b13982e8c3b3f893d88a4141a",
+        "size": 454
+      },
+      "notices/msys2/crt/headers/gdtoa/dmisc.c.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/g__fmt.c.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/gdtoa.c.txt": {
+        "sha256": "f1f85fc659df4b09ca80c64c368689e823bff5ea551ab3b31126b6693c6d14f7",
+        "size": 1208
+      },
+      "notices/msys2/crt/headers/gdtoa/gdtoa.h.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/gdtoaimp.h.txt": {
+        "sha256": "bda822b24b3a9e670326ea595ff64032acf740e8664312b8c2f33d0e935ad2fb",
+        "size": 1207
+      },
+      "notices/msys2/crt/headers/gdtoa/gethex.c.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/gmisc.c.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/hd_init.c.txt": {
+        "sha256": "0be37d8295b1f9eac3b5b6ac888db76b35bbd34e44fe7b97831e35e7b1dc516d",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/hexnan.c.txt": {
+        "sha256": "0be37d8295b1f9eac3b5b6ac888db76b35bbd34e44fe7b97831e35e7b1dc516d",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/gdtoa/misc.c.txt": {
+        "sha256": "f1f85fc659df4b09ca80c64c368689e823bff5ea551ab3b31126b6693c6d14f7",
+        "size": 1208
+      },
+      "notices/msys2/crt/headers/gdtoa/smisc.c.txt": {
+        "sha256": "f1f85fc659df4b09ca80c64c368689e823bff5ea551ab3b31126b6693c6d14f7",
+        "size": 1208
+      },
+      "notices/msys2/crt/headers/gdtoa/strtodg.c.txt": {
+        "sha256": "74eae56cdb74e2f26c5b8edc0e8466e6bb5566fd3a63165097968687a0bc1d1f",
+        "size": 1207
+      },
+      "notices/msys2/crt/headers/gdtoa/strtodnrp.c.txt": {
+        "sha256": "710f4bab5ea4693dc92a60bce42de6f17908f100b19863b0c0c68947952064c3",
+        "size": 1312
+      },
+      "notices/msys2/crt/headers/gdtoa/strtof.c.txt": {
+        "sha256": "4636f555837c5718aa68db84fec6a48412638fac714c663e8985ad237cad3db5",
+        "size": 1208
+      },
+      "notices/msys2/crt/headers/gdtoa/strtopx.c.txt": {
+        "sha256": "4636f555837c5718aa68db84fec6a48412638fac714c663e8985ad237cad3db5",
+        "size": 1208
+      },
+      "notices/msys2/crt/headers/gdtoa/sum.c.txt": {
+        "sha256": "a9164d2074a955204858a6ea1211333566a864bc21adf244cf8b49f2f345e70c",
+        "size": 1202
+      },
+      "notices/msys2/crt/headers/stdio/mingw_fprintf.c.txt": {
+        "sha256": "71c372b1298ea4e01b22e74e5d82d1fd45528c11d99aa08051e1dde080245716",
+        "size": 2032
+      },
+      "notices/msys2/crt/headers/stdio/mingw_pformat.c.txt": {
+        "sha256": "7afbf27def09bcf57f2bb40fd732ea0548b08275e9fc85c052c9ec88ef2d53da",
+        "size": 2535
+      },
+      "notices/msys2/crt/headers/stdio/mingw_pformat.h.txt": {
+        "sha256": "de9f1053920e9f240e3d204a5343f598fef177845bc790deaa3674484a8d1faa",
+        "size": 822
+      },
+      "notices/msys2/crt/headers/stdio/mingw_printf.c.txt": {
+        "sha256": "3921f2c717404831137bf4b50fec51bb18ab6fefc2ebd13f31309cd2a46ec2fa",
+        "size": 2018
+      },
+      "notices/msys2/crt/headers/stdio/mingw_sformat.c.txt": {
+        "sha256": "73acccf0c3423a04724f4b1092ebb2d678efcc328ffd87c2a2592f9585803c80",
+        "size": 2239
+      },
+      "notices/msys2/crt/headers/stdio/mingw_sformat.h.txt": {
+        "sha256": "73acccf0c3423a04724f4b1092ebb2d678efcc328ffd87c2a2592f9585803c80",
+        "size": 2239
+      },
+      "notices/msys2/crt/headers/stdio/mingw_snprintf.c.txt": {
+        "sha256": "158eb58b4d0e339c7e648ef2fa4e11140b38bf1aef4339cceda66566ce05a8d4",
+        "size": 1095
+      },
+      "notices/msys2/crt/headers/stdio/mingw_vfprintf.c.txt": {
+        "sha256": "b544bacef90124af724cf96f8acc72444547371363e5fdfc532a5df5cfda6435",
+        "size": 2046
+      },
+      "notices/msys2/crt/headers/stdio/mingw_vprintf.c.txt": {
+        "sha256": "0ab2b401f5b7d13e0a4eed867b4825e0f36d2495648ca39e6b66193a33fd9944",
+        "size": 2032
+      },
+      "notices/msys2/crt/headers/stdio/mingw_vsnprintf.c.txt": {
+        "sha256": "8d3c764508d7bb992fceefe944f9d836332aee0ea0d981127c06b9af19138074",
+        "size": 1099
+      },
+      "notices/msys2/crt/mingw-w64-libraries/winpthreads/COPYING": {
+        "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+        "size": 2883
+      },
+      "notices/msys2/gcc/COPYING": {
+        "sha256": "231f7edcc7352d7734a96eef0b8030f77982678c516876fcb81e25b32d68564c",
+        "size": 18002
+      },
+      "notices/msys2/gcc/COPYING.LIB": {
+        "sha256": "a9bdde5616ecdd1e980b44f360600ee8783b1f99b8cc83a2beb163a0a390e861",
+        "size": 26527
+      },
+      "notices/msys2/gcc/COPYING.RUNTIME": {
+        "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+        "size": 3324
+      },
+      "notices/msys2/gcc/COPYING3": {
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "size": 35147
+      },
+      "notices/msys2/gcc/COPYING3.LIB": {
+        "sha256": "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c",
+        "size": 7639
+      },
+      "notices/msys2/winpthreads/COPYING": {
+        "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "size": 2326
+      },
+      "notices/msys2/winpthreads/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt": {
+        "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+        "size": 12155
+      },
+      "notices/msys2/winpthreads/COPYING.MinGW-w64/COPYING.MinGW-w64.txt": {
+        "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+        "size": 5905
+      },
+      "notices/msys2/winpthreads/headers/affinity.txt": {
+        "sha256": "519eabe09a7f6161a1203799178424510c2173821b5bd143d3b36bc92e4341fd",
+        "size": 1115
+      },
+      "notices/msys2/winpthreads/headers/cond.txt": {
+        "sha256": "88efe6215c31d388c1a18eb849f34746206d675281d96fbe8441b2d9537d48a2",
+        "size": 1121
+      },
+      "notices/msys2/winpthreads/headers/misc.txt": {
+        "sha256": "cc14f28b204e9f0f2cc93edb0afdd86dfbc2bd73ffd45fb79c20c978f335a0b7",
+        "size": 1126
+      },
+      "notices/msys2/winpthreads/headers/mutex.txt": {
+        "sha256": "0f8cd0942035d9dc462e3263e5caba939bc5f1f3356a2e9aadef52ff5d99977e",
+        "size": 1167
+      },
+      "notices/msys2/winpthreads/headers/rwlock.txt": {
+        "sha256": "88efe6215c31d388c1a18eb849f34746206d675281d96fbe8441b2d9537d48a2",
+        "size": 1121
+      },
+      "notices/msys2/winpthreads/headers/sched.txt": {
+        "sha256": "88efe6215c31d388c1a18eb849f34746206d675281d96fbe8441b2d9537d48a2",
+        "size": 1121
+      },
+      "notices/msys2/winpthreads/headers/spinlock.txt": {
+        "sha256": "519eabe09a7f6161a1203799178424510c2173821b5bd143d3b36bc92e4341fd",
+        "size": 1115
+      },
+      "notices/msys2/winpthreads/headers/thread.txt": {
+        "sha256": "cc14f28b204e9f0f2cc93edb0afdd86dfbc2bd73ffd45fb79c20c978f335a0b7",
+        "size": 1126
+      },
+      "notices/msys2/winpthreads/headers/time.txt": {
+        "sha256": "519eabe09a7f6161a1203799178424510c2173821b5bd143d3b36bc92e4341fd",
+        "size": 1115
+      },
+      "notices/msys2/winpthreads/mingw-w64-libraries/winpthreads/COPYING": {
+        "sha256": "63263614cdd29f2f93cba85e992f041b31f9fc7b4033692f31269489a8a1b177",
+        "size": 2883
+      },
+      "notices/opus-1.6.1/COPYING": {
+        "sha256": "01e1167d54a096d123cf6dfbbeb19587278845c6481d2d66d545669846079551",
+        "size": 1945
+      },
+      "recipes/managed-both-platforms-recipe.tar": {
+        "sha256": "eb77782a90926d109dcf95043885b909b8d47038ae146e1e1117bc1d3aa348e8",
+        "size": 1044480
+      },
+      "recipes/trusted-https-both-platforms-recipe.tar": {
+        "sha256": "58ee48c01f2c617686c1a45dd8ec895a6396a49f0c2de1d5615e60e43841bae7",
+        "size": 1054720
+      },
+      "signatures/ffmpeg-9.1.tar.xz.asc": {
+        "sha256": "8c0bf6017492434e11766c6cc841b30e4a6b31e896eaf813de0acd05757fd50e",
+        "size": 520
+      },
+      "signatures/ffmpeg-devel.asc": {
+        "sha256": "397b3becedcd5a98769967ff1ff8501ddc89f8368b8f766e4701377d7dbaabe5",
+        "size": 1709
+      },
+      "signatures/msys2/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst.sig": {
+        "sha256": "6fb1cf5ee27136198238887e3530cdcd3563509b12b9339f0f34fd3e0eec0673",
+        "size": 566
+      },
+      "signatures/msys2/mingw-w64-gcc-16.2.0-7.src.tar.zst.sig": {
+        "sha256": "fef8f693a469e0e73c56258c5d91f915145b271bc55f4fbe42a74916dc92a1d9",
+        "size": 566
+      },
+      "signatures/msys2/mingw-w64-windows-default-manifest-20260815-1.src.tar.zst.sig": {
+        "sha256": "91c02f120a4e199e014c36134737ae85e0928e6b36f28ec63c4ddc1c76336796",
+        "size": 566
+      },
+      "signatures/msys2/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst.sig": {
+        "sha256": "08b07cf1d0bb8d98f91f4d6e5d1cf85977c7001cc8a402715ce0163510f0ead6",
+        "size": 566
+      },
+      "sources/ffmpeg-9.1.tar.xz": {
+        "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+        "size": 12557532
+      },
+      "sources/lame-4.1.tar.gz": {
+        "sha256": "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11",
+        "size": 3113779
+      },
+      "sources/libogg-1.3.6.tar.xz": {
+        "sha256": "5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061",
+        "size": 439952
+      },
+      "sources/libvorbis-1.3.7.tar.xz": {
+        "sha256": "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b",
+        "size": 1203792
+      },
+      "sources/msys2/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+        "sha256": "21652f591b9a7230b89ff0635c86eb0c9fabb90fef31527325ccea2f357b5566",
+        "size": 64539214
+      },
+      "sources/msys2/mingw-w64-gcc-16.2.0-7.src.tar.zst": {
+        "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93",
+        "size": 107231432
+      },
+      "sources/msys2/mingw-w64-windows-default-manifest-20260815-1.src.tar.zst": {
+        "sha256": "bed6d206e13c6ef0149f59fb7ed0a20c8665b8f39297247aded467860830f954",
+        "size": 1973
+      },
+      "sources/msys2/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst": {
+        "sha256": "7d9ae822487749732b49471da08490e239f3d690ff23faf6e18fe4faa5913c7a",
+        "size": 64561635
+      },
+      "sources/opus-1.6.1.tar.gz": {
+        "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
+        "size": 10472813
+      }
+    },
+    "msys2_signature_evidence_run": 48960392704,
+    "observed_patched_sha256": {
+      "macos-arm64/libvorbis-1.3.7/configure": "fd233bc328b87307aea56f868da743f7100daa98e2771d6bb916b6817f57a3a2",
+      "windows-x64/ffmpeg-9.1/configure": "25738d0886b3e8b7a0c8db29bdc94fc5183b36b7ad442171c0636b0f2a782d52",
+      "windows-x64/ffmpeg-9.1/libavformat/tls_schannel.c": "ded62f16c864c00a2c77f85e12bebd9024b3a0f7383bbea09e6756b58f57c7bc"
+    },
+    "open": [
+      "per-file runtime terms and complete notices",
+      "durable equivalent access next to eventual binaries",
+      "exact final build identity and final artifact verification",
+      "complete application corresponding source and Deno vendor attribution"
+    ],
+    "patch_input_sha256": {
+      "ffmpeg-9.1/configure": "cef6d8a2bbe34a2752665187ac6853a33eb2981c4d253909af16c0fb0372ee63",
+      "ffmpeg-9.1/libavformat/tls_schannel.c": "a4f335af8726cee7463fc368a217fdff01687c6a879edde2372f39eb914cad54",
+      "libvorbis-1.3.7/configure": "6ea0eb76f8c2996c59ed9a5b67d3215a610cd4bcda7a68c09c4f66b5ab82605b"
+    },
+    "recipes": {
+      "managed-both-platforms": "2ade7abfee2406947acc74fa430f5aaf05c0dc00",
+      "trusted-https-both-platforms": "c9646ec61450f3ff819b0f81af4d8dee0bf017a4"
+    },
+    "scope": "FFmpeg, codec and linked MSYS2 source candidate; not distribution clearance",
+    "source_origins": [
+      {
+        "name": "libogg-1.3.6",
+        "sha256": "5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061",
+        "url": "https://downloads.xiph.org/releases/ogg/libogg-1.3.6.tar.xz"
+      },
+      {
+        "name": "libvorbis-1.3.7",
+        "sha256": "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b",
+        "url": "https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz"
+      },
+      {
+        "name": "opus-1.6.1",
+        "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
+        "url": "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz"
+      },
+      {
+        "name": "lame-4.1",
+        "sha256": "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11",
+        "url": "https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz"
+      },
+      {
+        "name": "ffmpeg-9.1",
+        "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
+        "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz"
+      }
+    ]
+  }
+}
