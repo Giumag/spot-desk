@@ -19,8 +19,18 @@ def configure_appearance(app):
         app.setPalette(QPalette())
         role = QPalette.ColorRole
         palette = app.palette()
-        if (hints.colorScheme() != Qt.ColorScheme.Dark
-                or palette.color(role.Window).lightness() < 128):
+        if hints.colorScheme() != Qt.ColorScheme.Dark:
+            return
+        if palette.color(role.Window).lightness() < 128:
+            # Keep the native dark palette. Alternate rows must not resemble
+            # a second selection color (some hosts supply saturated blue).
+            base = palette.color(role.Base)
+            text = palette.color(role.Text)
+            palette.setColor(role.AlternateBase, QColor(
+                *(round(a * 0.92 + b * 0.08) for a, b in zip(
+                    (base.red(), base.green(), base.blue()),
+                    (text.red(), text.green(), text.blue())))))
+            app.setPalette(palette)
             return
         # Some Windows hosts advertise Dark but still supply a light palette.
         colors = {

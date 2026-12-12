@@ -6,12 +6,12 @@ import sys
 from time import monotonic
 import unicodedata
 
-from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker, QItemSelectionModel
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption
+from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker, QItemSelectionModel, QRectF, QPointF
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption, QPainter, QPen, QPalette, QPainterPath
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -83,6 +83,38 @@ SELECTION_COLUMN = 6
 
 class SelectionCheckDelegate(QStyledItemDelegate):
     """The checkmark mirrors the row selection; it must not toggle independently."""
+
+    def paint(self, painter, option, index):
+        # Keep the widget style's background and keyboard focus, but draw an
+        # explicit, high-contrast check indicator using the current palette.
+        view = QStyleOptionViewItem(option)
+        self.initStyleOption(view, index)
+        checked = view.checkState == Qt.CheckState.Checked
+        view.features &= ~QStyleOptionViewItem.ViewItemFeature.HasCheckIndicator
+        style = view.widget.style() if view.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, view.widget)
+
+        palette = view.palette
+        group = (palette.currentColorGroup() if view.state & QStyle.StateFlag.State_Enabled
+                 else QPalette.ColorGroup.Disabled)
+        role = QPalette.ColorRole
+        accent = palette.color(group, role.Highlight)
+        border = palette.color(group, role.Text)
+        mark = palette.color(group, role.HighlightedText)
+        box = QRectF(view.rect.center().x() - 7, view.rect.center().y() - 7, 14, 14)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(accent if checked else border, 1.2))
+        painter.setBrush(accent if checked else palette.color(group, role.Base))
+        painter.drawRoundedRect(box, 2.5, 2.5)
+        if checked:
+            tick = QPainterPath(QPointF(box.left() + 3, box.top() + 7))
+            tick.lineTo(box.left() + 6, box.top() + 10)
+            tick.lineTo(box.left() + 11, box.top() + 4)
+            pen = QPen(mark, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.drawPath(tick)
+        painter.restore()
 
     def editorEvent(self, event, model, option, index):
         # The table's MultiSelection mode handles mouse and keyboard toggling.
