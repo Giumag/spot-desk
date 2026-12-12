@@ -10,7 +10,7 @@ import urllib.request
 import zipfile
 
 from tools.probe_ffmpeg_audio import SOURCES, Redirects, approved, fetch_source
-from tools.inspect_msys2_runtime_sources import collect_runtime
+from tools.inspect_msys2_runtime_sources import collect_runtime, MINGW_COMMIT
 
 FINGERPRINT = "FCF986EA15E6E293A5644F10B4322F04D67658D8"
 
@@ -46,12 +46,101 @@ PATCH_RESULTS = {
 }
 
 
+
+# Selected license-bearing source headers, from the exact trees already
+# verified by collect_runtime. This inventory is not a full linked SBOM.
+MINGW_NOTICE_SOURCES = (
+    "gdtoa/dmisc.c", "gdtoa/g__fmt.c", "gdtoa/gdtoa.c",
+    "gdtoa/gethex.c", "gdtoa/gmisc.c", "gdtoa/hd_init.c",
+    "gdtoa/hexnan.c", "gdtoa/misc.c", "gdtoa/smisc.c",
+    "gdtoa/strtodg.c", "gdtoa/strtodnrp.c", "gdtoa/strtof.c",
+    "gdtoa/strtopx.c", "gdtoa/sum.c", "gdtoa/gdtoaimp.h",
+    "gdtoa/gdtoa.h", "stdio/mingw_pformat.c", "stdio/mingw_pformat.h",
+    "stdio/mingw_sformat.c", "stdio/mingw_sformat.h",
+    "stdio/mingw_fprintf.c", "stdio/mingw_printf.c",
+    "stdio/mingw_snprintf.c", "stdio/mingw_vfprintf.c",
+    "stdio/mingw_vprintf.c", "stdio/mingw_vsnprintf.c",
+)
+WINPTHREAD_NOTICE_SOURCES = (
+    "affinity", "cond", "misc", "mutex", "rwlock", "sched",
+    "spinlock", "thread", "time",
+)
+IJG_SOURCES = (
+    "jfdctfst.c", "jfdctint_template.c", "jrevdct.c",
+)
+
+
+def add_notice(root, entries, relative, data):
+    if not 0 < len(data) <= 1024 * 1024:
+        raise RuntimeError(f"Unexpected notice size: {relative}")
+    name = "notices/" + relative
+    if name in entries:
+        raise RuntimeError(f"Duplicate notice: {relative}")
+    path = root / "additional-notices" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as target:
+        target.write(data)
+    entries[name] = path
+    print("ADDITIONAL NOTICE", relative, len(data),
+          hashlib.sha256(data).hexdigest(), flush=True)
+
+
+def first_license_comment(data, name):
+    # The reviewed pformat.h starts with an include guard before its
+    # license. No arbitrary search through subsequent code or comments.
+    data = data.lstrip()
+    if name.endswith("/mingw_pformat.h") and data.startswith(b"#ifndef PFORMAT_H"):
+        data = data.split(b"\n", 1)[1].lstrip()
+    if not data.startswith(b"/*"):
+        raise RuntimeError(f"Missing reviewed leading license comment: {name}")
+    end = data.find(b"*/", 2)
+    if end < 0:
+        raise RuntimeError(f"Unterminated license comment: {name}")
+    comment = data[:end + 2]
+    if b"copyright" not in comment.lower() or b"warranty" not in comment.lower():
+        raise RuntimeError(f"Unexpected license comment: {name}")
+    return comment + b"\n"
+
+
+def collect_additional_notices(root, entries):
+    def mingw(family, path):
+        return subprocess.check_output(
+            ["git", "--git-dir", str(root / (family + ".git")), "show",
+             MINGW_COMMIT + ":" + path], timeout=30)
+
+    add_notice(root, entries, "msys2/crt/DISCLAIMER.PD",
+               mingw("crt", "DISCLAIMER.PD"))
+    for source in MINGW_NOTICE_SOURCES:
+        path = "mingw-w64-crt/" + source
+        add_notice(root, entries, "msys2/crt/headers/" + source + ".txt",
+                   first_license_comment(mingw("crt", path), path))
+    for source in WINPTHREAD_NOTICE_SOURCES:
+        path = "mingw-w64-libraries/winpthreads/src/" + source + ".c"
+        add_notice(root, entries, "msys2/winpthreads/headers/" + source + ".txt",
+                   first_license_comment(mingw("winpthreads", path), path))
+    for source in IJG_SOURCES:
+        path = root / "ffmpeg-9.1" / "libavcodec" / source
+        add_notice(root, entries, "ffmpeg-9.1/ijg/" + source + ".txt",
+                   first_license_comment(path.read_bytes(), source))
+    add_notice(root, entries, "ffmpeg-9.1/ijg/ACKNOWLEDGEMENT.txt",
+               b"This software is based in part on the work of the Independent JPEG Group.\n"
+               b"The SpotDesk candidate recipe does not patch these three files.\n"
+               b"Retain upstream notices and review any modifications before distribution.\n")
+    # Read the actual LAME release's short license note instead of relying
+    # on older mirror tags. COPYING remains in the source ZIP.
+    lame = root / "lame-4.1" / "LICENSE"
+    if lame.stat().st_size > 8192:
+        raise RuntimeError("Unexpected LAME LICENSE size")
+    print("LAME 4.1 LICENSE (read only)", repr(lame.read_text(encoding="utf-8")), flush=True)
+
+
 def build_source_candidate(root, notice_paths):
     """Assemble and re-read exact source bytes and build recipes, without upload."""
     for name, digest in PATCH_INPUTS.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Unexpected patch input: {name}")
     entries = collect_runtime(root)
+    collect_additional_notices(root, entries)
     for name, url, sha in SOURCES:
         suffix = ".tar.xz" if url.endswith(".tar.xz") else ".tar.gz"
         entries["sources/" + name + suffix] = root / (name + ".archive")
@@ -82,7 +171,7 @@ def build_source_candidate(root, notice_paths):
         "open": ["per-file runtime terms and complete notices",
                  "durable equivalent access next to eventual binaries",
                  "exact final build identity and final artifact verification",
-                 "complete application and Deno corresponding source"],
+                 "complete application corresponding source and Deno vendor attribution"],
         "files": {},
     }
     output = root / "ffmpeg-source-candidate.zip"
