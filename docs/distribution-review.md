@@ -1417,3 +1417,93 @@ installer tested with this omission. Default packaging unchanged.
 Candidate exclusion requires physical Windows acceptance, particularly
 without usable hardware OpenGL; until then the default renderer's
 corresponding source and notices remain unresolved. No publication.
+
+### Exact Qt source attribution texts (12 December 2026)
+
+[48974242528](https://github.com/Giumag/spot-desk/actions/runs/48974242528),
+job 150631849291, commit 466b88b56b7153f73d1a45b86cd015de05eed2bd:
+PASS. The first run 48974175142 stopped before source retrieval because
+download-artifact placed ID-selected artifacts in per-artifact subdirectories.
+Corrected the exact input paths; no integrity checks changed.
+
+Reused all four verified SPDX documents and their existing 20 roots per
+target. Checked the same 73/77 DEPENDS_ON closures, mapped each attribution
+record to the exact source JSON path, entry index and identifier, read
+Git blobs at qtbase 5af1a37e31a869cd6eb8a73d82e2c71a450e6634 and qtsvg
+ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00 without building or executing
+upstream code. Windows 47 and macOS 45 attribution records, 39 referenced
+license text paths per target, no unresolved text path in this review scope.
+83 unique files (original attribution JSON and license texts, plus explicit
+FreeType FTL); text-only artifact 16615949350, 123226 bytes,
+SHA256 d9f50281c31a1d71274bcf5835075155586c2deb7dd2701658a1fd1dd28b6fce.
+Manifest SHA256 92dad4d55c98673e3faa52408bdb99d09f9854d25ad49a95e7e4077fb7eb3520.
+Independently reopened; CRC, exact 84 entries, all 83 sizes, SHA256s and
+Git blob IDs matched. Expiration 19 December 2026.
+
+Preserve per-record copyrights and original texts, including Unicode,
+PCRE2 exception, libjpeg IJG and BSD, FreeType's BDF/PCF/zlib notices,
+and the Wintab permission statement. FTL selected as the review
+candidate for the GPLv3 combination, with explicit FreeType attribution.
+The upstream FTL text notes compatibility with GPLv3; do not select
+GPLv2-only as the combined-work terms. Qt's Qtbase/qtsvg SPDX closure
+is not exhaustive per-file license review or proof of final compiled
+identity, and includes build/platform metadata. Binding and actual
+corresponding source completeness remain open.
+
+### CPython and Pillow native notice follow-up (12 December 2026)
+
+CPython reference file docs/licenses/CPython-3.13.17-native-reference.txt
+created at cf1b2b3264b980c67b3e3853fa555a832fd16103 and extended at
+7e00e5fe3fbb243d57fa15add41e242d66a865ab (current blob
+f1592165b190c355e64c2a47b15713af662071e4, readback matched).
+Preserves eight complete source notice files plus four explicitly labelled
+leading source copyright/license excerpts (Expat, Windows dependency
+recipes bzip2/libffi/mpdecimal/xz/zlib/OpenSSL, macOS xz; SQLite,
+HACL SHA2, _decimal, embedded libmpdec). Each exact source blob is recorded
+in the reference. These are source candidates, not an assertion that all
+runner binaries match the CPython.org recipe. The frozen inventories
+confirm Windows libcrypto/libssl, libffi and sqlite3 DLLs and macOS
+libcrypto/libssl and libncurses dylibs; statically embedded components
+require separate source correlation. OpenSSL and SQLite runtime versions
+were previously confirmed in actual builds.
+
+[48974691914](https://github.com/Giumag/spot-desk/actions/runs/48974691914),
+job 150633250264, commit b78487cac624662c9ce3767114fe62532238251a:
+PASS. Retrieved the two exact macOS CPython recipe source archives from
+their upstream URLs and verified the recipe SHA256 values:
+- ncurses 6.5, 3688489 bytes,
+  136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6.
+  COPYING 1447 bytes, b2feb54f39529abe226f709a292584fde48a2e5721559fee417d2cdd51cb7cc1.
+- mpdecimal 4.0.1, 316268 bytes,
+  96d33abb4bb0070c7be0fed4246cd38416188325f820468214471938545b1ac8.
+  COPYRIGHT.txt 1285 bytes, dba079e24a0286052f9f36a5e0b4f6cc95bc83ada657eb26bef8c0b6473f6512.
+Text-only artifact 16617250319, SHA256
+46eadc5efbe629d086d3546f860a6339788305197df1c7d0b548bbdae6adb35e,
+manifest SHA256 f68f816184b2edbe9c653b3d1ea33b1a87a263aa30d26ddfe3387deb528344f3.
+Independently reopened, exact entry set, CRC, sizes and SHA256s matched.
+Both texts appended to the tracked reference. No new Python runtime build.
+
+Pillow 13.0.0: reused exact platform wheel notice bytes already collected.
+Windows LICENSE 78481 bytes SHA256
+988ffe8ab3480b0f4e9a0ab2702bffd73d9fb6b47198043fb3ba101a62fac236;
+12 native dependency sections. macOS LICENSE 70307 bytes SHA256
+dda12a98c1979cf3d94df1cff45d27a4cb3f04a60c76f76902ac54cac03ec0ce;
+21 native dependency sections. The macOS frozen inventory includes
+Pillow libXau, libavif, libjpeg, liblcms2, liblzma, libopenjp2,
+libsharpyuv, libtiff, libwebp/demux/mux, libxcb and zlib-ng; the original
+macOS LICENSE has corresponding XAU, LIBAVIF, LIBJPEG, LCMS2, LIBLZMA,
+OPENJPEG, LIBWEBP, LIBTIFF, XCB and ZLIB sections. Windows has the retained
+_imaging, _imagingcms, _imagingtk, _webp and _avif extensions; static
+dependency identity cannot be inferred merely from filenames.
+Upstream Pillow 13.0.0 recipes read at blobs:
+winbuild/build_prepare.py e158a4f0fb7f16348136e7fc486b4b357fe828bc,
+.github/workflows/wheels-dependencies.sh 625e54c050b0d6e8bf05129ee6c2e342f2a24a47,
+.github/dependencies.json 989997da27b88936a9b8a5955fa67bf9441ad45a.
+Recipe versions include libjpeg-turbo 3.2.0, libavif 1.4.2, libwebp 1.6.0,
+lcms2 2.19.1, OpenJPEG 2.5.4, libtiff 4.7.2, libpng 1.6.58,
+xz 5.8.4, zlib-ng 2.3.3, libxcb 1.17.0; mac recipe builds libXau 1.0.12.
+The existing _imagingft exclusion remains in force. Retain the full
+wheel license texts (including optional components) conservatively;
+notice presence is not proof of actual linked vulnerable code or its
+absence. Final native source/version mapping and any patent terms remain
+open. No dependency pins changed and no new Pillow build.
