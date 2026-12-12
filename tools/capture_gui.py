@@ -50,7 +50,7 @@ def capture(app, root, output, language, size):
     window.show()
     manifest = []
 
-    def shot(name, target=None):
+    def shot(name, target=None, surface=None):
         app.processEvents()
         app.processEvents()
         target = window if target is None else target
@@ -68,7 +68,7 @@ def capture(app, root, output, language, size):
             assert dark_fraction > 0.6, f"Dark scheme did not render dark: {name} ({dark_fraction:.2f})"
         record = dict(file=path.name, requested=list(size),
                       widget=[target.width(), target.height()],
-                      surface="main" if target is window else "options",
+                      surface=surface or ("main" if target is window else "options"),
                       pixels=[image.width(), image.height()],
                       device_pixel_ratio=pixmap.devicePixelRatio(),
                       dark_fraction=round(dark_fraction, 3),
@@ -168,6 +168,15 @@ def capture(app, root, output, language, size):
             assert window.audio_format.currentData() == "mp3"
             assert window._selected_rows() == [2]
             shot("07b-preset-applied")
+            window.audio_format.showPopup()
+            app.processEvents()
+            shot("07c-format-menu", window.audio_format.view().window(), "format-menu")
+            window.audio_format.hidePopup()
+            window.personal_presets_menu.popup(window.personal_presets_button.mapToGlobal(
+                window.personal_presets_button.rect().bottomLeft()))
+            app.processEvents()
+            shot("07d-presets-menu", window.personal_presets_menu, "presets-menu")
+            window.personal_presets_menu.hide()
 
             begin("playlist")
             items = tracks(6)

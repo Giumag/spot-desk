@@ -11,7 +11,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextO
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLayout,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -99,9 +99,11 @@ class SelectionCheckDelegate(QStyledItemDelegate):
         group = (palette.currentColorGroup() if view.state & QStyle.StateFlag.State_Enabled
                  else QPalette.ColorGroup.Disabled)
         role = QPalette.ColorRole
-        accent = palette.color(group, role.Highlight)
+        # A stylesheet can replace the view's Highlight role with the row
+        # background. Use the application accent for the actual checkmark.
+        accent = QApplication.palette().color(group, role.Highlight)
         border = palette.color(group, role.Text)
-        mark = palette.color(group, role.HighlightedText)
+        mark = QApplication.palette().color(group, role.HighlightedText)
         box = QRectF(view.rect.center().x() - 7, view.rect.center().y() - 7, 14, 14)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -120,6 +122,31 @@ class SelectionCheckDelegate(QStyledItemDelegate):
     def editorEvent(self, event, model, option, index):
         # The table's MultiSelection mode handles mouse and keyboard toggling.
         return False
+
+
+class RoundedComboBox(QComboBox):
+    """Retain the native popup and provide a visible palette-aware chevron."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if sys.platform != "win32":
+            return
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        arrow = self.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                            QStyle.SubControl.SC_ComboBoxArrow, self)
+        center = arrow.center()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        group = QPalette.ColorGroup.Active if self.isEnabled() else QPalette.ColorGroup.Disabled
+        color = QApplication.palette().color(group, QPalette.ColorRole.PlaceholderText)
+        painter.setPen(QPen(color, 1.6, Qt.PenStyle.SolidLine,
+                           Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        path = QPainterPath(QPointF(center.x() - 4, center.y() - 2))
+        path.lineTo(center.x(), center.y() + 2)
+        path.lineTo(center.x() + 4, center.y() - 2)
+        painter.drawPath(path)
+        painter.end()
 
 
 class TrackTitleDelegate(QStyledItemDelegate):
@@ -141,7 +168,8 @@ class TrackTitleDelegate(QStyledItemDelegate):
         painter.setClipRect(r)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(palette.color(role.AlternateBase))
+        painter.setPen(QPen(palette.color(role.Mid), 1))
+        painter.setBrush(palette.color(role.Base))
         painter.drawRoundedRect(tile, 6, 6)
         painter.setBrush(palette.color(role.PlaceholderText))
         painter.drawEllipse(QRectF(tile.left() + 8, tile.top() + 17, 7, 5))
@@ -242,6 +270,17 @@ class MainWindow(QMainWindow):
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setExpanding(False)
         self.tabs.tabBar().setDrawBase(False)
+        brand = QWidget(self.tabs)
+        brand_layout = QHBoxLayout(brand)
+        brand_layout.setContentsMargins(2, 0, 12, 0)
+        brand_layout.setSpacing(6)
+        logo = QLabel()
+        logo.setPixmap(application_icon().pixmap(22, 22))
+        brand_layout.addWidget(logo)
+        name = QLabel("SpotDesk")
+        name.setProperty("visualRole", "brand")
+        brand_layout.addWidget(name)
+        self.tabs.setCornerWidget(brand, Qt.Corner.TopLeftCorner)
         self.tabs.setAccessibleName(self._tr("Main sections"))
         outer.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
@@ -297,7 +336,7 @@ class MainWindow(QMainWindow):
         self.imported_row = QWidget()
         row = QHBoxLayout(self.imported_row)
         row.setContentsMargins(0, 0, 0, 0)
-        self.imported_links = QComboBox()
+        self.imported_links = RoundedComboBox()
         self.imported_links.setAccessibleName(self._tr("Imported Spotify links"))
         self.imported_links.setPlaceholderText(self._tr("Choose an imported link to load"))
         self.clear_imported_links = QPushButton(self._tr("Clear imported links"))
@@ -323,7 +362,7 @@ class MainWindow(QMainWindow):
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
-        self.table.verticalHeader().setDefaultSectionSize(max(42, self.table.fontMetrics().height() * 2 + 10))
+        self.table.verticalHeader().setDefaultSectionSize(max(40, self.table.fontMetrics().height() * 2 + 8))
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setColumnHidden(4, True)
         self.table.setColumnHidden(5, True)
@@ -384,11 +423,11 @@ class MainWindow(QMainWindow):
         explanation = QLabel(self._tr("Changes apply immediately to the next download."))
         explanation.setWordWrap(True)
         options_layout.addWidget(explanation)
-        self.audio_format = QComboBox()
+        self.audio_format = RoundedComboBox()
         self.audio_format.setAccessibleName(self._tr("Audio format"))
         for value in BITRATES:
             self.audio_format.addItem(value.upper() if value != "opus" else "Opus", value)
-        self.bitrate = QComboBox()
+        self.bitrate = RoundedComboBox()
         self.bitrate.setAccessibleName(self._tr("Conversion bitrate"))
         self.bitrate.setToolTip(self._tr("Conversion setting only; does not increase source quality. Existing verified files are kept."))
         self._set_bitrates()
@@ -415,7 +454,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.browse)
         row.addWidget(self.create_destination)
         destination_row = row
-        self.preset = QComboBox()
+        self.preset = RoundedComboBox()
         self.preset.setAccessibleName(self._tr("Folder preset"))
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
         self.preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -431,14 +470,14 @@ class MainWindow(QMainWindow):
         advanced.setContentsMargins(0, 0, 0, 0)
         naming_form = QFormLayout()
         naming_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.filename = QComboBox()
+        self.filename = RoundedComboBox()
         self.filename.setAccessibleName(self._tr("File name pattern"))
         for value, label in (
             ("auto", "Automatic"), ("title", "Title"), ("artist-title", "Artist – Title"),
             ("number-title", "Number – Title"), ("number-artist-title", "Number – Artist – Title"),
         ):
             self.filename.addItem(self._tr(label), value)
-        self.numbering = QComboBox()
+        self.numbering = RoundedComboBox()
         self.numbering.setAccessibleName(self._tr("Track numbering"))
         self.numbering.setToolTip(self._tr("Applies to automatic or numbered file names."))
         self._set_numbering(None)
@@ -506,9 +545,7 @@ class MainWindow(QMainWindow):
         self.path_preview.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.path_preview.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         # Keep long paths scrollable and copyable without growing the fixed footer.
-        self.path_preview.setFixedHeight(
-            2 * self.path_preview.fontMetrics().lineSpacing()
-            + 2 * self.path_preview.frameWidth() + 10)
+        self._set_path_preview_height(2)
         self.playlist_note = QLabel(self._tr("Playlist updates use a separate destination scope and never remove or replace existing audio."))
         self.playlist_note.setWordWrap(True)
         layout.addWidget(self.playlist_note)
@@ -990,6 +1027,9 @@ class MainWindow(QMainWindow):
         self.selection_summary.setText(self._tr(
             "{selected} of {total} tracks selected", selected=len(selected), total=len(self._tracks)))
         self.preset.setToolTip(self.preset.currentText())
+        # Multiple ordinary tracks have a one-line summary; full paths remain
+        # available per row. Keep two lines for single-track and playlist details.
+        self._set_path_preview_height(1 if group and len(selected) > 1 else 2)
         has_tracks = bool(self._tracks) if playlist else bool(selected)
         self.options_toggle.setEnabled(editing)
         self.personal_presets_button.setEnabled(editing)
@@ -1384,6 +1424,11 @@ class MainWindow(QMainWindow):
                 self._set_path_preview(self._tr("Cannot plan destination: {error}", error=detail))
         except (OSError, RuntimeError):
             self._set_path_preview(self._tr("Cannot inspect destination directory."))
+
+    def _set_path_preview_height(self, lines):
+        self.path_preview.setFixedHeight(
+            lines * self.path_preview.fontMetrics().lineSpacing()
+            + 2 * self.path_preview.frameWidth() + 10)
 
     def _set_path_preview(self, text):
         if self.path_preview.toPlainText() != text:

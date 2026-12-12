@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QPalette
 MODERN_STYLE = """
 QMainWindow, QDialog { background: palette(window); }
 QLabel[visualRole="heading"] { font-size: 19px; font-weight: 600; }
+QLabel[visualRole="brand"] { font-size: 16px; font-weight: 600; }
 QLabel[visualRole="muted"] { color: palette(placeholder-text); }
 QPushButton, QLineEdit, QComboBox {
     border: 1px solid palette(mid);
@@ -42,6 +43,7 @@ QPushButton:disabled, QComboBox:disabled, QLineEdit:disabled {
 }
 QComboBox { padding-right: 22px; }
 QComboBox::drop-down { width: 23px; border: none; }
+QComboBox::down-arrow { image: none; }
 QComboBox QAbstractItemView {
     background: palette(base); color: palette(text);
     border: 1px solid palette(mid); border-radius: 8px;
@@ -64,7 +66,7 @@ QTabWidget::pane { border: none; background: palette(window); }
 QTabBar::tab {
     background: palette(alternate-base); color: palette(text);
     border: 1px solid transparent; border-radius: 9px;
-    padding: 7px 18px; margin: 2px 3px;
+    padding: 5px 16px; margin: 2px 3px;
 }
 QTabBar::tab:selected { background: palette(base); border-color: palette(mid); font-weight: 600; }
 QTabBar::tab:hover:!selected { background: palette(midlight); }
@@ -81,7 +83,7 @@ QHeaderView { background: palette(base); }
 QHeaderView::section {
     background: palette(base); color: palette(placeholder-text);
     border: none; border-bottom: 1px solid palette(mid);
-    padding: 6px 5px;
+    padding: 4px 5px;
 }
 QPlainTextEdit { padding: 3px 5px; }
 QGroupBox {
