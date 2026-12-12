@@ -1,11 +1,14 @@
 """Build the native development bundle or an owner-local review installer."""
 import argparse
 import hashlib
+import json
 import os
 import platform
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import zipfile
 import PyInstaller.__main__
 import yt_dlp
 
@@ -41,12 +44,80 @@ def omit_reviewed_renderer(root):
     print("PASS: reviewed renderer omitted; physical acceptance required", flush=True)
 
 
+def owner_runtime(root):
+    """Use only the exact binary pair retained by the local source build."""
+    from spotdesk.dependency_archive import _copy_verified
+    from tools.probe_ffmpeg_audio import SOURCES
+
+    folder = root / "owner-runtime"
+    archive = folder / "ffmpeg-managed-candidate.zip"
+    pin = json.loads((folder / "managed-candidate.json").read_text(encoding="utf-8"))
+    evidence = json.loads((folder / "build-evidence.json").read_text(encoding="utf-8"))
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
+                                     text=True, timeout=15).strip()
+    if (subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"],
+                                cwd=root, text=True, timeout=15).strip()
+            or evidence["recipe_commit"] != commit
+            or evidence["platform"] != [platform.system(), platform.machine().lower()]
+            or evidence["sources"] != [
+                {"name": n, "url": u, "sha256": h} for n, u, h in SOURCES]
+            or evidence["archive_sha256"] != pin["digest"]):
+        raise RuntimeError("Owner runtime does not match the exact clean native checkout")
+    names = [name + (".exe" if sys.platform == "win32" else "")
+             for name in ("ffmpeg", "ffprobe")]
+    if (set(pin) != {"size", "digest", "binaries"}
+            or [row["name"] for row in pin["binaries"]] != names
+            or [row["member"] for row in pin["binaries"]] != names):
+        raise RuntimeError("Unexpected owner runtime manifest")
+    with archive.open("rb") as stream:
+        _copy_verified(stream, None, pin["size"], pin["digest"])
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as source:
+            if source.namelist() != names:
+                raise RuntimeError("Unexpected owner runtime ZIP members")
+            for row in pin["binaries"]:
+                with source.open(row["member"]) as item:
+                    _copy_verified(item, None, row["size"], row["digest"])
+    pin["platform"] = [sys.platform, platform.machine().lower()]
+    return archive, pin
+
+
+def verify_owner_bundle(root, pin):
+    from PyInstaller.archive.readers import CArchiveReader
+    from spotdesk.dependency_archive import _copy_verified
+
+    if sys.platform == "win32":
+        binary = root / "dist/SpotDeskProbe/SpotDeskProbe.exe"
+        base = root / "dist/SpotDeskProbe/_internal"
+    else:
+        binary = root / "dist/SpotDeskProbe.app/Contents/MacOS/SpotDeskProbe"
+        base = root / "dist/SpotDeskProbe.app/Contents/Frameworks"
+    archive = CArchiveReader(str(binary))
+    pyz_names = [name for name, entry in archive.toc.items() if entry[-1] == "z"]
+    if len(pyz_names) != 1:
+        raise RuntimeError("Unexpected embedded Python archive")
+    pyz = archive.open_embedded_archive(pyz_names[0])
+    if "_spotdesk_owner_runtime" not in pyz.toc:
+        raise RuntimeError("Owner runtime pin was not frozen")
+    # Inspect the generated data-only module from our own build before packaging.
+    namespace = {"__builtins__": {}}
+    exec(pyz.extract("_spotdesk_owner_runtime"), namespace)
+    if namespace.get("PIN") != pin:
+        raise RuntimeError("Frozen owner runtime pin changed")
+    path = (base / "spotdesk/ffmpeg-owner.zip").resolve(strict=True)
+    if not path.is_relative_to((root / "dist").resolve()):
+        raise RuntimeError("Owner archive escaped the frozen bundle")
+    with path.open("rb") as stream:
+        _copy_verified(stream, None, pin["size"], pin["digest"])
+    print("PASS: owner FFmpeg ZIP and embedded pin match the retained build", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raster-only", action="store_true",
                         help="Windows physical review only; omit exact Mesa renderer from fresh output")
     parser.add_argument("--owner-installer", action="store_true",
-                        help="Build one native installer for private offline owner acceptance")
+                        help="Build one native installer using the checked owner-runtime pair")
     cli = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     if cli.raster_only and sys.platform != "win32":
@@ -61,6 +132,7 @@ if __name__ == "__main__":
         if any(os.path.lexists(root / name) for name in ("dist", "build")):
             parser.error("Owner/raster build requires a fresh checkout without dist or build")
     raster_only = cli.raster_only or (cli.owner_installer and sys.platform == "win32")
+    runtime = owner_runtime(root) if cli.owner_installer else None
     # Do not let dependency analysis pick arbitrary DLLs from unrelated
     # software on a Windows build machine (e.g. MySQL or a JDK).
     if sys.platform == "win32":
@@ -118,6 +190,16 @@ if __name__ == "__main__":
         if not image.save(str(png)):
             raise RuntimeError("Could not render SpotDesk bundle icon")
         args.extend(["--add-data", f"{icon}:spotdesk", "--icon", str(png)])
+        if runtime is not None:
+            archive, pin = runtime
+            runtime_archive = Path(directory) / "ffmpeg-owner.zip"
+            with archive.open("rb") as stream, runtime_archive.open("xb") as out:
+                from spotdesk.dependency_archive import _copy_verified
+                _copy_verified(stream, out, pin["size"], pin["digest"])
+            (Path(directory) / "_spotdesk_owner_runtime.py").write_text(
+                "PIN = " + repr(pin) + "\n", encoding="utf-8")
+            args.extend(["--paths", directory, "--hidden-import", "_spotdesk_owner_runtime",
+                         "--add-data", f"{runtime_archive}:spotdesk"])
         # Pinned PyInstaller spec API: filter the Analysis TOC before COLLECT/BUNDLE.
         # Keep the other generated options unchanged.
         spec_options = PyInstaller.__main__.generate_parser().parse_args(
@@ -152,6 +234,7 @@ print("PASS: excluded only reviewed optional Qt imageformats plugins:", sorted(e
     if raster_only:
         omit_reviewed_renderer(root / "dist/SpotDeskProbe")
     if cli.owner_installer:
+        verify_owner_bundle(root, runtime[1])
         if sys.platform == "win32":
             from tools.build_windows_installer import compile_candidate
             output = root / "dist/SpotDesk-Setup-Candidate.exe"
@@ -161,4 +244,4 @@ print("PASS: excluded only reviewed optional Qt imageformats plugins:", sorted(e
             output = root / "dist/SpotDesk-Candidate.dmg"
             build_candidate(root / "dist/SpotDeskProbe.app", output)
         print("Owner-local review installer:", output, flush=True)
-        print("Private offline acceptance only. Do not consent to managed downloads or distribute.", flush=True)
+        print("Private owner acceptance only. Deno requires consent; no public distribution.", flush=True)

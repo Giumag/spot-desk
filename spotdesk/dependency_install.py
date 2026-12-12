@@ -28,10 +28,11 @@ class Binary:
 
 @dataclass(frozen=True)
 class Asset:
-    url: str
+    url: str | None
     size: int
     digest: str
     binaries: tuple[Binary, ...]
+    archive: Path | None = None
 
 
 def _safe_member(name):
@@ -46,7 +47,11 @@ def _validate(assets, hosts):
     names = set()
     for asset in assets:
         _check_pin(asset.size, asset.digest)
-        _check_url(asset.url, hosts)
+        if asset.archive is None:
+            _check_url(asset.url, hosts)
+        elif (asset.url is not None or not isinstance(asset.archive, Path)
+              or not asset.archive.is_absolute()):
+            raise ValueError("Invalid pinned local archive")
         if not asset.binaries:
             raise ValueError("Asset without binaries")
         members = set()
@@ -216,9 +221,22 @@ def install(root, version, assets, hosts, *, cancelled=lambda: False,
         if _identity(_ordinary(directory, directory=True)) != generation_identity:
             raise ValueError("Dependency generation changed")
         archive = directory / "download.zip"
-        download_verified(asset.url, archive, size=asset.size, digest=asset.digest,
-                          hosts=hosts, cancelled=cancelled,
-                          progress=lambda count: progress(received + count, total))
+        if asset.archive is None:
+            download_verified(asset.url, archive, size=asset.size, digest=asset.digest,
+                              hosts=hosts, cancelled=cancelled,
+                              progress=lambda count: progress(received + count, total))
+        else:
+            before = _ordinary(asset.archive, directory=False)
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            with os.fdopen(os.open(asset.archive, flags), "rb") as source:
+                opened = os.fstat(source.fileno())
+                if (not stat.S_ISREG(opened.st_mode) or _identity(opened) != _identity(before)
+                        or opened.st_size != asset.size):
+                    raise ValueError("Local archive changed")
+                with archive.open("xb") as target:
+                    _copy_verified(source, target, asset.size, asset.digest,
+                                   cancelled=cancelled,
+                                   progress=lambda count: progress(received + count, total))
         _extract(asset, archive, directory, cancelled)
         archive.unlink()
         received += asset.size

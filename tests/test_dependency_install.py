@@ -63,6 +63,44 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(progress, [(self.assets[0].size, self.assets[0].size)])
         self.assertEqual({entry.name for entry in path.iterdir()}, set(self.data) | {".ready"})
 
+    def test_pinned_local_archive_and_vendor_transfer(self):
+        asset = self.assets[0]
+        original = self.archive.read_bytes()
+        self.assets = (
+            Asset(None, asset.size, asset.digest, asset.binaries[:2], self.archive),
+            Asset(asset.url, asset.size, asset.digest, asset.binaries[2:]),
+        )
+        progress = []
+        path = self.install(progress=lambda got, total: progress.append((got, total)))
+        self.assertEqual(self.calls, 1)
+        self.assertEqual(self.find(), path)
+        self.assertEqual(self.install(), path)
+        self.assertEqual(self.calls, 1)
+        self.assertEqual(self.archive.read_bytes(), original)
+        self.assertEqual(progress[-1], (asset.size * 2, asset.size * 2))
+        self.assertEqual({entry.name for entry in path.iterdir()}, set(self.data) | {".ready"})
+
+    def test_pinned_local_archive_rejects_changed_bytes(self):
+        asset = self.assets[0]
+        self.assets = (Asset(None, asset.size, asset.digest, asset.binaries, self.archive),)
+        changed = b"x" * asset.size
+        self.archive.write_bytes(changed)
+        with self.assertRaises(ValueError):
+            self.install()
+        self.assertEqual(self.calls, 0)
+        self.assertEqual(self.archive.read_bytes(), changed)
+        self.assertIsNone(self.find())
+        self.assertFalse(any(self.root.glob("*/.ready")))
+
+    def test_local_archive_requires_absolute_path_and_no_url(self):
+        asset = self.assets[0]
+        for local in (Asset(asset.url, asset.size, asset.digest, asset.binaries, self.archive),
+                      Asset(None, asset.size, asset.digest, asset.binaries, Path("relative.zip"))):
+            self.assets = (local,)
+            with self.assertRaises(ValueError):
+                self.install()
+        self.assertEqual(self.calls, 0)
+
     def test_corruption_creates_new_generation_and_preserves_old(self):
         first = self.install()
         (first / "deno").write_bytes(b"corrupt")

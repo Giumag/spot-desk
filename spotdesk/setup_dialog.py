@@ -90,8 +90,11 @@ class SetupDialog(QDialog):
             return
         self.progress.setRange(0, 1000)
         self.progress.setValue(received * 1000 // total)
-        message = self.tr_text("Downloaded {received} / {total} MB.",
-                               received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}")
+        message = self.tr_text(
+            "Prepared {received} / {total} MB." if any(
+                asset.archive is not None for asset in native_assets())
+            else "Downloaded {received} / {total} MB.",
+            received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}")
         if received == total:
             message += " " + self.tr_text("Verifying files…")
         self._set_message(message)
@@ -115,10 +118,12 @@ class SetupDialog(QDialog):
                 error=task.error))
             self.action.setText(self.tr_text("Retry"))
         else:
-            total = sum(asset.size for asset in native_assets())
-            self._set_message(self.tr_text(
-                "SpotDesk needs FFmpeg, FFprobe and Deno. Download {size} MB to your user data folder? No administrator access is required.",
-                size=f"{total / 1e6:.1f}"))
+            assets = native_assets()
+            total = sum(asset.size for asset in assets if asset.archive is None)
+            text = ("FFmpeg and FFprobe are included in this local build. Download Deno ({size} MB) and prepare the dependencies in your user data folder? No administrator access is required."
+                    if any(asset.archive is not None for asset in assets)
+                    else "SpotDesk needs FFmpeg, FFprobe and Deno. Download {size} MB to your user data folder? No administrator access is required.")
+            self._set_message(self.tr_text(text, size=f"{total / 1e6:.1f}"))
         self.action.setEnabled(True)
 
     def reject(self):
