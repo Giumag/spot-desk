@@ -1,7 +1,8 @@
-"""Build a native onedir diagnostic executable, not an installer."""
+"""Build the native development bundle or an owner-local review installer."""
 import argparse
 import hashlib
 import os
+import platform
 from pathlib import Path
 import sys
 import tempfile
@@ -44,13 +45,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raster-only", action="store_true",
                         help="Windows physical review only; omit exact Mesa renderer from fresh output")
-    options = parser.parse_args()
+    parser.add_argument("--owner-installer", action="store_true",
+                        help="Build one native installer for private offline owner acceptance")
+    cli = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    if options.raster_only:
-        if sys.platform != "win32":
-            parser.error("--raster-only is Windows-only")
+    if cli.raster_only and sys.platform != "win32":
+        parser.error("--raster-only is Windows-only")
+    if cli.owner_installer:
+        if (sys.platform, platform.machine().lower()) not in {
+                ("win32", "amd64"), ("darwin", "arm64")}:
+            parser.error("Owner installer requires native Windows x64 or macOS ARM64")
+        if sys.version_info[:2] != (3, 13):
+            parser.error("Use native CPython 3.13 and the platform build lock")
+    if cli.raster_only or cli.owner_installer:
         if any(os.path.lexists(root / name) for name in ("dist", "build")):
-            parser.error("--raster-only requires a fresh checkout without dist or build")
+            parser.error("Owner/raster build requires a fresh checkout without dist or build")
+    raster_only = cli.raster_only or (cli.owner_installer and sys.platform == "win32")
     # Do not let dependency analysis pick arbitrary DLLs from unrelated
     # software on a Windows build machine (e.g. MySQL or a JDK).
     if sys.platform == "win32":
@@ -110,9 +120,9 @@ if __name__ == "__main__":
         args.extend(["--add-data", f"{icon}:spotdesk", "--icon", str(png)])
         # Pinned PyInstaller spec API: filter the Analysis TOC before COLLECT/BUNDLE.
         # Keep the other generated options unchanged.
-        options = PyInstaller.__main__.generate_parser().parse_args(
+        spec_options = PyInstaller.__main__.generate_parser().parse_args(
             args + ["--specpath", directory])
-        spec = Path(PyInstaller.__main__.run_makespec(**vars(options)))
+        spec = Path(PyInstaller.__main__.run_makespec(**vars(spec_options)))
         source = spec.read_text(encoding="utf-8")
         marker = "pyz = PYZ(a.pure)"
         if source.count(marker) != 1:
@@ -139,5 +149,16 @@ print("PASS: excluded only reviewed optional Qt imageformats plugins:", sorted(e
         PyInstaller.__main__.run([str(spec), "--noconfirm",
                                   "--distpath", str(root / "dist"),
                                   "--workpath", str(root / "build")])
-    if options.raster_only:
+    if raster_only:
         omit_reviewed_renderer(root / "dist/SpotDeskProbe")
+    if cli.owner_installer:
+        if sys.platform == "win32":
+            from tools.build_windows_installer import compile_candidate
+            output = root / "dist/SpotDesk-Setup-Candidate.exe"
+            compile_candidate(root / "dist/SpotDeskProbe", output)
+        else:
+            from tools.build_macos_dmg import build_candidate
+            output = root / "dist/SpotDesk-Candidate.dmg"
+            build_candidate(root / "dist/SpotDeskProbe.app", output)
+        print("Owner-local review installer:", output, flush=True)
+        print("Private offline acceptance only. Do not consent to managed downloads or distribute.", flush=True)

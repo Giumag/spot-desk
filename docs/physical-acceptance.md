@@ -111,3 +111,46 @@ based on one host. The owner must report physical results; CI cannot provide the
 - Frozen setup screenshot: Italian consent fully visible in dark mode; 163.8 MB declared; owner reported PASS for cancel/exit, no console and no security warning on this host. No security bypass reported. No release-signing or SmartScreen reputation evidence.
 - Source GUI screenshot: Italian, dark appearance, MP3/automatic bitrate, Music/SpotDesk proposed, explicit create-folder action. Owner reported PASS for resizing, FLAC/WAV bitrate behavior, light appearance, keyboard navigation and closing. Owner confirmed critical controls require scrolling at smaller window size, as on macOS. Compact layout remains an open usability issue. No clean-host, Windows 10, managed installation or live-provider acceptance established.
 - No public executable or release; Phase B remains blocked by security/distribution review.
+
+
+## Current owner-local installer acceptance (M16)
+
+The earlier development GUI tests and controlled packaging/integration runs
+remain evidence; do not repeat them solely because the review branch changed.
+Use the existing native builders through one explicit entry point:
+
+`python -m tools.build_probe --owner-installer`
+
+Run from a fresh checkout of the reviewed M16 branch, with a native CPython
+3.13 virtual environment and the matching hash-locked build requirements.
+Prefer 3.13.17 (CI baseline); record a different local 3.13 patch version if
+used. No dependency upgrade, runtime installation, or bypass is authorized.
+Windows uses the already reviewed Mesa omission and NSIS central MSVC
+staging. macOS uses the existing signed-local-bundle DMG builder. Existing
+build/dist outputs are refused; no existing installation is replaced.
+The previous Windows installer and DMG checks remain applicable to the
+unchanged builders; this entry point and the actual new packages still
+require owner acceptance.
+
+Output: `dist/SpotDesk-Setup-Candidate.exe` on Windows or
+`dist/SpotDesk-Candidate.dmg` on macOS. Record the exact commit, Python patch,
+OS version and installer SHA256. Use a disposable user account or suitable
+clean test environment. Do not install over an existing installation or
+replace an existing app in Applications.
+
+After building, disconnect the network for the first installed launch.
+Check installation, shortcut/drag-copy, visible first-run consent window,
+cancel/exit, no console, normal uninstall on Windows, and no security
+warnings requiring a bypass. With missing central MSVC runtime, verify
+the installer refuses and points to the official vendor; do not approve
+a new runtime installation yet. A missing runtime or OS security refusal
+is a recorded blocker, not a reason to bypass it.
+
+The managed FFmpeg pins on main are still the earlier diagnostic vendor
+builds. **Do not approve managed downloads or test live providers yet.**
+The tested minimal FFmpeg recipe is not yet a retained, pinned runtime pair.
+This offline installer test is independent of public corresponding-source
+hosting and can run now; it does not count as complete managed setup,
+live audio, or release acceptance. The final candidate will reuse the
+same builders and actual safe managed runtime, then run the remaining
+Phase B rows once on each physical platform. No public binary upload.
