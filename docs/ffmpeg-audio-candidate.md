@@ -371,3 +371,76 @@ and official release/source directions; review actual upstream binary
 third-party notices and advisories separately. Do not equate lockfile
 presence with incorporation or infer a GPL obligation for separate MIT
 vendor software merely from its use as a child process.
+
+## Extended source notice collection — verified 12 December 2026
+
+[Run 48967770592](https://github.com/Giumag/spot-desk/actions/runs/48967770592),
+job 150611376182, commit 40994d2b22df7d9be2c2b010380aaacbb4bfd006,
+PASS. The source-only candidate ZIP round-trip verified every member
+against its manifest: 80 entries plus manifest.json, 63 notice entries
+(including acknowledgement), 40 additional notice entries. ZIP
+266571823 bytes SHA256
+3ded71418375d8abc66b7aa81144d8444139e8750e552ef82f3216a7b055ffdb.
+The diagnostic ZIP is temporary, not retained or published. No new native
+build, pin change, or release.
+
+Prior run 48967330540 verified the five codec archives, signed MSYS2
+payloads and the first 19 additional notices, then failed on a ZPL
+disclaimer check expecting singular warranty. The correction accepts
+the reviewed singular/plural wording; the upstream source identity
+checks are unchanged. The earlier transport failure 48967241892 did
+not recur. These are candidate notices, not an assertion of complete
+license review.
+
+The exact LAME 4.1 archive LICENSE (503 bytes,
+5c1f8d44f1eacbea3e1c31ff6ee11a4e1690ccbed4ee4af16de3b6eb61dc69a8)
+was read in the successful log. It identifies LGPL terms in COPYING,
+requires acknowledgement and upstream website reference, and calls for
+release of modifications under LGPL. The actual recipe links libmp3lame.a;
+retain full COPYING (25281 bytes,
+e64f9c5a18f56828c10a575df13ade641aa3af4512a7afe6c411256943b57aaf),
+source and exact recipe. No LAME source patch in the reviewed recipe.
+The LAME notice should be explicit in distributed materials:
+https://lame.sourceforge.io/ . Preserve complete terms and comply with
+applicable LGPL/GPL conditions for the static combined FFmpeg program.
+
+The historical ACE+TAO+CIAO 5.8.2 tag resolves to
+cb4d1c55d4c536284e9f05daedb9fb8b384244dd (2010-09-04, before the
+2010-09-22 date in winpthreads cond.c). ACE/COPYING blob
+27a543f495f6661131c4e3c87cda2b7d5722e2bf is preserved verbatim in
+docs/licenses/ACE-5.8.2-reference.txt, as a conservative reference.
+It permits source/object redistribution and modified versions, with
+copyright, non-misappropriation and naming conditions. Exact derivation
+of cond.c from a particular ACE revision is not established by this
+date or by the comparison with ACE/ace/OS_NS_Thread.cpp. Do not label
+ACE 5.8.2 as an independently linked library. Keep the explicit MinGW
+header and the ACE reference; resolve applicability and provenance.
+Public historical reference: https://www.dre.vanderbilt.edu/~schmidt/TAO-copying.html .
+
+Deno upstream LICENSE.md exact blob b641c75c0b04ccfddcb1145d2554ab49b6ca9411
+is preserved verbatim in docs/licenses/Deno-2.9.9-MIT.txt. This covers
+the parent MIT notice, not all V8/native/Rust components.
+
+The previous application source-availability artifact 16420173475 was
+reopened on 12 December; ZIP hash matched
+b292833df388bcfa87681583a4f14dbf933fa738c0c4154985c59f7ce51791c0.
+The manifest still contains all 70 verified archive records
+(286369300 bytes downloaded in the original run), and the native
+notice candidates. It expires on 17 December: use it as review evidence,
+not a public source distribution or proof of native correspondence.
+No repeat of its source-download workflow is needed for review.
+
+MSVC remains a separate external prerequisite: Microsoft's documentation
+restricts redistribution of the redistributable installer and individual
+binaries to licensed Visual Studio users subject to its terms. Do not
+bundle either. The existing per-user installer blocks if central runtime
+verification fails and offers the official Microsoft page interactively.
+Keep this path unless a consent-based vendor provisioning change is
+separately approved and tested. No silent installation or UAC exercise.
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+
+Next release preparation: exact final application notice payload (wheel
+and native files, actual build), source package with scripts and matching
+source materials; final retained FFmpeg source/binary pairing, verification
+of actual source access, and clean-host acceptance. Do not rerun
+48967770592 merely to repeat the extended notice inventory.
