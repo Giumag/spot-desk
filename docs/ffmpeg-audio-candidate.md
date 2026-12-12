@@ -88,3 +88,25 @@ Next native probe generates a ZIP from the actual candidate, uses production
 installer and worker validation with a local-only substituted FFmpeg transfer,
 real pinned Deno download, six controlled audio cases, verified reuse and
 corruption refusal. No production manifest or published URL changes.
+
+## Managed integration result
+
+Run 48960674216, commit 2ade7abfee2406947acc74fa430f5aaf05c0dc00, both native
+jobs passed. Real installer, Deno vendor transfer, six managed loopback
+formats, reuse and corruption rejection/preservation validated. FFmpeg ZIP
+transport was local only. No binary upload, no production pins changed.
+- Windows job 150588937314, ZIP 6948916 bytes SHA256
+  4610b3118ae1879183bba7b3d662a8e8d471a08f182f4430e07c6f73de54d6d0;
+  ffmpeg 8520192 bytes 8ba28ea83cc21756154754412cbf366d7606030992578fc23bdb68399f47d05e;
+  ffprobe 8302592 bytes 2dd21f07bbc1eebccbe260bcf2bfeafe64b8a76c0190c5cf31fa06db79395188.
+- macOS job 150588937012, ZIP 5875367 bytes SHA256
+  9176f7ad6cb9339dd6daa5e4307090cfceb4fce8a2fdb32920dc5cace0976cb9;
+  ffmpeg 6575192 bytes c4c6b7caae35246841bd5ddd36f453682c8a1781049e5c73bb4ec00217728ede;
+  ffprobe 6349288 bytes 3ca20f8e9c8cf61bbb8e7afdb16b7f3f45f7a921eef5efd661e5546f61a9442b.
+
+Targeted next run uses CPython v3.13.17's immutable public test WAV and
+checks both binaries' default HTTPS behavior against the same local bytes.
+No trust overrides, live media providers or production dependency changes.
+Rebuild needed because previous native binaries were discarded. Skip already
+validated audio/managed matrices on this targeted run; full checks required
+on final distribution artifacts.

@@ -3,7 +3,7 @@ name: Source-pinned native FFmpeg HLS candidate
 on:
   push:
     branches: [probe/m16-ffmpeg-audio-network]
-    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_link_map.py', 'tools/check_ffmpeg_managed.py', '.github/workflows/ffmpeg-audio-network.yml']
+    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_link_map.py', 'tools/check_ffmpeg_managed.py', 'tools/check_ffmpeg_https.py', '.github/workflows/ffmpeg-audio-network.yml']
 
 permissions:
   contents: read
@@ -54,8 +54,9 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-nasm
-      - name: Compile exact source archives and verify local audio, HLS and TLS
+      - name: Compile exact source archives and verify trusted HTTPS
         env:
+          SPOTDESK_HTTPS_ONLY: '1'
           SPOTDESK_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
         run: python -m tools.probe_ffmpeg_audio
       - name: Distribution gate

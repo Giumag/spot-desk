@@ -448,6 +448,10 @@ def main():
         for name in ("ffmpeg", "ffprobe"):
             if Path(shutil.which(name, path=env["PATH"])).resolve() != executable(ffmpeg, name):
                 raise RuntimeError("Unexpected executable on private PATH")
+        run([sys.executable, "-m", "tools.check_ffmpeg_https"], Path.cwd(), env, timeout=120)
+        if os.environ.get("SPOTDESK_HTTPS_ONLY") == "1":
+            print("Targeted trusted HTTPS diagnostic; other matrices previously validated at 2ade7ab.")
+            return
         run([sys.executable, "-m", "tools.check_conversion"], Path.cwd(), env, timeout=600)
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
         asyncio.run(check_input_containers(ffmpeg, env, root))
