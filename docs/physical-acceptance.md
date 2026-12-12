@@ -143,6 +143,7 @@ native architecture, linked Windows package versions, protocols, synthetic
 conversion, HLS and TLS, and retains the verified ZIP and hashes with its
 actual build identity. It makes no Deno or live-provider transfer.
 The second checks the exact clean checkout, ZIP, embedded pin and payload,
+runs the existing offline frozen smoke once on this actual build,
 then invokes the existing NSIS or DMG builder. The tiny FFmpeg archive is
 included only in the private owner build to avoid public binary hosting.
 The normal application's dependency manifest and external-download strategy

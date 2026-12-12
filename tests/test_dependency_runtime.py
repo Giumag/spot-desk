@@ -20,6 +20,30 @@ class ManagedDependencyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native_assets(system, arch)
 
+    def test_owner_native_pin_does_not_fall_back_to_vendor_ffmpeg(self):
+        from spotdesk import dependency_manifest as manifest
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "ffmpeg-owner.zip"
+            archive.write_bytes(b"fixture")
+            pin = {"platform": ["win32", "amd64"], "size": 7, "digest": "a" * 64,
+                   "binaries": [{"member": name, "name": name, "size": 1, "digest": "b" * 64}
+                                for name in ("ffmpeg.exe", "ffprobe.exe")]}
+            with patch.object(manifest, "OWNER_RUNTIME", pin), patch.object(
+                    manifest, "__file__", str(root / "dependency_manifest.py")):
+                assets = native_assets("win32", "AMD64")
+                _validate(assets, HOSTS)
+                self.assertEqual(len(assets), 2)
+                self.assertEqual(assets[0].archive, archive.resolve())
+                self.assertIsNone(assets[0].url)
+                self.assertEqual(assets[1], manifest.WINDOWS[-1])
+                with self.assertRaises(ValueError):
+                    native_assets("darwin", "arm64")
+                archive.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    native_assets("win32", "amd64")
+
     def test_private_root(self):
         with tempfile.TemporaryDirectory() as folder:
             root = prepare_root(folder)

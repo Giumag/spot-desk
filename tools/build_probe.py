@@ -46,7 +46,8 @@ def omit_reviewed_renderer(root):
 
 def owner_runtime(root):
     """Use only the exact binary pair retained by the local source build."""
-    from spotdesk.dependency_archive import _copy_verified
+    from spotdesk.dependency_archive import _check_pin, _copy_verified
+    from spotdesk.dependency_install import Binary
     from tools.probe_ffmpeg_audio import SOURCES
 
     folder = root / "owner-runtime"
@@ -69,6 +70,10 @@ def owner_runtime(root):
             or [row["name"] for row in pin["binaries"]] != names
             or [row["member"] for row in pin["binaries"]] != names):
         raise RuntimeError("Unexpected owner runtime manifest")
+    _check_pin(pin["size"], pin["digest"])
+    for row in pin["binaries"]:
+        binary = Binary(**row)
+        _check_pin(binary.size, binary.digest)
     with archive.open("rb") as stream:
         _copy_verified(stream, None, pin["size"], pin["digest"])
         stream.seek(0)
@@ -87,11 +92,13 @@ def verify_owner_bundle(root, pin):
     from spotdesk.dependency_archive import _copy_verified
 
     if sys.platform == "win32":
-        binary = root / "dist/SpotDeskProbe/SpotDeskProbe.exe"
-        base = root / "dist/SpotDeskProbe/_internal"
+        bundle = root / "dist/SpotDeskProbe"
+        binary = bundle / "SpotDeskProbe.exe"
+        base = bundle / "_internal"
     else:
-        binary = root / "dist/SpotDeskProbe.app/Contents/MacOS/SpotDeskProbe"
-        base = root / "dist/SpotDeskProbe.app/Contents/Frameworks"
+        bundle = root / "dist/SpotDeskProbe.app"
+        binary = bundle / "Contents/MacOS/SpotDeskProbe"
+        base = bundle / "Contents/Frameworks"
     archive = CArchiveReader(str(binary))
     pyz_names = [name for name, entry in archive.toc.items() if entry[-1] == "z"]
     if len(pyz_names) != 1:
@@ -105,7 +112,7 @@ def verify_owner_bundle(root, pin):
     if namespace.get("PIN") != pin:
         raise RuntimeError("Frozen owner runtime pin changed")
     path = (base / "spotdesk/ffmpeg-owner.zip").resolve(strict=True)
-    if not path.is_relative_to((root / "dist").resolve()):
+    if not path.is_relative_to(bundle.resolve()):
         raise RuntimeError("Owner archive escaped the frozen bundle")
     with path.open("rb") as stream:
         _copy_verified(stream, None, pin["size"], pin["digest"])
@@ -235,6 +242,12 @@ print("PASS: excluded only reviewed optional Qt imageformats plugins:", sorted(e
         omit_reviewed_renderer(root / "dist/SpotDeskProbe")
     if cli.owner_installer:
         verify_owner_bundle(root, runtime[1])
+        # Check the actual frozen candidate once, before creating its installer.
+        with tempfile.TemporaryDirectory(prefix="spotdesk-owner-smoke-") as smoke:
+            subprocess.run([sys.executable, "-m", "tools.check_desktop_bundle"],
+                           cwd=root, env=dict(os.environ, RUNNER_TEMP=smoke,
+                                              QT_QPA_PLATFORM="offscreen"),
+                           check=True, timeout=300)
         if sys.platform == "win32":
             from tools.build_windows_installer import compile_candidate
             output = root / "dist/SpotDesk-Setup-Candidate.exe"

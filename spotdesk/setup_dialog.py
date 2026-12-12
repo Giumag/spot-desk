@@ -5,7 +5,7 @@ from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout
 
 from spotdesk.dependency_install import find_installed, install
-from spotdesk.dependency_manifest import HOSTS, VERSION, native_assets
+from spotdesk.dependency_manifest import HOSTS, OWNER_RUNTIME, VERSION, native_assets
 from spotdesk.dependency_runtime import prepare_root
 from spotdesk.i18n import translator
 
@@ -91,8 +91,7 @@ class SetupDialog(QDialog):
         self.progress.setRange(0, 1000)
         self.progress.setValue(received * 1000 // total)
         message = self.tr_text(
-            "Prepared {received} / {total} MB." if any(
-                asset.archive is not None for asset in native_assets())
+            "Prepared {received} / {total} MB." if OWNER_RUNTIME is not None
             else "Downloaded {received} / {total} MB.",
             received=f"{received / 1e6:.1f}", total=f"{total / 1e6:.1f}")
         if received == total:

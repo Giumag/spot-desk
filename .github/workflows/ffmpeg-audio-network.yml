@@ -1,9 +1,8 @@
 name: Source-pinned native FFmpeg HLS candidate
 
+# The native recipe is already validated. Do not rebuild on review/owner tooling changes.
 on:
-  push:
-    branches: [probe/m16-ffmpeg-audio-network]
-    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_link_map.py', 'tools/check_ffmpeg_managed.py', 'tools/check_ffmpeg_https.py', '.github/workflows/ffmpeg-audio-network.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read

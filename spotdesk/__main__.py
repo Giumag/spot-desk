@@ -64,6 +64,16 @@ def smoke():
             if not image.save(str(path)) or QImage(str(path)).size() != image.size():
                 raise RuntimeError(f"Qt image round trip failed: {extension}")
     print("PASS: retained Qt image formats and PNG/JPEG round trips.", flush=True)
+    from spotdesk.dependency_manifest import OWNER_RUNTIME, native_assets
+
+    if OWNER_RUNTIME is not None:
+        from spotdesk.dependency_archive import _copy_verified
+        ffmpeg, deno = native_assets()
+        if ffmpeg.archive is None or deno.archive is not None or not deno.url:
+            raise RuntimeError("Owner runtime did not select the local FFmpeg and vendor Deno")
+        with ffmpeg.archive.open("rb") as stream:
+            _copy_verified(stream, None, ffmpeg.size, ffmpeg.digest)
+        print("PASS: actual frozen owner runtime selected its pinned local archive.", flush=True)
     window = MainWindow()
     window.show()
     app.processEvents()
