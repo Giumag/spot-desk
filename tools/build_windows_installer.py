@@ -93,8 +93,8 @@ FILES_CHECK = (
 )
 # Walk from the volume root down, refusing redirected ancestors before
 # enumerating any child. Reject any existing destination, including files.
-PATH_PREFIX = (
-    r"$p=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
+APP_PATH = r"$p=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
+DIRECTORY_CHECK = (
     "$a=@();$d=[IO.DirectoryInfo]$p;while($d){$a+=,$d;$d=$d.Parent};"
     "[array]::Reverse($a);$found=$true;foreach($d in $a){"
     "if(-not $found){break};if($d.Parent){"
@@ -102,6 +102,7 @@ PATH_PREFIX = (
     "if(-not $e){$found=$false;break};"
     "if(($e.Attributes -band 1024) -or -not $e.PSIsContainer){throw 'Unsafe path'}}};"
 )
+PATH_PREFIX = APP_PATH + DIRECTORY_CHECK
 FRESH_CHECK = PATH_PREFIX + "if($found){throw 'Existing destination'}"
 PRESENT_CHECK = PATH_PREFIX + "if(-not $found){throw 'Missing destination'}"
 UNINSTALL_CHECK = (
@@ -111,6 +112,73 @@ UNINSTALL_CHECK = (
     "if($e.Attributes -band 1024){throw 'Redirected entry'};"
     "if($e.PSIsContainer){$q.Enqueue($e.FullName)}}}"
 )
+
+# Refuse redirected ancestors and existing shell entries, including empty keys.
+SHELL_FOLDER = "$p=[Environment]::GetFolderPath('Programs');if(-not $p){throw 'Missing Programs folder'};"
+SHELL_PATH_CHECK = SHELL_FOLDER + DIRECTORY_CHECK + "if(-not $found){throw 'Missing Programs folder'}"
+SHELL_LINK = SHELL_FOLDER + "$l=Join-Path $p 'SpotDesk.lnk';"
+SHELL_ENTRY = SHELL_LINK + "$e=Get-ChildItem -LiteralPath $p -Force|Where-Object {$_.Name -eq 'SpotDesk.lnk'};"
+SHELL_KEY = r"$k='Software\Microsoft\Windows\CurrentVersion\Uninstall\SpotDesk';$h=[Microsoft.Win32.Registry]::CurrentUser;"
+SHELL_FRESH_CHECK = SHELL_ENTRY + SHELL_KEY + "if($e -or $h.OpenSubKey($k)){throw 'Existing shell entry'}"
+# Read the actual link bytes exclusively, with a size bound and no redirection.
+LINK_HASH = (
+    "if($e.PSIsContainer -or ($e.Attributes -band 1024) -or $e.Length -gt 1048576){throw 'Unsafe shortcut'};"
+    "$d=[IO.File]::Open($l,'Open','Read','None');"
+    "try{$b=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($d)).Replace('-','')}finally{$d.Dispose()};"
+)
+
+
+def shell_values(entries):
+    owner = hashlib.sha256(marker_bytes(entries)).hexdigest()
+    return (
+        r"$a=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
+        r"$v=@{DisplayName='SpotDesk';InstallLocation=$a;UninstallString=('{0}{1}\Uninstall.exe{0}' -f [char]34,$a);"
+        "SpotDeskOwner='" + owner + "'};"
+    )
+
+
+def shell_register(entries):
+    return (
+        SHELL_KEY + shell_values(entries) +
+        "if($h.OpenSubKey($k)){throw 'Shell registration collision'};"
+        "$r=$h.CreateSubKey($k);"
+        "try{foreach($n in $v.Keys){$r.SetValue($n,$v[$n],'String')}}finally{$r.Dispose()}"
+    )
+
+
+SHELL_RECORD_LINK = (
+    SHELL_ENTRY + SHELL_KEY +
+    "if(-not $e){throw 'Missing shortcut'};" + LINK_HASH +
+    "$r=$h.OpenSubKey($k,$true);if(-not $r){throw 'Missing registration'};"
+    "try{$r.SetValue('SpotDeskLinkSHA256',$b,'String')}finally{$r.Dispose()}"
+)
+
+
+def shell_registry_check(entries):
+    return (
+        SHELL_KEY + shell_values(entries) +
+        "$r=$h.OpenSubKey($k);if($r){try{"
+        r"if($r.SubKeyCount -or $r.ValueCount -ne 5 -or $r.GetValueKind('SpotDeskLinkSHA256') -ne 'String' -or $r.GetValue('SpotDeskLinkSHA256') -notmatch '^[A-Fa-f0-9]{64}\z'){throw 'Foreign registry data'};"
+        "foreach($n in $v.Keys){if($r.GetValueKind($n) -ne 'String' -or $r.GetValue($n) -cne $v[$n]){throw 'Changed registration'}}"
+        "}finally{$r.Dispose()}}"
+    )
+
+
+SHELL_LINK_CHECK = (
+    SHELL_ENTRY + SHELL_KEY +
+    "if($e){$r=$h.OpenSubKey($k);if(-not $r){throw 'Unowned shortcut'};"
+    "try{" + LINK_HASH +
+    "if($r.GetValue('SpotDeskLinkSHA256') -ne $b){throw 'Changed shortcut'}}finally{$r.Dispose()}}"
+)
+# Registry preflight checks ownership before any deletion. Do not recurse.
+SHELL_REMOVE_REGISTRY = (
+    SHELL_KEY +
+    "$r=$h.OpenSubKey($k,$true);if($r){try{"
+    "foreach($n in 'DisplayName','InstallLocation','UninstallString','SpotDeskOwner','SpotDeskLinkSHA256'){$r.DeleteValue($n,$false)};"
+    "$empty=($r.ValueCount -eq 0 -and $r.SubKeyCount -eq 0)"
+    "}finally{$r.Dispose()};if($empty){$h.DeleteSubKey($k,$false)}}"
+)
+
 
 def ps_command(code):
     if any(c in code for c in ('"', chr(96), '\n', '\r')):
@@ -190,8 +258,12 @@ def render_script(entries):
         "  ClearErrors", ps_command(FILES_CHECK), "  IfErrors runtime_missing",
         "  StrCmp $0 0 +2", "  Goto runtime_missing",
         "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe",
+        "  StrCmp $0 0 +2", "  Goto unsafe",
+        "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe",
+        "  StrCmp $0 0 +2", "  Goto unsafe",
+        "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors unsafe",
         "  StrCmp $0 0 safe", "  unsafe:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder already exists or is unsafe. If this is a previous SpotDesk installation, uninstall it before retrying. No files changed." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation folder or shell entry already exists or is unsafe. If this is a previous SpotDesk installation, uninstall it before retrying. No files changed." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe:",
         '  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Install SpotDesk for the current user?" /SD IDOK IDOK +2',
         "  Abort", "  Return",
@@ -201,19 +273,36 @@ def render_script(entries):
         f'  ExecShell "open" "{RUNTIME_URL}"',
         "  runtime_abort:", "  SetErrorLevel 1", "  Abort", "FunctionEnd",
         "Section", "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors unsafe_section",
         "  StrCmp $0 0 safe_section", "  unsafe_section:",
         "  SetErrorLevel 1", "  Abort", "  safe_section:",
         "  ClearErrors", '  SetOutPath "$INSTDIR"', "  IfErrors install_failed",
-        "  SetOverwrite off", r'  File /r "payload\*"', "  IfErrors install_failed",
+        "  SetOverwrite off",
+        # Make recovery possible before extracting the application payload.
+        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
+        '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
+        r'  File /r "payload\*"', "  IfErrors install_failed",
     ]
     for p in dirs:
         lines.extend(['  CreateDirectory "$INSTDIR\\' + p + '"', "  IfErrors install_failed"])
     lines += [
         '  File "NSIS-COPYING.txt"', "  IfErrors install_failed",
-        r'  WriteUninstaller "$INSTDIR\Uninstall.exe"', "  IfErrors install_failed",
-        '  File "SpotDesk.install-marker"', "  IfErrors install_failed",
+        # Check again immediately before creating any shell entries.
+        "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors install_failed",
+        "  StrCmp $0 0 +2", "  Goto install_failed",
+        "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors install_failed",
+        "  StrCmp $0 0 +2", "  Goto install_failed",
+        "  ClearErrors", ps_command(shell_register(entries)), "  IfErrors install_failed",
+        "  StrCmp $0 0 +2", "  Goto install_failed",
+        r'  CreateShortCut "$SMPROGRAMS\SpotDesk.lnk" "$INSTDIR\SpotDeskProbe.exe"',
+        "  IfErrors install_failed",
+        "  ClearErrors", ps_command(SHELL_RECORD_LINK), "  IfErrors install_failed",
+        "  StrCmp $0 0 +2", "  Goto install_failed",
         "  Goto install_done", "  install_failed:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. Keep the folder intact and review it before retrying." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Installation incomplete. If Uninstall.exe is available, try it before reinstalling. Changed files or unsafe entries require inspection. Do not delete unrelated files." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  install_done:",
         "SectionEnd", "Function un.onInit", "  SetShellVarContext current",
         f'  StrCmp $INSTDIR "{ROOT}" +3', "  SetErrorLevel 1", "  Abort",
@@ -228,14 +317,23 @@ def render_script(entries):
         "  ClearErrors", ps_command(UNINSTALL_CHECK),
         "  IfErrors unsafe_section", "  StrCmp $0 0 +2", "  Goto unsafe_section",
         "  ClearErrors", ps_command(ownership_check(entries)),
-        "  IfErrors unsafe_section", "  StrCmp $0 0 safe_section",
+        "  IfErrors unsafe_section", "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(shell_registry_check(entries)), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_LINK_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 safe_section",
         "  unsafe_section:",
-        '  MessageBox MB_OK|MB_ICONSTOP "Program files are changed, locked, or unsafe. No files removed. Close SpotDesk and retry, or inspect the installation folder." /SD IDOK',
+        '  MessageBox MB_OK|MB_ICONSTOP "Program files or shell entries are changed, locked, or unsafe. No files removed. Close SpotDesk and retry, or inspect the installation folder." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe_section:",
     ]
     lines.append("  ClearErrors")
     lines.extend('  Delete "$INSTDIR\\' + p + '"' for p in files)
     lines += ["  IfErrors uninstall_failed"]
+    lines += [r'  Delete "$SMPROGRAMS\SpotDesk.lnk"', "  IfErrors uninstall_failed",
+              "  ClearErrors", ps_command(SHELL_REMOVE_REGISTRY), "  IfErrors uninstall_failed",
+              "  StrCmp $0 0 +2", "  Goto uninstall_failed"]
     lines += [r'  Delete "$INSTDIR\NSIS-COPYING.txt"', "  IfErrors uninstall_failed",
               r'  Delete "$INSTDIR\Uninstall.exe"', "  IfErrors uninstall_failed",
               r'  Delete "$INSTDIR\SpotDesk.install-marker"', "  IfErrors uninstall_failed"]
