@@ -452,9 +452,10 @@ def main():
         print("PASS: native source-pinned local audio candidate and existing offline conversion matrix")
         asyncio.run(check_input_containers(ffmpeg, env, root))
         run([sys.executable, "-m", "tools.check_hls_candidate"], Path.cwd(), env, timeout=180)
-        check_loopback(root, ffmpeg, env)
-        print("PASS: local WebM/M4A matrix and guarded loopback with pinned Deno")
-        print("Not a release, not complete source/license clearance, no live providers or managed setup tested.")
+        run([sys.executable, "-m", "tools.check_ffmpeg_managed",
+             str(root), str(ffmpeg)], Path.cwd(), env, timeout=1200)
+        print("PASS: native audio, HLS and managed ZIP fixture")
+        print("Not a release, not complete source/license clearance, no live providers tested.")
 
 
 if __name__ == "__main__":

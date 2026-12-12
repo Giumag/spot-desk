@@ -3,7 +3,7 @@ name: Source-pinned native FFmpeg HLS candidate
 on:
   push:
     branches: [probe/m16-ffmpeg-audio-network]
-    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_link_map.py', '.github/workflows/ffmpeg-audio-network.yml']
+    paths: ['tools/probe_ffmpeg_audio.py', 'tools/check_hls_candidate.py', 'tools/check_ffmpeg_link_map.py', 'tools/check_ffmpeg_managed.py', '.github/workflows/ffmpeg-audio-network.yml']
 
 permissions:
   contents: read
@@ -21,8 +21,9 @@ jobs:
           - runner: windows-2022
             architecture: x64
             lock: requirements-build-windows-x64.lock
-          # ARM64 passed at 9f864a3 (run 48955259458).
-          # Windows-only follow-up for the SChannel configure patch.
+          - runner: macos-15
+            architecture: arm64
+            lock: requirements-build-macos-arm64.lock
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     steps:

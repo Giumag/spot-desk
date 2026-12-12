@@ -67,3 +67,24 @@ Do not assume reproducible binaries: the observed rebuild hashes differ.
 Next: exact runtime source/notice review; final native ZIP generation with
 local managed-generation fixture; trusted HTTPS; durable source access;
 overall application license/security/MSVC/physical acceptance gates.
+
+## Signed MSYS2 source evidence
+
+Run 48960392704, job 150588014260, commit 4fbb0ac: all four exact source
+packages passed PGP VALIDSIG and TRUST_FULLY using the installed distributor
+public key and trust database, signer 5F944B027F7FE2091985AA2EFA11531AA0AA7F57.
+Archives (bytes; SHA256):
+- GCC: 107231432; bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93
+- CRT: 64539214; 21652f591b9a7230b89ff0635c86eb0c9fabb90fef31527325ccea2f357b5566
+- Winpthreads: 64561635; 7d9ae822487749732b49471da08490e239f3d690ff23faf6e18fe4faa5913c7a
+- Manifest: 1973; bed6d206e13c6ef0149f59fb7ed0a20c8665b8f39297247aded467860830f954
+Exact PKGBUILDs were read, not executed. GCC metadata GPL-3.0-or-later
+WITH GCC-exception-3.1 AND GFDL-1.3-or-later; CRT ZPL-2.1; winpthreads
+MIT AND BSD-3-Clause; manifest custom Public Domain. These are package
+metadata, not complete per-file terms. Nested source/license review and
+durable hosting remain open. No need to repeat signature-only inspection.
+
+Next native probe generates a ZIP from the actual candidate, uses production
+installer and worker validation with a local-only substituted FFmpeg transfer,
+real pinned Deno download, six controlled audio cases, verified reuse and
+corruption refusal. No production manifest or published URL changes.
