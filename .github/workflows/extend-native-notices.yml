@@ -1,0 +1,69 @@
+name: Extend native notice payload
+
+on:
+  push:
+    branches:
+      - probe/m16-ffmpeg-audio-network
+    paths:
+      - 'tools/extend_notice_candidate.py'
+      - '.github/workflows/extend-native-notices.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: notice-payload-review-only
+          run-id: 48968854212
+          github-token: ${{ github.token }}
+          path: base-notices
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-notice-evidence
+          run-id: 48970514639
+          github-token: ${{ github.token }}
+          path: native-notices
+      - run: python -m tools.extend_notice_candidate base-notices native-notices extended-notices
+      - name: Reject altered native evidence
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from tools.extend_notice_candidate import prepare
+          evidence = Path("native-notices")
+          manifest = evidence / "manifest.json"
+          row = json.loads(manifest.read_text())["curl"][0]["notices"][0]
+          for path, dest in [(manifest, "bad-manifest"), (evidence / row["file"], "bad-notice")]:
+              original = path.read_bytes()
+              try:
+                  path.write_bytes(original + b"\nchanged")
+                  try:
+                      prepare(Path("base-notices"), evidence, Path(dest))
+                  except ValueError as exc:
+                      assert str(exc).startswith("Evidence identity mismatch:")
+                      assert not Path(dest).exists()
+                  else:
+                      raise AssertionError("Modified evidence accepted")
+              finally:
+                  path.write_bytes(original)
+          print("PASS: altered manifest and notice refused before output")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extended-notice-payload-review-only
+          path: extended-notices/
+          retention-days: 7
+          if-no-files-found: error
+      - run: echo "Review-only text; no application build or public release."
