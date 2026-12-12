@@ -384,7 +384,20 @@ def main():
         if configured != expected:
             raise RuntimeError(f"Unexpected configured protocol surface: {configured}")
         targets = ["ffmpeg.exe", "ffprobe.exe"] if windows else ["ffmpeg", "ffprobe"]
-        build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
+        if windows:
+            # Separate link maps for the actual executable links, without
+            # changing configure probes, compiler flags or media capabilities.
+            from tools.check_ffmpeg_link_map import check_link_maps
+            makefile = ffmpeg / "spotdesk-link-map.mk"
+            makefile.write_text(
+                "ffmpeg_g.exe: private LDEXEFLAGS += -Wl,-Map,ffmpeg.link.map\n"
+                "ffprobe_g.exe: private LDEXEFLAGS += -Wl,-Map,ffprobe.link.map\n",
+                encoding="ascii")
+            build_run(["make", "-f", "Makefile", "-f", makefile.name,
+                       "-j" + jobs, *targets], ffmpeg, timeout=1800)
+            check_link_maps(ffmpeg, prefix, msys, env)
+        else:
+            build_run(["make", "-j" + jobs, *targets], ffmpeg, timeout=1800)
         if windows:
             env["PATH"] = runtime_path
             env["NoDefaultCurrentDirectoryInExePath"] = "1"
