@@ -229,8 +229,8 @@ def main():
         repo = Path(__file__).resolve().parents[1]
         if Path.cwd().resolve() != repo:
             raise RuntimeError("Run from the repository root")
-        output = cli.owner_output.absolute()
-        if os.path.lexists(output) or not output.parent.is_dir():
+        owner_output = cli.owner_output.absolute()
+        if os.path.lexists(owner_output) or not owner_output.parent.is_dir():
             raise RuntimeError("Owner output must be a new directory with an existing parent")
         commit = capture(["git", "rev-parse", "HEAD"], os.environ).strip()
         if not re.fullmatch(r"[a-f0-9]{40}", commit) or capture(
@@ -513,16 +513,16 @@ def main():
                 "windows_link_maps": reports if windows else None,
                 "archive_sha256": manifest["digest"],
             }
-            output.mkdir()
+            owner_output.mkdir()
             for item in (archive, manifest_file):
-                destination = output / item.name
+                destination = owner_output / item.name
                 with item.open("rb") as source, destination.open("xb") as dest:
                     shutil.copyfileobj(source, dest)
                 if sha(destination) != sha(item):
                     raise RuntimeError("Retained file changed")
-            with (output / "build-evidence.json").open("x", encoding="utf-8") as stream:
+            with (owner_output / "build-evidence.json").open("x", encoding="utf-8") as stream:
                 json.dump(evidence, stream, indent=2, sort_keys=True)
-            print("PASS: owner-local native binary pair retained:", output, flush=True)
+            print("PASS: owner-local native binary pair retained:", owner_output, flush=True)
             print("No managed Deno transfer, binary upload or public distribution.", flush=True)
             return
         run([sys.executable, "-m", "tools.check_ffmpeg_managed",
