@@ -1,4 +1,6 @@
 """Build a native onedir diagnostic executable, not an installer."""
+import argparse
+import hashlib
 import os
 from pathlib import Path
 import sys
@@ -7,7 +9,48 @@ import PyInstaller.__main__
 import yt_dlp
 
 
+def omit_reviewed_renderer(root):
+    """Reuse the exact renderer omission validated by run 48971803481."""
+    import pefile
+    from tools.stage_windows_runtime import inventory
+
+    before = inventory(root)
+    dll = root / "_internal/PySide6/opengl32sw.dll"
+    matches = [key for key, (name, digest) in before.items()
+               if Path(name).name.casefold() == "opengl32sw.dll"]
+    key = "_internal/pyside6/opengl32sw.dll"
+    expected = "f1bc949f81f758f4c22357cf157e30409caf104d3c6b7293c15bd27c79434b9b"
+    if matches != [key] or before[key][1] != expected:
+        raise RuntimeError("Unexpected renderer inventory or identity")
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in {".dll", ".pyd", ".exe"} or path == dll:
+            continue
+        with pefile.PE(str(path), fast_load=True) as pe:
+            pe.parse_data_directories(directories=[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+            for attr in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+                if any(row.dll.lower() == b"opengl32sw.dll" for row in getattr(pe, attr, ())):
+                    raise RuntimeError(f"Static or delay-loaded renderer import in {path}")
+    if hashlib.sha256(dll.read_bytes()).hexdigest() != expected or inventory(root) != before:
+        raise RuntimeError("Candidate changed during inspection")
+    dll.unlink()
+    if inventory(root) != {name: item for name, item in before.items() if name != key}:
+        raise RuntimeError("Unexpected payload change")
+    print("PASS: reviewed renderer omitted; physical acceptance required", flush=True)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raster-only", action="store_true",
+                        help="Windows physical review only; omit exact Mesa renderer from fresh output")
+    options = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    if options.raster_only:
+        if sys.platform != "win32":
+            parser.error("--raster-only is Windows-only")
+        if any(os.path.lexists(root / name) for name in ("dist", "build")):
+            parser.error("--raster-only requires a fresh checkout without dist or build")
     # Do not let dependency analysis pick arbitrary DLLs from unrelated
     # software on a Windows build machine (e.g. MySQL or a JDK).
     if sys.platform == "win32":
@@ -96,3 +139,5 @@ print("PASS: excluded only reviewed optional Qt imageformats plugins:", sorted(e
         PyInstaller.__main__.run([str(spec), "--noconfirm",
                                   "--distpath", str(root / "dist"),
                                   "--workpath", str(root / "build")])
+    if options.raster_only:
+        omit_reviewed_renderer(root / "dist/SpotDeskProbe")

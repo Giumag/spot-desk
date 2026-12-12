@@ -1541,3 +1541,81 @@ and verify Windows/macOS physical acceptance. Mesa candidate exclusion
 needs physical acceptance, or the renderer's own source/notice review.
 No binary publication, pin changes, production packaging changes or
 runtime installation authorized or performed.
+
+
+### Native source retention and upstream build identity (12 December 2026)
+
+- Curl: [48977326130](https://github.com/Giumag/spot-desk/actions/runs/48977326130)
+  PASS, commit fb9e9a6ae3aad21a7df2381fed329f3771fe095c.
+  Retained nine archives pinned by the upstream CMake recipe plus two
+  exact Git recipe snapshots (curl-cffi and curl-impersonate).
+  Initial run 48977149577 failed on the obsolete nghttp3 URL (404);
+  the publisher's ngtcp2/nghttp3 release asset has the identical
+  SHA256, so only the URL changed. No source hash or app lock changed.
+  Artifact 16617069305, outer SHA256
+  c7b32842a571b5594bdfb12a0e1429d03dbb3ce5703208ab474d62c3639155f3;
+  inner 96731931 bytes SHA256
+  c5ffebb5a4365526d3bec53adfda6b39a2889f860b98b30725eb7ea7e00dbb20.
+  Independent ZIP readback verified all 11 payload sizes and hashes.
+  Upstream curl-cffi release run 40266953136, macOS job 121391324941:
+  exact download of v2.3.1 arm64 archive and clang
+  -Wl,-force_load,tmplibdir/libcurl-impersonate.a when linking
+  _wrapper.abi3.so. Publish job 121393983208 reports the cp310-abi3
+  macOS ARM64 wheel SHA256 88cb5e34eb23eb2106711b06df68027209c72be709df239c6029345551e0acfd,
+  identical to our lock. This establishes published build provenance
+  and static linkage, not bitwise reconstruction of the static library
+  from final linked machine code.
+- Rust: upstream pydantic release run 44523393575, jobs 135557550200
+  (Windows x64) and 135557550293 (macOS ARM64), PGO CPython 3.13,
+  rustc 1.100.0 (0ef1bc386 2026-11-09); exact Rust commit
+  0ef1bc386059596dada8fb65b50425aab2ea637a. The two build log
+  attestation subject digests are d34c0d4dd4a318f2be788a60a972c3a1ed5da0155a7c06d6dd810dc5d60ad704
+  and 639a51931869c0594d8723b2f529c547db1aa33dc9571d001dc205d896170c08,
+  matching both locked wheels. The upstream release jobs succeeded;
+  the overall run failed only at the subsequent Send tweet job.
+  [48977788815](https://github.com/Giumag/spot-desk/actions/runs/48977788815)
+  PASS, commit c5a5ba7a19780ed972854a1dd869ee0de0c5186a.
+  Official versioned manifest SHA256
+  3051e859570f64a8c5acb9d09e87425db52c7d97287c67e8f6d57d7d34ef9258,
+  rust-src archive 5943864 bytes SHA256
+  107afa7819b500c573b21a160b08f1a20bc2dfd99550717e1ffbbdb09da7ec6e.
+  Both compiler distributions read only for exact published attribution
+  files, including COPYRIGHT-library.html and all shipped LICENSES
+  texts; no compiler binaries retained or uploaded. 28 notice files,
+  plus the source archive and two manifest files. Artifact 16617339412,
+  outer SHA256 a7f4fc0e6fee2b258c60901e054474ee26393f87c9950b3cab0ee328e93f0740;
+  inner 38680271 bytes SHA256
+  aac827e4fe9b201e6b39080b62a77dbc9608987ba86e9d8fc7c390d66dfe7569.
+  All 31 payload sizes/hashes independently verified. Retain the full
+  upstream library copyright/license set; no assertion that every crate
+  in the separate Pydantic lock is linked.
+
+Both source artifacts expire 19 December 2026; retain outside Actions.
+No reason to repeat either source assembly for unchanged inputs.
+
+### Physical acceptance gate — Windows raster candidate
+
+The opt-in build_probe.py --raster-only reuses the already validated
+Mesa omission (run 48971803481) on a fresh native Windows checkout only.
+It refuses existing build/dist outputs, checks the exact renderer
+hash and direct/delay imports, and validates that no other entry changes.
+Default build remains unchanged. Use the existing NSIS builder to stage
+the ten exact private MSVC DLL exclusions and produce an owner-local
+review installer. No binary upload or public distribution. On a clean
+Windows x64 host with basic display/no adequate hardware OpenGL,
+confirm interactive launch, all three tabs, resizing, text/controls,
+cover preview, light/dark theme, and exit. Confirm central MSVC
+preflight with missing runtime (no silent installation), and normal
+install/launch/uninstall on an eligible host with central runtime.
+Do not override OS security or remove an existing installation.
+Report OS/build/GPU driver, result and setup hash. This is the
+required owner acceptance, not another CI smoke test. If the raster
+candidate fails, retain the default renderer and resolve its actual
+source and notices before shipping.
+
+Remaining release blockers: native CPython/Pillow/Qt source mapping
+and security review of actually retained components; final FFmpeg
+binary/source pair including the actual linked toolchain input versions;
+final notice/source directions integrated before freezing; physical
+Windows/macOS acceptance (and authorized provider test if required);
+explicit owner approval of release assets. No automatic release.
