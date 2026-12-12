@@ -1256,3 +1256,144 @@ before freezing and signing the final application, not by modifying an
 already signed macOS bundle. Verify the installer retains the final
 notice files and source directions. Do not treat this review-only text
 artifact as final materials.
+
+### Native curl and Rust attribution evidence (12 December 2026)
+
+[48970514639](https://github.com/Giumag/spot-desk/actions/runs/48970514639),
+job 150620014331, commit d4dff1a86bbfcbe745f647b69c9aa3e7c7a10fd7:
+PASS, four synthetic tests. The initial run 48970443535 failed because the
+collector looked for an unmangled Windows wheel DLL name; the actual exact
+wheel member is curl_cffi.libs/libcurl-impersonate-ae864b926b0a86bfa3b18a664407a1ab.dll.
+The name was corrected using the existing wheel manifest, not an arbitrary
+search or relaxed wheel hash. The corrected comparison returned equality.
+No dependency execution, native compilation, installation or binary upload.
+
+curl_cffi v0.17.0 resolves to ae03f3702678b76a2500746e1a5a7ccd1d7f6302;
+its libs.json selects dynamic x86_64-win32 and static arm64-macos.
+curl-impersonate v2.3.1 resolves to 98de20ee6b6ca6f755d59bc502f819079a3c94ac.
+Its CMakeLists.txt blob ca3f86cd96d075514a7300e4fca0bbef3aba66e3 pins
+the following source archives (SHA256 from the upstream recipe, not yet
+independent source archive downloads):
+
+| Component | Exact recipe version | SHA256 |
+| --- | --- | --- |
+| curl | curl-8_23_0 | d0605d5883124ef5ae64c6d2b307e1417c482b362583b57491fdf37d9a99a792 |
+| BoringSSL | 156c7b75ae9b8c3b3f847acf264f17594c3859fb | 450e169b284697c6eafe523cb7679f4221fbe1a0993f773a566c33b188762844 |
+| Brotli | 1.2.1 | 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f |
+| nghttp2 | 1.63.0 | 607b174554d22a828bc532d1d734fe0f729b5d5ed207f2f12e96a62e83f29c55 |
+| ngtcp2 | 1.20.0 | 871ec97ad86803cf312901b0c393b0ee70163e25a87c9b2894d1234341ce4e97 |
+| nghttp3 | 1.15.0 | c6c491a52804814098e446630e6efc459afc0d3da7952ffe6cbdc0b3f99b2b62 |
+| zlib | 1.3.1 | 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23 |
+| Zstandard | 1.5.7 | eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3 |
+| c-ares | 1.34.9 | 9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f |
+
+The exact source recipe selects OS IDN implementations, not libidn2 on
+Windows/macOS, and disables libpsl/libssh2. The release license collection
+script cmake/CollectLicenses.cmake.in blob
+699cc76991f94b6c921b1e6a53a997d3213b9cac lists the ten expected files.
+Both actual release archives returned those ten notices. Their SHA256 values
+match the publisher's asset digests from GitHub release metadata:
+
+- Windows asset 674342648, libcurl-impersonate-v2.3.1.x86_64-win32.tar.gz,
+  7114105 bytes, 22753b8eaeb2d69fa4272e0b8282106e6d411195e6515399a21767c26750a64c.
+  DLL SHA256 ae864b926b0a86bfa3b18a664407a1abb71c31a30c317d938f8c88537d044e45
+  equals the DLL in the hash-locked Windows wheel, not just its mangled name.
+- macOS asset 674342639, libcurl-impersonate-v2.3.1.arm64-macos.tar.gz,
+  13781871 bytes, dc0b272b75a6f16b1e6f36be18609d12f800d63ec6f9125027db49938360937e.
+  Static library SHA256
+  24d4123cf5efb0ade19ac80bf92aacacf3e4609cb0f860c2516b80ff6b8c1ee9.
+  Static linking into the wheel extension cannot be established by a whole-file
+  hash comparison; actual macOS linked-code identity is open.
+- Nine dependency notice texts are identical between the two archives; their
+  parent LICENSE differs. Preserve platform-specific originals rather than
+  replacing either with the parent repository MIT text.
+
+Pydantic v2.14.4 resolves to 1642a816171707dd8c58da6fff8061a59348402c.
+The exact upstream pydantic-core 2.50.5 Cargo.lock (blob
+885c0350027a9ccbfee4b9efce060ab774ecc284) is retained verbatim under
+docs/licenses/pydantic-core-2.50.5-Cargo.lock. All 101 registry crate
+archives were retrieved and checked against the individual Cargo.lock
+SHA256 values (9609565 bytes total). 179 text candidates, no skipped
+nontext candidate, one crate without a standalone notice: wit-bindgen-rt
+0.39.0 (declared Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
+The lock's only incoming dependency path is getrandom 0.3.3 -> wasi
+0.14.2+wasi-0.2.4 -> wit-bindgen-rt. The upstream getrandom v0.3.3
+Cargo.toml blob 371bc817b991b9d2bf84029487fc3c5dbcbae7fc restricts that
+wasi dependency to wasm32/wasi/p2. This supports exclusion for normal
+native targets, not proof of actual wheel features. Preserve evidence;
+verify the exact wheel build target and Rust toolchain/stdlib notices
+before final approval. The full lock is deliberately over-inclusive
+and includes build-only/proc-macro/other-target crates.
+
+Text-only artifact 16615172477, 412226 bytes, SHA256
+aa89c2368d961ed545d544a771f74cbd6524bbf9f3a5267239d555489900e157.
+Independently reopened in the review environment, CRC, full entry set,
+all 199 notice size/hash values matched. Manifest SHA256
+443b26d0fd724c144bf345e0ce92e9e8f506e529337799f692b5816f0afeeb18.
+Expires 19 December 2026; no durable binary/source publication.
+
+Extended platform notice payload [48970714938](https://github.com/Giumag/spot-desk/actions/runs/48970714938)
+job 150620659792, commit 466f14c19dc671ee05f134482d80faf97b947c84, PASS.
+Reused the exact previous base and native text evidence, pinned the input
+manifest and four base file hashes, verified each notice before writing,
+appended 189 native notices per platform (10 curl + 179 Rust), preserved
+native source candidates. Both tampering checks refused altered native
+manifest and notice before output. Text-only artifact 16614524234,
+380237 bytes, SHA256
+168b98a3f4111edb0214d0ffb8f94e26c947b7175950046a2a30953c5112169c.
+Independently reopened; CRC, four entries and all four file hashes match:
+
+| Target | THIRD-PARTY-NOTICES.txt SHA256 | SOURCE-CANDIDATES.json SHA256 |
+| --- | --- | --- |
+| Windows x64 | eb63bbb2af1c7b8943f70f783fb46ecf80a03baa2b302c8b2ad5ba29bc89e447 | ec9078ca51216825b35c6d506f78fe1feca90f895fb9eb43569e67fd7aa6816e |
+| macOS ARM64 | 28167ac592ed1bb9e0dbc54f90d2704cca5555579cb58ab16f893808daba3cf2 | 7b5cb9fbdc5735a89d5b19693fed10101e69c07fbf1e612c70ab781e8d9ada9b |
+
+No native rebuild and no production packaging modification. Do not rerun
+these passed reviews solely to reconfirm identical evidence. Exact
+corresponding sources, final runtime notice scope and final artifacts
+are still open.
+
+### Qt actual frozen module correlation and remaining software renderer (12 December 2026)
+
+Reopened and independently verified the already-passed trimmed Qt
+build evidence from 48851197715, commit 76e20d3308f67dd9adf7ee71628b91d8b55226ff:
+Windows artifact 16559825148 SHA256
+c107cc43d1f78b4ea08990a7addff1da504839475c676c49e6a1e87a1d0ff2f4;
+macOS artifact 16557577135 SHA256
+dc4d6a155fef6cd055e734b4b430919aa9ed95c1584329382c4047ec37420e83.
+Both CRCs and recorded commit verified. Reopened the four exact Qt SPDX
+documents recorded earlier (matching both artifact and per-document SHA256).
+No additional Qt wheel downloads or builds.
+
+The Windows frozen Qt modules are Core, Gui, Network, Svg, Widgets;
+macOS additionally DBus. Each platform has 15/14 plugins respectively:
+generic touch, SVG icon engine, GIF/ICO/JPEG/SVG imageformats, network
+information, minimal/offscreen/native platform, native style and three
+TLS backends; Windows additionally Direct2D. All 20 root module/plugin
+names on each target resolve in the exact Qt SPDX package IDs.
+Following explicit DEPENDS_ON relationships gave 73 Windows and 77 macOS
+package IDs (including Qt internal build metadata and system dependencies).
+This is an attribution review candidate closure, not a linked SBOM.
+Relevant bundled libraries: PCRE2 10.49, FreeType 2.15.0, HarfBuzz 15.1.0,
+libjpeg-turbo 3.2.1, libpng 1.6.59; Windows zlib 1.4; macOS system
+WrapZLIB 1.2.12. More than the primary library texts are required because
+Qt Core, Gui, Network and native platform plugins embed individual
+attribution sources. The upstream qtbase commit 5af1a37e31a869cd6eb8a73d82e2c71a450e6634
+and qtsvg ce2d9787bf7c6e4d9ab79b33b99ebbcfec7aef00 remain the source candidates.
+Collect exact qt_attribution.json/license files from these trees and
+correlate with the retained target roots, not all optional Qt SDK tools.
+
+New explicit distribution gap: actual Windows frozen inventory contains
+_internal/PySide6/opengl32sw.dll, 20639544 bytes,
+SHA256 f1bc949f81f758f4c22357cf157e30409caf104d3c6b7293c15bd27c79434b9b.
+No matching Mesa/llvmpipe package appears in the qtbase/qtsvg SPDX inventories.
+Qt's official 6.12 documentation identifies this DLL as its Mesa llvmpipe
+software OpenGL renderer:
+https://doc.qt.io/qt-6.12/windows-graphics.html
+and describes deployment as conditional on application needs:
+https://doc.qt.io/qt-6.12/windows-deployment.html .
+Resolve exact version/build/source and notices, or validate a targeted
+exclusion for the raster-only Qt Widgets app on clean Windows systems.
+Do not remove the fallback merely to avoid licensing work. No code change
+or compatibility claim for this DLL yet. CPython/Pillow native notice
+correlation and final source pairing remain open.
