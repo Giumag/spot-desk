@@ -10,7 +10,7 @@ import tempfile
 from unittest.mock import patch
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QRawFont
 from PySide6.QtWidgets import QApplication
 
 from spotdesk.download_process import DownloadProcess
@@ -192,6 +192,12 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     if args.theme != "system":
         app.styleHints().setColorScheme(Qt.ColorScheme.Dark if args.theme == "dark" else Qt.ColorScheme.Light)
+    # Qt offscreen on Windows may render every character as a missing glyph.
+    # A nonblank pixmap alone is insufficient visual evidence.
+    font = QRawFont.fromFont(app.font())
+    if not font.isValid() or not all(font.supportsCharacter(ord(c)) for c in "Aa09àè—"):
+        raise RuntimeError(f"No usable UI font: {app.font().family()}, platform={app.platformName()}")
+    print(f"UI font: {font.familyName()}, platform={app.platformName()}", flush=True)
     with tempfile.TemporaryDirectory(prefix="spotdesk-visual-") as directory:
         capture(app, Path(directory).resolve(), args.output.resolve(), args.language, args.size)
 

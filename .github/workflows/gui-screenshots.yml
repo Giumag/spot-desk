@@ -23,7 +23,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 10
     env:
-      QT_QPA_PLATFORM: offscreen
+      QT_QPA_PLATFORM: windows
     steps:
       - uses: actions/checkout@v4
         with:
