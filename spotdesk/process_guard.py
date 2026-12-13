@@ -7,6 +7,37 @@ import signal
 import sys
 
 
+def configure_worker_subprocesses():
+    """Prevent Windows console creation by subprocesses in a dedicated worker.
+
+    Install before importing spotDL/yt-dlp: spotDL's FFmpeg helpers call
+    subprocess.Popen without flags and yt-dlp subclasses it. Keep the
+    class interface and all caller flags, pipes and job inheritance.
+    Never call this in the GUI process.
+    """
+    if sys.platform != "win32":
+        return
+    import subprocess
+
+    base = subprocess.Popen
+    if getattr(base, "_spotdesk_consoleless", False):
+        return
+
+    class ConsolelessPopen(base):
+        _spotdesk_consoleless = True
+
+        def __init__(self, *args, **kwargs):
+            # creationflags is the 14th positional parameter in Python's
+            # public Popen signature. Preserve positional and keyword calls.
+            if len(args) > 13:
+                args = (*args[:13], args[13] | subprocess.CREATE_NO_WINDOW, *args[14:])
+            else:
+                kwargs["creationflags"] = kwargs.get("creationflags", 0) | subprocess.CREATE_NO_WINDOW
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = ConsolelessPopen
+
+
 def protect_worker():
     """Wait for parent authorization before starting any child process."""
     if sys.platform == "darwin":
@@ -16,6 +47,7 @@ def protect_worker():
         raise RuntimeError("Unsupported process-tree platform")
     if sys.stdin.buffer.readline() != b"GO\n":
         raise RuntimeError("Worker was not authorized to start")
+    configure_worker_subprocesses()
 
 
 class ProcessGuard:

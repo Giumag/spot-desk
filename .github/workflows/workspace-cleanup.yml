@@ -9,6 +9,10 @@ on:
       - 'spotdesk/download_probe.py'
       - 'spotdesk/playlist_worker.py'
       - 'spotdesk/playlist_scope.py'
+      - 'spotdesk/process_guard.py'
+      - 'tests/test_worker_console.py'
+      - 'tests/test_process_guard.py'
+      - 'tests/test_download_process.py'
       - 'spotdesk/dependency_runtime.py'
       - 'tests/test_dependency_runtime.py'
       - 'tests/test_workspace_cleanup.py'
@@ -69,6 +73,14 @@ jobs:
           echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
       - name: Require FFmpeg for synthetic playlist audio
         run: python -c "import shutil; assert shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Runner FFmpeg missing'"
+      - name: Check native worker console policy
+        run: python -m unittest discover -s tests -p test_worker_console.py -v
+      - name: Check process tree protection
+        run: python -m unittest discover -s tests -p test_process_guard.py -v
+      - name: Check real guarded verification and FFmpeg cancellation
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
+        run: python -m unittest discover -s tests -p test_download_process.py -v
       - name: Check playlist association, failure, and export
         env:
           SPOTDESK_REQUIRE_FFMPEG: '1'

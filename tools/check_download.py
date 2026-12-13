@@ -202,6 +202,9 @@ def check_download(root, server, audio_format, bitrate):
 
 
 def main():
+    from spotdesk.process_guard import configure_worker_subprocesses
+
+    configure_worker_subprocesses()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--format", choices=BITRATES)
     parser.add_argument("--bitrate")

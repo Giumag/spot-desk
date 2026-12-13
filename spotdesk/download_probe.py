@@ -263,10 +263,14 @@ def main():
     args = parser.parse_args()
     if not args.authorized:
         parser.error("Use only audio you are authorized to download")
-    if args.guarded:
-        from spotdesk.process_guard import protect_worker
+    from spotdesk.process_guard import configure_worker_subprocesses, protect_worker
 
+    if args.guarded:
         protect_worker()
+    else:
+        # Playlist children inherit the parent's guarded process tree.
+        # This fresh interpreter still needs the worker-only console policy.
+        configure_worker_subprocesses()
     if args.guarded and args.root_identity is None:
         print(json.dumps({"event": "error", "code": "invalid_input"}), flush=True)
         return 2
