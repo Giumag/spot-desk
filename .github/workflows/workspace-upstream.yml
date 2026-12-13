@@ -1,0 +1,74 @@
+name: Windows upstream workspace evidence
+
+on:
+  push:
+    branches: [ux/windows-redesign]
+    paths:
+      - 'spotdesk/download_probe.py'
+      - 'spotdesk/publication.py'
+      - 'spotdesk/windows_publication.py'
+      - 'spotdesk/dependency_runtime.py'
+      - 'spotdesk/dependency_manifest.py'
+      - 'tools/check_download.py'
+      - '.github/workflows/workspace-upstream.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-upstream-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install pinned Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify native curl security floor
+        run: python tools/check_curl_runtime.py
+      - name: Provision existing pinned CI diagnostic runtime
+        run: python -m tools.check_managed_setup
+      - name: Real upstream MP3 on generated loopback audio
+        run: python -c "import os; from pathlib import Path; from spotdesk.dependency_runtime import activate; activate(Path(os.environ['SPOTDESK_CI_MANAGED_BIN'])); from tools.check_download import main; main()" --format mp3
+      - name: Inspect Deno cache from local JavaScript only
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          from spotdesk.dependency_runtime import activate, managed_directory, managed_ffmpeg, validate_runtime
+          from spotdesk.download_probe import create_job, isolated_workspace
+          from spotdesk.publication import Destination
+
+          activate(Path(os.environ["SPOTDESK_CI_MANAGED_BIN"]))
+          validate_runtime(managed_ffmpeg())
+          # Disposable runner fixture only. No live extractor or external script.
+          with tempfile.TemporaryDirectory(prefix="spotdesk-deno-fixture-") as root:
+              job = create_job(Destination.capture(root))
+              captured = {}
+              with isolated_workspace(job, captured=captured):
+                  cache = Path(os.environ["DENO_DIR"])
+                  assert cache == job.root / "temp" / "deno-cache"
+                  subprocess.run([str(managed_directory() / "deno.exe"),
+                                  "eval", "if (2 + 2 !== 4) Deno.exit(1)"],
+                                 check=True, timeout=30)
+              print("Deno fixture inventory:", sorted(
+                  (entry.relative_to(job.root).as_posix(), "directory" if entry.is_dir() else "file")
+                  for entry in job.root.rglob("*")), flush=True)
+          validate_runtime(managed_ffmpeg())
+          PY
