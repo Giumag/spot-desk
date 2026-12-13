@@ -43,3 +43,10 @@ def normalize_spotify_links(text: str) -> list[str]:
     if not links:
         raise ValueError("Paste at least one public Spotify link.")
     return links
+
+
+def cover_url(value):
+    """Only direct HTTPS Spotify image CDN objects; no credentials or redirects."""
+    if isinstance(value, str) and re.fullmatch(r"https://i\.scdn\.co/image/[a-fA-F0-9]{40,64}", value, re.ASCII):
+        return value
+    return None

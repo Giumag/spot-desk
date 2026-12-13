@@ -53,6 +53,19 @@ def check():
             ], "unavailable_returned": 0,
         })
     assert window.table.rowCount() == 2
+    from spotdesk.artwork import MAX_BYTES, thumbnail
+    from PySide6.QtCore import QByteArray, QBuffer, QIODevice
+    from PySide6.QtGui import QImage
+    image = QImage(64, 64, QImage.Format.Format_RGB32)
+    image.fill(0xff336699)
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(buffer, "PNG")
+    data = bytes(buffer.data())
+    assert thumbnail(data, b"image/png").size().width() == 64
+    assert thumbnail(data, b"text/html") is None
+    assert thumbnail(b"x" * (MAX_BYTES + 1), b"image/png") is None
+    assert thumbnail(b"broken", b"image/jpeg") is None
     assert window.preview_stack.currentWidget() is window.table
     assert window._download is None and not window._queue.pending
     with tempfile.TemporaryDirectory() as root:

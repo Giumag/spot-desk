@@ -4,7 +4,7 @@ import contextlib
 import json
 import sys
 
-from spotdesk.links import normalize_spotify_link
+from spotdesk.links import cover_url, normalize_spotify_link
 
 
 def initialize_spotify():
@@ -59,6 +59,7 @@ def run_preview(value, output):
                 "title": song["name"],
                 "artists": song.get("artists"),
                 "album": song.get("album_name"),
+                "cover_url": cover_url(song.get("cover_url")),
                 "album_artist": song.get("album_artist"),
                 "disc_count": song.get("disc_count"),
                 "album_id": song.get("album_id"),

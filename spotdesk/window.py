@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from spotdesk.activity import ActivityPanel
+from spotdesk.artwork import ArtworkLoader, COVER_ROLE
 from spotdesk.appearance import MODERN_STYLE
 from spotdesk.audio import BITRATES, audio_options
 from spotdesk.download_process import DownloadProcess
@@ -178,7 +179,11 @@ class RoundedComboBox(QComboBox):
 
 
 class TrackTitleDelegate(QStyledItemDelegate):
-    """Two-line metadata and a local musical fallback, without network artwork."""
+    """Two-line metadata with a bounded thumbnail cache and musical fallback."""
+
+    def __init__(self, table, artwork):
+        super().__init__(table)
+        self.artwork = artwork
 
     def paint(self, painter, option, index):
         view = QStyleOptionViewItem(option)
@@ -199,12 +204,22 @@ class TrackTitleDelegate(QStyledItemDelegate):
         painter.setPen(QPen(palette.color(role.Mid), 1))
         painter.setBrush(palette.color(role.Base))
         painter.drawRoundedRect(tile, 6, 6)
-        painter.setBrush(palette.color(role.PlaceholderText))
-        painter.drawEllipse(QRectF(tile.left() + 8, tile.top() + 17, 7, 5))
-        painter.setPen(QPen(palette.color(role.PlaceholderText), 1.8, Qt.PenStyle.SolidLine,
-                           Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        painter.drawLine(QPointF(tile.left() + 14, tile.top() + 19), QPointF(tile.left() + 14, tile.top() + 8))
-        painter.drawLine(QPointF(tile.left() + 14, tile.top() + 8), QPointF(tile.left() + 22, tile.top() + 11))
+        pixmap = self.artwork.pixmap(index.data(COVER_ROLE))
+        if pixmap is not None:
+            painter.save()
+            clip = QPainterPath()
+            clip.addRoundedRect(tile, 6, 6)
+            painter.setClipPath(clip, Qt.ClipOperation.IntersectClip)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            painter.drawPixmap(tile.toRect(), pixmap)
+            painter.restore()
+        else:
+            painter.setBrush(palette.color(role.PlaceholderText))
+            painter.drawEllipse(QRectF(tile.left() + 8, tile.top() + 17, 7, 5))
+            painter.setPen(QPen(palette.color(role.PlaceholderText), 1.8, Qt.PenStyle.SolidLine,
+                               Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            painter.drawLine(QPointF(tile.left() + 14, tile.top() + 19), QPointF(tile.left() + 14, tile.top() + 8))
+            painter.drawLine(QPointF(tile.left() + 14, tile.top() + 8), QPointF(tile.left() + 22, tile.top() + 11))
         left = r.left() + 44
         width = max(0, r.right() - left - 5)
         font = view.font
@@ -427,7 +442,8 @@ class MainWindow(QMainWindow):
         self.preview_cancel.clicked.connect(self._preview.cancel)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([self._tr("Title / Artist"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination"), ""])
-        self.table.setItemDelegateForColumn(0, TrackTitleDelegate(self.table))
+        self._artwork = ArtworkLoader(self.table)
+        self.table.setItemDelegateForColumn(0, TrackTitleDelegate(self.table, self._artwork))
         self.table.setItemDelegateForColumn(4, TrackStateDelegate(self.table))
         self.table.setColumnHidden(1, True)
         self.table.setItemDelegateForColumn(SELECTION_COLUMN, SelectionCheckDelegate(self.table))
@@ -1684,6 +1700,7 @@ class MainWindow(QMainWindow):
         self.editor_status.clear()
         self.editor_status.hide()
         self._preview_error = ""
+        self._artwork.reset()
         self._tracks = []
         self._clear_playlist_plan()
         self._unavailable_returned = 0
@@ -1799,7 +1816,9 @@ class MainWindow(QMainWindow):
         if not self._preview_pending:
             return
         if result.get("event") == "preview" and not self._closing:
-            self._tracks = result["tracks"]
+            # Artwork is display-only, never part of a confirmed download payload.
+            self._tracks = [{key: value for key, value in track.items() if key != "cover_url"}
+                            for track in result["tracks"]]
             self._preview_error = "" if self._tracks else self._tr(ERRORS["no_tracks"])
             self.table.setRowCount(len(self._tracks))
             for row, track in enumerate(self._tracks):
@@ -1814,6 +1833,7 @@ class MainWindow(QMainWindow):
                     item = QTableWidgetItem(str(value))
                     item.setToolTip("<qt>" + escape(str(value)) + "</qt>")
                     if column == 0:
+                        item.setData(COVER_ROLE, result["tracks"][row].get("cover_url"))
                         item.setData(Qt.ItemDataRole.AccessibleTextRole, str(value) + " — " + ", ".join(artists))
                         item.setToolTip("<qt>" + escape(str(value)) + "<br>" + escape(", ".join(artists)) + "</qt>")
                     self.table.setItem(row, column, item)
@@ -1840,6 +1860,7 @@ class MainWindow(QMainWindow):
             self._editor_message(self._preview_error)
         self._preview_pending = False
         self._preview_concurrent = False
+        self._artwork.schedule()
         if result.get("event") == "preview" and self._tracks and self._source_kind == "playlist":
             self._request_playlist_analysis()
         # A preview needs a visible editor for review, not unattended exit.

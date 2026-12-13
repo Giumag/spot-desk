@@ -25,9 +25,11 @@ class PreviewWorkerTests(unittest.TestCase):
     def test_preview_preserves_order_and_missing_values(self, resolve):
         resolve.return_value = [
             {"url": URL, "name": "Second in album", "track_number": 2,
-             "album_artist": "Various Artists", "disc_count": 2},
+             "album_artist": "Various Artists", "disc_count": 2,
+             "cover_url": "https://i.scdn.co/image/" + "a" * 40},
             {"url": "", "name": "Unavailable"},
-            {"url": URL, "name": "First in album", "track_number": 1},
+            {"url": URL, "name": "First in album", "track_number": 1,
+             "cover_url": "https://i.scdn.co.evil.example/image/" + "a" * 40},
         ]
         status, events = self.run_worker()
         self.assertEqual(status, 0)
@@ -39,6 +41,8 @@ class PreviewWorkerTests(unittest.TestCase):
         self.assertEqual(tracks[0]["disc_count"], 2)
         self.assertIsNone(tracks[1]["album_artist"])
         self.assertIsNone(tracks[1]["disc_count"])
+        self.assertEqual(tracks[0]["cover_url"], "https://i.scdn.co/image/" + "a" * 40)
+        self.assertIsNone(tracks[1]["cover_url"])
         self.assertEqual(events[1]["unavailable_returned"], 1)
         resolve.assert_called_once_with(URL)
 
