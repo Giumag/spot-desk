@@ -1,6 +1,6 @@
 """Current/last audio operation, independent of the editable preview."""
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QPalette
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
@@ -137,6 +137,8 @@ class ActivityPanel(QWidget):
         self.track_card.hide()
         for index, title, _ in rows:
             self.tracks.addItem(self._tr("Track {index}: {title} — {state}", index=index + 1, title=title, state=self._tr("Waiting")))
+            dark = QApplication.palette().color(QPalette.ColorRole.Base).lightness() < 128
+            self.tracks.item(self.tracks.count() - 1).setForeground(QColor(stage_color("Waiting", dark)))
         if rows:
             row_height = max(24, self.tracks.sizeHintForRow(0))
             self.tracks.setFixedHeight(min(120, row_height * len(rows) + 2 * self.tracks.frameWidth() + 6))
@@ -184,6 +186,8 @@ class ActivityPanel(QWidget):
         if item.text() == label:
             return
         item.setText(label)
+        dark = QApplication.palette().color(QPalette.ColorRole.Base).lightness() < 128
+        item.setForeground(QColor(stage_color(state, dark)))
         if report:
             self._show_stage(title, state)
             # Fixed state descriptions only: no raw IPC, URLs, paths or titles.

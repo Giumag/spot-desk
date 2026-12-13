@@ -10,11 +10,12 @@ import tempfile
 from unittest.mock import patch
 
 from PySide6.QtCore import QSettings, QStandardPaths, Qt
-from PySide6.QtGui import QImage, QRawFont, QColor, QPalette
+from PySide6.QtGui import QImage, QRawFont, QColor, QPalette, QPixmap, QPainter
 from PySide6.QtWidgets import QApplication
 from PySide6.QtTest import QTest
 
 from spotdesk.appearance import configure_appearance
+from spotdesk.artwork import COVER_ROLE
 from spotdesk.download_process import DownloadProcess
 from spotdesk.local_state import LocalState
 from spotdesk.publication import Destination
@@ -119,7 +120,24 @@ def capture(app, root, output, language, size):
             shot("03-error")
             begin("track")
             finish(tracks(1))
+            # Offline thumbnail fixture: exercise the actual delegate without
+            # contacting Spotify or depending on remote image availability.
+            cover = "https://i.scdn.co/image/" + "a" * 40
+            art = QPixmap(64, 64)
+            art.fill(QColor("#245779"))
+            painter = QPainter(art)
+            painter.fillRect(6, 6, 30, 30, QColor("#e6b278"))
+            painter.fillRect(30, 30, 28, 28, QColor("#94d2c2"))
+            painter.end()
+            window._artwork.cache[cover] = art
+            window.table.item(0, 0).setData(COVER_ROLE, cover)
             shot("04-single")
+            check = window.table.item(0, SELECTION_COLUMN)
+            pos = window.table.visualItemRect(check).center()
+            QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+            assert not window._selected_rows()
+            QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+            assert window._selected_rows() == [0]
             window.deselect_all.click()
             assert window.playlist_select_all.isEnabled()
             window.playlist_select_all.click()
@@ -248,6 +266,8 @@ def capture(app, root, output, language, size):
             download.assert_called_once()
             assert window._queue.active is not None and len(window._queue.pending) == 2
             window._download.event.emit(dict(event="stage", stage="downloading"))
+            assert window.activity.track_stage.text() == window._tr("Downloading")
+            assert not window.activity.track_card.isHidden()
             assert window.activity_scroll.isAncestorOf(window.progress)
             assert window.progress.isVisible() and window.progress.maximum() == 0
             shot("12-activity-running")

@@ -204,3 +204,19 @@ authorized audio download, clean completed job workspace, no download console,
 and automatic local playlist analysis without automatic download. Report
 physical results separately from CI. Missing-runtime/UAC flow, Windows 10,
 Italian installer localization, full distribution review and macOS remain open.
+
+### Owner-local Windows convergence evidence (13 December 2026)
+
+Owner reported a successful build from `8848a1bc9c5a24689a11d2702cd22fa276691e07`:
+private installer 71,740,821 bytes, SHA256
+`4842b1563e6a3d0a7eea7ec6960916bd17b14825031a336b0c359245aa249efe`.
+Frozen worker dispatch and exact private MSVC exclusion passed in the supplied
+build log. Existing installation refusal was observed; owner reported normal
+uninstall, then successful installation and an authorized-use download trial
+(one track). Screenshot shows completed audio and existing destination conflict;
+owner reported no new residual workspace directories. No claim that all files,
+formats, playlist analysis, installer console or clean-runtime paths were tested.
+Owner reported a possible very brief console flash during link preview, a
+single-track check that could not be toggled off by clicking it, missing cover
+art, repetitive indeterminate-progress text and insufficient activity hierarchy.
+The targeted follow-up is on the UX branch; physical retest is still pending.
