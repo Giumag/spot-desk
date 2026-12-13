@@ -34,8 +34,8 @@ class DownloadProbeTests(unittest.TestCase):
         job = create_job(Destination.capture(library))
         captured = {}
         original_tempdir = tempfile.tempdir
-        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \\
-                patch("spotdesk.download_probe.tempfile.gettempdir", return_value=str(cache_root)), \\
+        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \
+                patch("spotdesk.download_probe.tempfile.gettempdir", return_value=str(cache_root)), \
                 patch.dict(os.environ, {"DENO_DIR": "previous"}):
             with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
                 with isolated_workspace(job, captured=captured):
@@ -56,7 +56,7 @@ class DownloadProbeTests(unittest.TestCase):
         managed = self.root / "managed" / "generation"
         managed.mkdir(parents=True)
         job = create_job(Destination.capture(library))
-        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \\
+        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \
                 patch("spotdesk.download_probe.tempfile.gettempdir", return_value=str(library)):
             with isolated_workspace(job):
                 cache = Path(os.environ["DENO_DIR"])
