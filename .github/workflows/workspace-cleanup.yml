@@ -9,6 +9,8 @@ on:
       - 'spotdesk/download_probe.py'
       - 'spotdesk/playlist_worker.py'
       - 'spotdesk/playlist_scope.py'
+      - 'spotdesk/dependency_runtime.py'
+      - 'tests/test_dependency_runtime.py'
       - 'tests/test_workspace_cleanup.py'
       - 'tests/test_download_probe.py'
       - 'tests/test_playlist_worker.py'
@@ -44,6 +46,8 @@ jobs:
         run: python -c "import platform; assert platform.machine().lower() == '${{ matrix.os == 'windows-2022' && 'AMD64' || 'arm64' }}'.lower()"
       - name: Check native workspace cleanup
         run: python -m unittest discover -s tests -p test_workspace_cleanup.py -v
+      - name: Check managed runtime options
+        run: python -m unittest discover -s tests -p test_dependency_runtime.py -v
       - name: Check native publication
         run: python -m unittest discover -s tests -p test_publication.py -v
       - name: Check isolated download fixtures

@@ -91,4 +91,7 @@ def downloader_options():
     return {"yt_dlp_args": shlex.join([
         "--js-runtimes", "deno:" + str(_binary(directory, "deno")),
         "--ffmpeg-location", str(directory),
+        # Each worker is isolated; avoid persistent yt-dlp cache files in
+        # the music workspace. This does not remove any existing cache.
+        "--no-cache-dir",
     ])}

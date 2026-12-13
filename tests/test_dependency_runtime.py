@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -75,6 +76,13 @@ class ManagedDependencyTests(unittest.TestCase):
                     validate_runtime("ffmpeg")
                 self.assertEqual(Path(managed_ffmpeg()).parent, directory)
                 self.assertIn(str(directory), downloader_options()["yt_dlp_args"])
+
+    def test_managed_ytdlp_disk_cache_disabled(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.dict(os.environ, {ENV: str(Path(folder).resolve())}):
+                args = shlex.split(downloader_options()["yt_dlp_args"])
+                self.assertIn("--no-cache-dir", args)
+                self.assertNotIn("--rm-cache-dir", args)
 
     def test_invalid_generation_refused(self):
         with patch.dict(os.environ, {ENV: "relative"}):

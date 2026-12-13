@@ -13,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import shlex
 import struct
 import subprocess
 import sys
@@ -24,7 +25,7 @@ import wave
 from spotdesk import download_probe
 from spotdesk.audio import BITRATES, audio_options, read_audio, source_url
 from spotdesk.duplicates import inspect_existing_audio
-from spotdesk.dependency_runtime import managed_directory, managed_ffmpeg
+from spotdesk.dependency_runtime import downloader_options, managed_directory, managed_ffmpeg
 from spotdesk.publication import Destination, cleanup_empty_workspace, publish_verified
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
@@ -92,7 +93,11 @@ def check_download(root, server, audio_format, bitrate):
         from spotdl.types.song import Song
         from spotdl.utils.config import get_temp_path
         from spotdl.utils.deno import is_deno_installed
+        from spotdl.utils.formatter import args_to_ytdlp_options
 
+        if managed_directory() is not None:
+            options = args_to_ytdlp_options(shlex.split(downloader_options()["yt_dlp_args"]), {})
+            assert options.get("cachedir") is False
         assert is_deno_installed(), "spotDL cannot locate Deno"
         assert get_temp_path().resolve().is_relative_to(Path.cwd().parent / "home")
         song = Song(
