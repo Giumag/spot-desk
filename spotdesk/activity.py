@@ -45,8 +45,9 @@ class ActivityPanel(QWidget):
         buttons.addWidget(self.log_toggle)
         buttons.addStretch(1)
         layout.addLayout(buttons)
-        for widget in (self.tracks, self.log, self.copy_log):
+        for widget in (self.tracks, self.log):
             layout.addWidget(widget)
+        layout.addWidget(self.copy_log, 0, Qt.AlignmentFlag.AlignRight)
         self.open_file = QPushButton(self._tr("Open selected audio"))
         self.open_folder = QPushButton(self._tr("Open its folder"))
         self.open_actions = QWidget(self)
@@ -54,6 +55,7 @@ class ActivityPanel(QWidget):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.addWidget(self.open_file)
         actions.addWidget(self.open_folder)
+        actions.addStretch(1)
         layout.insertWidget(3, self.open_actions)
         self.open_file.clicked.connect(lambda: self._open_selected(False))
         self.open_folder.clicked.connect(lambda: self._open_selected(True))
@@ -75,8 +77,8 @@ class ActivityPanel(QWidget):
 
     def _show_details(self, checked):
         self.details.setText(self._tr("Hide activity details" if checked else "Show activity details"))
-        for widget in (self.tracks, self.open_actions):
-            widget.setVisible(checked)
+        self.tracks.setVisible(checked)
+        self.open_actions.setVisible(checked and bool(getattr(self, "_results", {})))
 
     def _show_log(self, checked):
         self.log_toggle.setText(self._tr("Hide technical log" if checked else "Show technical log"))
@@ -97,6 +99,9 @@ class ActivityPanel(QWidget):
         self.log.clear()
         for index, title, _ in rows:
             self.tracks.addItem(self._tr("Track {index}: {title} — {state}", index=index + 1, title=title, state=self._tr("Waiting")))
+        if rows:
+            row_height = max(24, self.tracks.sizeHintForRow(0))
+            self.tracks.setFixedHeight(min(120, row_height * len(rows) + 2 * self.tracks.frameWidth() + 6))
         self.summary.setText(self._tr("Audio activity: {count} unique track(s) waiting", count=len(rows)))
         self.log.appendPlainText(self._tr("Audio operation started: {count} unique track(s).", count=len(rows)))
         self._refresh_open()
@@ -211,6 +216,7 @@ class ActivityPanel(QWidget):
         enabled = not self._running and self.tracks.currentRow() in self._results
         self.open_file.setEnabled(enabled)
         self.open_folder.setEnabled(enabled)
+        self.open_actions.setVisible(self.details.isChecked() and bool(self._results))
 
     def _open_selected(self, folder):
         if self._running:

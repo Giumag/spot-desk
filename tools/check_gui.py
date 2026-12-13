@@ -131,6 +131,7 @@ def check():
             assert window.open_button.isEnabled()
             window.activity.details.setChecked(True)
             assert window.activity.log.isHidden()
+            assert not window.activity.open_actions.isHidden()
             window.activity.log_toggle.setChecked(True)
             assert not window.activity.log.isHidden()
             window.activity.log_toggle.setChecked(False)

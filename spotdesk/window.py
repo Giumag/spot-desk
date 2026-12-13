@@ -7,11 +7,11 @@ from time import monotonic
 import unicodedata
 
 from PySide6.QtCore import Qt, QSettings, QStandardPaths, QTimer, QUrl, QSignalBlocker, QItemSelectionModel, QRectF, QPointF
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption, QPainter, QPen, QPalette, QPainterPath
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QTextOption, QPainter, QPen, QPalette, QPainterPath, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLayout,
     QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QProgressBar, QPushButton, QInputDialog,
-    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QDialog, QMenu, QPlainTextEdit, QScrollArea, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionComboBox, QStyleOptionButton, QStyleOptionViewItem, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from spotdesk.activity import ActivityPanel
@@ -82,6 +82,45 @@ def application_icon():
 SELECTION_COLUMN = 6
 
 
+def _draw_check(painter, box, checked, accent, border, mark, base):
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(accent if checked else border, 1.2))
+    painter.setBrush(accent if checked else base)
+    painter.drawRoundedRect(box, 2.5, 2.5)
+    if checked:
+        tick = QPainterPath(QPointF(box.left() + 3, box.top() + 7))
+        tick.lineTo(box.left() + 6, box.top() + 10)
+        tick.lineTo(box.left() + 11, box.top() + 4)
+        pen = QPen(mark, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.drawPath(tick)
+    painter.restore()
+
+
+class RoundedCheckBox(QCheckBox):
+    """Use the same indicator as the track selection, keeping Qt input handling."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if sys.platform != "win32":
+            return
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        rect = self.style().subElementRect(QStyle.SubElement.SE_CheckBoxIndicator, option, self)
+        group = QPalette.ColorGroup.Active if self.isEnabled() else QPalette.ColorGroup.Disabled
+        palette = QApplication.palette()
+        role = QPalette.ColorRole
+        painter = QPainter(self)
+        # Clear the native indicator before drawing; the label and focus remain native.
+        painter.fillRect(rect, palette.color(role.Window))
+        box = QRectF(rect.center().x() - 7, rect.center().y() - 7, 14, 14)
+        _draw_check(painter, box, self.isChecked(), palette.color(group, role.Highlight),
+                    palette.color(group, role.PlaceholderText), palette.color(group, role.HighlightedText),
+                    palette.color(group, role.Base))
+        painter.end()
+
+
 class SelectionCheckDelegate(QStyledItemDelegate):
     """The checkmark mirrors the row selection; it must not toggle independently."""
 
@@ -105,19 +144,7 @@ class SelectionCheckDelegate(QStyledItemDelegate):
         border = palette.color(group, role.Text)
         mark = QApplication.palette().color(group, role.HighlightedText)
         box = QRectF(view.rect.center().x() - 7, view.rect.center().y() - 7, 14, 14)
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(accent if checked else border, 1.2))
-        painter.setBrush(accent if checked else palette.color(group, role.Base))
-        painter.drawRoundedRect(box, 2.5, 2.5)
-        if checked:
-            tick = QPainterPath(QPointF(box.left() + 3, box.top() + 7))
-            tick.lineTo(box.left() + 6, box.top() + 10)
-            tick.lineTo(box.left() + 11, box.top() + 4)
-            pen = QPen(mark, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-            painter.setPen(pen)
-            painter.drawPath(tick)
-        painter.restore()
+        _draw_check(painter, box, checked, accent, border, mark, palette.color(group, role.Base))
 
     def editorEvent(self, event, model, option, index):
         # The table's MultiSelection mode handles mouse and keyboard toggling.
@@ -195,6 +222,35 @@ class TrackTitleDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class TrackStateDelegate(QStyledItemDelegate):
+    """Keep state text readable in both selected and unselected rows."""
+
+    def paint(self, painter, option, index):
+        state = index.data(Qt.ItemDataRole.UserRole)
+        if state not in ("existing", "missing", "conflict"):
+            super().paint(painter, option, index)
+            return
+        view = QStyleOptionViewItem(option)
+        self.initStyleOption(view, index)
+        label = view.text
+        view.text = ""
+        style = view.widget.style() if view.widget else QApplication.style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, view, painter, view.widget)
+        palette = QApplication.palette()
+        dark = palette.color(QPalette.ColorRole.Base).lightness() < 128
+        colors = {"existing": "#78d8ac" if dark else "#196b43",
+                  "missing": "#a7c7ff" if dark else "#2855bd",
+                  "conflict": "#ffb4ab" if dark else "#a12419"}
+        painter.save()
+        painter.setFont(view.font)
+        painter.setPen(QColor(colors[state]) if view.state & QStyle.StateFlag.State_Enabled
+                       else palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
+        rect = view.rect.adjusted(6, 0, -4, 0)
+        painter.drawText(rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                         painter.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, max(0, rect.width())))
+        painter.restore()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, local_state=None, *, language="en"):
         super().__init__()
@@ -257,6 +313,8 @@ class MainWindow(QMainWindow):
         self._playlist_counts = (0, 0)
         self._playlist_eta = None
         self._activity_started = None
+        self._elapsed_for_audio = False
+        self._preview_error = ""
         self._unavailable_returned = 0
         self._preview_pending = False
         self._preview_concurrent = False
@@ -364,6 +422,7 @@ class MainWindow(QMainWindow):
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([self._tr("Title / Artist"), self._tr("Artists"), self._tr("Album"), self._tr("Duration"), self._tr("Status"), self._tr("Destination"), ""])
         self.table.setItemDelegateForColumn(0, TrackTitleDelegate(self.table))
+        self.table.setItemDelegateForColumn(4, TrackStateDelegate(self.table))
         self.table.setColumnHidden(1, True)
         self.table.setItemDelegateForColumn(SELECTION_COLUMN, SelectionCheckDelegate(self.table))
         self.table.horizontalHeaderItem(SELECTION_COLUMN).setToolTip(self._tr("Selected for download"))
@@ -393,10 +452,23 @@ class MainWindow(QMainWindow):
         self.table.setMinimumHeight(80)
         self.table.setAlternatingRowColors(True)
         self.preview_stack = QStackedWidget()
-        self.empty_preview = QLabel(self._tr("Paste a Spotify link and click Load link to see tracks."))
+        self.empty_preview = QWidget()
         self.empty_preview.setObjectName("emptyPreview")
-        self.empty_preview.setWordWrap(True)
-        self.empty_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout = QVBoxLayout(self.empty_preview)
+        empty_layout.setContentsMargins(24, 16, 24, 16)
+        empty_layout.setSpacing(6)
+        self.empty_heading = QLabel()
+        self.empty_heading.setProperty("visualRole", "section")
+        self.empty_message = QLabel()
+        self.empty_message.setProperty("visualRole", "muted")
+        for label in (self.empty_heading, self.empty_message):
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(self.empty_heading)
+        empty_layout.addWidget(self.empty_message)
+        empty_layout.addStretch(1)
         self.preview_stack.addWidget(self.empty_preview)
         self.preview_stack.addWidget(self.table)
 
@@ -419,6 +491,7 @@ class MainWindow(QMainWindow):
         playlist_actions = QHBoxLayout(self.playlist_actions)
         playlist_actions.setContentsMargins(0, 0, 0, 0)
         self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
+        self.playlist_plan_button.setToolTip(self._tr("Check existing files, missing tracks and conflicts before updating."))
         self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
         for button in (self.playlist_plan_button, self.playlist_export_button):
             playlist_actions.addWidget(button)
@@ -473,11 +546,11 @@ class MainWindow(QMainWindow):
         self.preset.addItem(self._tr(PRESETS["auto"]), "auto")
         self.preset.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.preset.setMinimumContentsLength(12)
-        self.show_paths = QCheckBox(self._tr("Show file paths in list"))
+        self.show_paths = RoundedCheckBox(self._tr("Show file paths in list"))
         options_layout.addWidget(self.show_paths)
         self.show_paths.toggled.connect(self._update_path_column)
         self._update_path_column()
-        self.advanced_toggle = QCheckBox(self._tr("Advanced naming options"))
+        self.advanced_toggle = RoundedCheckBox(self._tr("Advanced naming options"))
         options_layout.addWidget(self.advanced_toggle)
         self.advanced_options = QWidget()
         advanced = QVBoxLayout(self.advanced_options)
@@ -502,8 +575,8 @@ class MainWindow(QMainWindow):
         label.setBuddy(self.numbering)
         naming_form.addRow(label, self.numbering)
         advanced.addLayout(naming_form)
-        self.all_artists = QCheckBox(self._tr("Use all track artists in names"))
-        self.split_compilations = QCheckBox(self._tr("Group by track artist instead of album artist"))
+        self.all_artists = RoundedCheckBox(self._tr("Use all track artists in names"))
+        self.split_compilations = RoundedCheckBox(self._tr("Group by track artist instead of album artist"))
         advanced.addWidget(self.all_artists)
         advanced.addWidget(self.split_compilations)
         self.advanced_options.hide()
@@ -604,11 +677,15 @@ class MainWindow(QMainWindow):
         self.progress.setMaximumHeight(max(18, self.progress.fontMetrics().height() + 6))
         self.progress.hide()
         operation_layout.addWidget(self.progress)
+        self.busy_note = QLabel(self._tr("Working · progress not measurable"))
+        self.busy_note.setProperty("visualRole", "muted")
+        self.busy_note.setWordWrap(True)
+        self.busy_note.hide()
+        operation_layout.addWidget(self.busy_note)
         self.elapsed = QLabel()
         self.elapsed.setAccessibleName(self._tr("Elapsed time"))
         self.elapsed.setProperty("visualRole", "muted")
         self.elapsed.hide()
-        operation_layout.addWidget(self.elapsed)
         outer.addWidget(self.operation_controls)
         self._outer_layout = outer
         self.tabs.currentChanged.connect(self._download_tab_changed)
@@ -623,6 +700,7 @@ class MainWindow(QMainWindow):
         queue_group, queue_layout = self._section_card("Queue")
         queue_row = QHBoxLayout()
         self.queue_start_button = QPushButton(self._tr("Start / resume queue"))
+        self.queue_start_button.setProperty("primary", True)
         self.queue_clear_button = QPushButton(self._tr("Clear waiting jobs"))
         self.queue_retry_button = QPushButton(self._tr("Retry failed track…"))
         self.playlist_retry_button = QPushButton(self._tr("Retry failed playlist track…"))
@@ -712,8 +790,9 @@ class MainWindow(QMainWindow):
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         outer.addWidget(self.status)
         footer = QHBoxLayout()
-        footer.addWidget(self.cancel_button)
+        footer.addWidget(self.elapsed, 1)
         footer.addStretch(1)
+        footer.addWidget(self.cancel_button)
         footer.addWidget(self.open_button)
         operation_layout.addLayout(footer)
         self.link.textChanged.connect(self._link_changed)
@@ -740,7 +819,8 @@ class MainWindow(QMainWindow):
         self.verify_button.clicked.connect(self._start_verification)
         self.playlist_plan_button.clicked.connect(self._start_playlist_plan)
         self.playlist_export_button.clicked.connect(self._start_playlist_export)
-        self.playlist_select_all.clicked.connect(self.table.selectAll)
+        self.playlist_select_all.clicked.connect(
+            lambda: self.table.selectRow(0) if len(self._tracks) == 1 else self.table.selectAll())
         self.deselect_all.clicked.connect(self.table.clearSelection)
         self.cancel_button.clicked.connect(self._cancel)
         self.open_button.clicked.connect(self._open_result)
@@ -799,7 +879,7 @@ class MainWindow(QMainWindow):
         # Move the existing widgets rather than maintaining a second set of
         # progress values or cancellation controls.
         if index == 1:
-            self._activity_operation_layout.addWidget(self.operation_controls)
+            self._activity_operation_layout.insertWidget(2, self.operation_controls)
         else:
             self._outer_layout.insertWidget(self._outer_layout.indexOf(self.status), self.operation_controls)
         self._sync_elapsed_visibility()
@@ -808,7 +888,10 @@ class MainWindow(QMainWindow):
         # The previous operation's elapsed time belongs to Activity, not
         # the editor. Keep actual progress visible while work is running.
         self.elapsed.setVisible(bool(self.elapsed.text()) and (
-            self._mode is not None or self.tabs.currentWidget() is self.activity_scroll))
+            self._mode is not None or (self._elapsed_for_audio and self.tabs.currentWidget() is self.activity_scroll)))
+        busy = self._mode is not None and self.progress.maximum() == 0
+        self.busy_note.setVisible(busy)
+        self.progress.setTextVisible(not busy)
         self.operation_controls.setVisible(any(not widget.isHidden() for widget in (
             self.progress, self.elapsed, self.cancel_button, self.open_button)))
 
@@ -1091,6 +1174,14 @@ class MainWindow(QMainWindow):
         self.preview_cancel.setEnabled(self._preview_pending and not self._closing)
         self.table.setEnabled(editing)
         self.preview_stack.setCurrentWidget(self.table if self._tracks else self.empty_preview)
+        if self._preview_pending:
+            heading, message = self._tr("Loading tracks…"), self._tr("Retrieving Spotify metadata. No audio is being downloaded.")
+        elif self._preview_error:
+            heading, message = self._tr("No tracks loaded"), self._preview_error
+        else:
+            heading, message = self._tr("Your tracks will appear here"), self._tr("Paste a public Spotify link above, then press Enter or Load link.")
+        self.empty_heading.setText(heading)
+        self.empty_message.setText(message)
         self.empty_activity.setVisible(self.activity.isHidden())
         self.destination.setEnabled(editing)
         self.browse.setEnabled(editing)
@@ -1106,7 +1197,7 @@ class MainWindow(QMainWindow):
         self.preset.setToolTip(self.preset.currentText())
         # Multiple ordinary tracks have a one-line summary; full paths remain
         # available per row. Keep two lines for single-track and playlist details.
-        self._set_path_preview_height(1 if group and len(selected) > 1 else 2)
+        self._set_path_preview_height(1 if not selected or group and len(selected) > 1 else 2)
         has_tracks = bool(self._tracks) if playlist else bool(selected)
         self.options_toggle.setEnabled(editing)
         self.personal_presets_button.setEnabled(editing)
@@ -1121,10 +1212,10 @@ class MainWindow(QMainWindow):
         self.playlist_note.setVisible(playlist)
         self.playlist_plan_button.setVisible(playlist)
         self.playlist_export_button.setVisible(playlist)
-        self.playlist_select_all.setVisible(playlist or group)
+        self.playlist_select_all.setVisible(bool(self._tracks))
         self.playlist_plan_button.setEnabled(idle and playlist and has_tracks and not self._queue_blocked
                                              and not needs_creation)
-        self.playlist_select_all.setEnabled(editing and (playlist or group) and bool(self._tracks))
+        self.playlist_select_all.setEnabled(editing and bool(self._tracks) and len(selected) < len(self._tracks))
         self.deselect_all.setVisible(bool(self._tracks))
         self.deselect_all.setEnabled(editing and bool(selected))
         self.download_button.setText(
@@ -1182,6 +1273,8 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(self._mode is not None)
         if self._mode is not None and self._activity_started is None:
             self._activity_started = monotonic()
+            self._elapsed_for_audio = (self._mode in ("download", "verify")
+                                       or self._mode == "playlist" and self._playlist_operation == "update")
             if self._mode == "playlist" and self._playlist_operation == "update":
                 self.progress.setRange(0, self._playlist_total)
                 self.progress.setFormat(self._tr("%v / %m unique tracks processed"))
@@ -1493,6 +1586,7 @@ class MainWindow(QMainWindow):
                 for row, plan in zip(rows, plans):
                     status = QTableWidgetItem(self._tr("Conflict" if plan.conflict else "Ready"))
                     if plan.conflict:
+                        status.setData(Qt.ItemDataRole.UserRole, "conflict")
                         status.setToolTip(self._tr(CONFLICTS.get(plan.conflict, "Destination unavailable.")))
                     self.table.setItem(row, 4, status)
                     item = QTableWidgetItem(str(plan.relative))
@@ -1556,6 +1650,7 @@ class MainWindow(QMainWindow):
         self.imported_links.setCurrentIndex(self.imported_links.findData(self.link.text()))
         self.editor_status.clear()
         self.editor_status.hide()
+        self._preview_error = ""
         self._tracks = []
         self._clear_playlist_plan()
         self._unavailable_returned = 0
@@ -1654,7 +1749,9 @@ class MainWindow(QMainWindow):
         try:
             url = normalize_spotify_link(self.link.text())
         except ValueError:
-            self._editor_message(self._tr(ERRORS["invalid_link"]))
+            self._preview_error = self._tr(ERRORS["invalid_link"])
+            self._editor_message(self._preview_error)
+            self._refresh()
             return
         self._set_presets(url.split("/")[3])
         self._preview_concurrent = self._mode is not None
@@ -1670,6 +1767,7 @@ class MainWindow(QMainWindow):
             return
         if result.get("event") == "preview" and not self._closing:
             self._tracks = result["tracks"]
+            self._preview_error = "" if self._tracks else self._tr(ERRORS["no_tracks"])
             self.table.setRowCount(len(self._tracks))
             for row, track in enumerate(self._tracks):
                 artists = track.get("artists") or []
@@ -1704,8 +1802,9 @@ class MainWindow(QMainWindow):
             )
         else:
             code = result.get("code", "unknown")
-            self._editor_message(self._tr("Preview cancelled.") if self._closing or result.get("event") == "cancelled"
-                                 else self._tr(ERRORS[code]) if code in ERRORS else self._tr("Preview failed ({code}).", code=code))
+            self._preview_error = (self._tr("Preview cancelled.") if self._closing or result.get("event") == "cancelled"
+                                   else self._tr(ERRORS[code]) if code in ERRORS else self._tr("Preview failed ({code}).", code=code))
+            self._editor_message(self._preview_error)
         self._preview_pending = False
         self._preview_concurrent = False
         # A preview needs a visible editor for review, not unattended exit.
@@ -2034,6 +2133,7 @@ class MainWindow(QMainWindow):
                 self._playlist_entries[index] = entry
                 label = {"existing": self._tr("Verified"), "missing": self._tr("Missing"), "conflict": self._tr("Conflict")}[entry["state"]]
                 status = QTableWidgetItem(label)
+                status.setData(Qt.ItemDataRole.UserRole, entry["state"])
                 if entry["conflict"]:
                     status.setToolTip(self._tr(CONFLICTS.get(entry["conflict"],
                         "Existing audio could not be verified." if entry["conflict"] == "previous_unverified"

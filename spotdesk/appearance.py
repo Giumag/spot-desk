@@ -80,7 +80,7 @@ QTableWidget, QListWidget, QPlainTextEdit {
     alternate-background-color: palette(alternate-base);
     selection-background-color: palette(midlight); selection-color: palette(text);
 }
-QTableWidget { selection-background-color: palette(alternate-base); }
+QTableWidget { selection-background-color: palette(midlight); }
 QTableWidget::item { padding: 3px; border: none; }
 QTableWidget::item:focus { border-bottom: 1px solid palette(highlight); }
 QHeaderView { background: palette(base); }
@@ -111,9 +111,15 @@ QListWidget::item { padding: 5px 8px; }
 QWidget#downloadSettings, QWidget#sectionCard {
     border: 1px solid palette(mid); border-radius: 12px; background: palette(base);
 }
-QLabel#emptyPreview {
+QWidget#emptyPreview {
     background: palette(base); border: 1px solid palette(mid); border-radius: 12px;
-    color: palette(placeholder-text); padding: 12px;
+}
+QCheckBox { spacing: 8px; padding: 3px 0; }
+QCheckBox::indicator { width: 16px; height: 16px; }
+QComboBox QAbstractItemView::item { min-height: 23px; padding: 3px 8px; }
+QComboBox QAbstractItemView::item:selected {
+    background: palette(highlight); color: palette(highlighted-text);
+    border-radius: 5px;
 }
 """
 
@@ -133,7 +139,7 @@ def configure_appearance(app):
             role.Window: "#111318" if dark else "#f5f6fa",
             role.WindowText: "#f2f4f8" if dark else "#20242c",
             role.Base: "#1b1e25" if dark else "#ffffff",
-            role.AlternateBase: "#262a33" if dark else "#eef0f5",
+            role.AlternateBase: "#20242c" if dark else "#f5f7fa",
             role.Text: "#f2f4f8" if dark else "#20242c",
             role.Button: "#262a33" if dark else "#ffffff",
             role.ButtonText: "#f2f4f8" if dark else "#20242c",
@@ -147,7 +153,7 @@ def configure_appearance(app):
             role.PlaceholderText: "#a7b0bf" if dark else "#596575",
             role.BrightText: "#ffb4ab" if dark else "#b42318",
             role.Light: "#505760" if dark else "#ffffff",
-            role.Midlight: "#303641" if dark else "#e2e8f4",
+            role.Midlight: "#27374e" if dark else "#e5edfc",
             role.Mid: "#3b414d" if dark else "#dce0e8",
             role.Dark: "#16191d" if dark else "#a5aeba",
             role.Shadow: "#101215" if dark else "#626d7a",

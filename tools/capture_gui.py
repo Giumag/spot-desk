@@ -106,13 +106,22 @@ def capture(app, root, output, language, size):
             assert not window.download_button.isEnabled()
             shot("01-empty")
             begin("track")
+            assert window.empty_heading.text() == window._tr("Loading tracks…")
+            assert window.busy_note.isVisible()
             shot("02-loading")
             window._preview.finished.emit(dict(event="error", code="metadata_failed"))
             assert not window._preview_pending
+            assert window.empty_heading.text() == window._tr("No tracks loaded")
+            assert window.empty_message.text() == window.status.text()
+            assert window.busy_note.isHidden()
             shot("03-error")
             begin("track")
             finish(tracks(1))
             shot("04-single")
+            window.deselect_all.click()
+            assert window.playlist_select_all.isEnabled()
+            window.playlist_select_all.click()
+            assert window._selected_rows() == [0]
             begin("album")
             finish(tracks(24))
             assert len(window.table.selectionModel().selectedRows()) == 24
@@ -225,6 +234,7 @@ def capture(app, root, output, language, size):
             window.enqueue_button.click()
             assert len(window._queue.pending) == 3
             window.tabs.setCurrentWidget(window.activity_scroll)
+            assert window.elapsed.isHidden()  # A metadata preview is not an audio operation.
             shot("11-queue")
             assert window.queue_start_button.isEnabled()
             window.queue_start_button.click()
@@ -239,6 +249,8 @@ def capture(app, root, output, language, size):
             shot("12b-download-while-running")
             window.tabs.setCurrentWidget(window.activity_scroll)
             window.activity.details.setChecked(True)
+            assert window.activity.tracks.height() < 80
+            assert window.activity.open_actions.isHidden()
             shot("13-activity-details")
             assert window.activity.log.isHidden()
             window.activity.log_toggle.setChecked(True)
