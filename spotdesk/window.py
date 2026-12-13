@@ -308,6 +308,11 @@ class MainWindow(QMainWindow):
         self._playlist_payload = None
         self._playlist_entries = []
         self._playlist_scope = None
+        self._playlist_analysis_pending = False
+        self._playlist_analysis_timer = QTimer(self)
+        self._playlist_analysis_timer.setSingleShot(True)
+        self._playlist_analysis_timer.setInterval(350)
+        self._playlist_analysis_timer.timeout.connect(self._run_pending_playlist_analysis)
         self._playlist_invalid = False
         self._playlist_operation = None
         self._playlist_total = None
@@ -491,7 +496,7 @@ class MainWindow(QMainWindow):
         self.playlist_actions = QWidget()
         playlist_actions = QHBoxLayout(self.playlist_actions)
         playlist_actions.setContentsMargins(0, 0, 0, 0)
-        self.playlist_plan_button = QPushButton(self._tr("Analyze playlist"))
+        self.playlist_plan_button = QPushButton(self._tr("Refresh analysis"))
         self.playlist_plan_button.setToolTip(self._tr("Check existing files, missing tracks and conflicts before updating."))
         self.playlist_export_button = QPushButton(self._tr("Export M3U8"))
         for button in (self.playlist_plan_button, self.playlist_export_button):
@@ -1238,7 +1243,8 @@ class MainWindow(QMainWindow):
                 and all(entry["state"] == "existing" for entry in self._playlist_entries)))
             if editing and not planned:
                 self._set_path_preview(self._tr("Create the default destination folder or choose an existing one."
-                    if needs_creation else "Analyze playlist to see verified files, missing tracks and conflicts."))
+                    if needs_creation else "Playlist analysis pending…" if self._playlist_analysis_pending
+                    else "Refresh analysis to check verified files, missing tracks and conflicts."))
         else:
             planned = self._selection_plan() if editing else None
             ready = planned is not None and all(not plan.conflict for plan in planned[2])
@@ -1256,7 +1262,7 @@ class MainWindow(QMainWindow):
         self.verify_button.setEnabled(idle and can_verify and not self._queue_blocked)
         can_confirm = editing and ready and not self._queue_blocked
         self.download_button.setEnabled(idle and can_confirm and not self._queue.pending)
-        # A playlist requires separate protected analysis; other selections use read-only planning.
+        # A playlist requires a confirmed protected analysis before mutation.
         self.enqueue_button.setEnabled(can_confirm and (idle or not playlist))
         self.queue_start_button.setEnabled(idle and bool(self._queue.pending)
                                            and not self._queue_blocked)
@@ -1639,15 +1645,38 @@ class MainWindow(QMainWindow):
             for column in (4, 5):
                 self.table.takeItem(row, column)
 
+    def _request_playlist_analysis(self):
+        """Coalesce editor changes without competing with confirmed work."""
+        self._playlist_analysis_pending = bool(self._source_kind == "playlist" and self._tracks)
+        self._playlist_analysis_timer.stop()
+        self._arm_playlist_analysis()
+
+    def _can_analyze_playlist(self):
+        return (self._playlist_analysis_pending and self._mode is None and not self._preview_pending
+                and not self._closing and not self._background and not self._queue_blocked
+                and not (self._queue.pending and not self._queue.paused)
+                and not self._default_needs_creation())
+
+    def _arm_playlist_analysis(self):
+        if self._can_analyze_playlist():
+            self._playlist_analysis_timer.start()
+
+    def _run_pending_playlist_analysis(self):
+        if self._can_analyze_playlist():
+            self._start_playlist_plan()
+
     def _settings_changed(self):
         if self._source_kind == "playlist" and self._editor_ready():
             self._clear_playlist_plan()
+            self._request_playlist_analysis()
         self._refresh()
 
     def _selection_changed(self):
         self._refresh()
 
     def _link_changed(self):
+        self._playlist_analysis_pending = False
+        self._playlist_analysis_timer.stop()
         self.imported_links.setCurrentIndex(self.imported_links.findData(self.link.text()))
         self.editor_status.clear()
         self.editor_status.hide()
@@ -1808,6 +1837,8 @@ class MainWindow(QMainWindow):
             self._editor_message(self._preview_error)
         self._preview_pending = False
         self._preview_concurrent = False
+        if result.get("event") == "preview" and self._tracks and self._source_kind == "playlist":
+            self._request_playlist_analysis()
         # A preview needs a visible editor for review, not unattended exit.
         self._restore_from_tray()
         if self._mode in (None, "preview"):
@@ -2018,6 +2049,8 @@ class MainWindow(QMainWindow):
         if (self._mode is not None or self._preview_pending or self._closing or self._queue_blocked
                 or not self._tracks or self._source_kind != "playlist"):
             return
+        self._playlist_analysis_pending = False
+        self._playlist_analysis_timer.stop()
         if sys.platform not in ("win32", "darwin"):
             self.status.setText(self._tr("Playlist operations require a supported development target."))
             return
@@ -2049,6 +2082,7 @@ class MainWindow(QMainWindow):
         self._clear_playlist_plan()
         self._playlist_payload = payload
         self._playlist_entries = [None] * len(self._tracks)
+        self._set_path_preview(self._tr("Analyzing local playlist files…"))
         self._run_playlist(payload)
 
     def _start_playlist_update(self):
@@ -2092,7 +2126,8 @@ class MainWindow(QMainWindow):
         self._playlist_invalid = False
         self._cancel_requested = False
         self._job = None
-        self._result = None
+        if self._playlist_operation != "plan":
+            self._result = None
         self._download = DownloadProcess(self)
         self._download.event.connect(self._playlist_event)
         self._download.finished.connect(self._playlist_finished)
@@ -2265,6 +2300,8 @@ class MainWindow(QMainWindow):
             self._finish_activity(outcome, failed_index=result.get("failed_index")
                                  if self._playlist_retry is not None else None)
         self._finish_queued(outcome, result)
+        if operation == "update" and outcome == "completed":
+            self._request_playlist_analysis()
         self._idle()
 
     def _show_terminal(self, result):
@@ -2288,6 +2325,8 @@ class MainWindow(QMainWindow):
                 self._restore_from_tray()
             else:
                 self._notify_and_exit()
+        else:
+            self._arm_playlist_analysis()
 
     def _cancel(self):
         if self._queue.active is not None or self._queue.pending:
@@ -2357,6 +2396,7 @@ class MainWindow(QMainWindow):
             self.showNormal()
         self.raise_()
         self.activateWindow()
+        self._arm_playlist_analysis()
 
     def _check_tray(self):
         if self._background and not QSystemTrayIcon.isSystemTrayAvailable():
@@ -2402,6 +2442,8 @@ class MainWindow(QMainWindow):
                 return
             self._queue.pause()
             self._queue.discard_pending()
+            self._playlist_analysis_pending = False
+            self._playlist_analysis_timer.stop()
             self._stop_background()
             event.accept()
             return

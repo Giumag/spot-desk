@@ -272,8 +272,10 @@ def check():
         window.filename.setCurrentIndex(window.filename.findData("number-title"))
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start_playlist") as start:
-            window.playlist_plan_button.click()
+            assert window._playlist_analysis_pending and window._playlist_analysis_timer.isActive()
+            window._run_pending_playlist_analysis()
             assert window._mode == "playlist"
+            assert not window._playlist_analysis_pending and not window._playlist_analysis_timer.isActive()
             payload = start.call_args.args[0]
             assert payload["operation"] == "plan"
             assert payload["layout"]["numbering"] == "playlist"
@@ -360,7 +362,8 @@ def check():
             window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
             assert not window.download_button.isEnabled()
             assert window._playlist_payload is None
-            window.playlist_plan_button.click()
+            assert window._playlist_analysis_pending and window._playlist_analysis_timer.isActive()
+            window._run_pending_playlist_analysis()
             assert start.call_args.args[0]["layout"]["audio_format"] == "flac"
             assert start.call_args.args[0]["bitrate"] == "disable"
             window._download.event.emit({"event": "playlist_scope", "folder": folder, "identity": None})
@@ -372,6 +375,7 @@ def check():
             window.audio_format.setCurrentIndex(window.audio_format.findData("mp3"))
             assert window._playlist_payload is None
         window.link.setText(url)
+        assert not window._playlist_analysis_pending and not window._playlist_analysis_timer.isActive()
         assert window.numbering.findData("playlist") == -1
         assert window.numbering.currentData() == "auto"
     # Queue confirmations must survive a different preview and format.
@@ -706,6 +710,7 @@ def check_imported_links(app, url):
             {"url": url, "title": "Playlist entry", "list_name": "Imported playlist"}
         ], "unavailable_returned": 0})
         assert window._source_kind == "playlist" and window._playlist_payload is None
+        assert window._playlist_analysis_pending and not window._playlist_analysis_timer.isActive()
         assert not window.enqueue_button.isEnabled()
         window.imported_links.activated.emit(1)
         assert window.link.text() == album and not window._tracks

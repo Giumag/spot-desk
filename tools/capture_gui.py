@@ -205,11 +205,12 @@ def capture(app, root, output, language, size):
             items = tracks(6)
             finish(items)
             assert not window.download_button.isEnabled()
+            assert window._playlist_analysis_pending
+            window._run_pending_playlist_analysis()
             shot("08-playlist-before-plan")
             # These are synthetic plan events, not claims about real media.
             folder = destination / "SpotDesk-fixture"
             folder.mkdir()
-            window.playlist_plan_button.click()
             assert playlist.call_args.args[0]["operation"] == "plan"
             controller = window._download
             controller.event.emit(dict(event="playlist_scope", folder=folder.name,

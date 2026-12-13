@@ -55,8 +55,25 @@ def check(root, source):
             window._preview.finished.emit(dict(event="preview", tracks=tracks, unavailable_returned=0))
 
     def action(button, expected, *, event="playlist_done"):
-        assert button.isEnabled(), (button.text(), window.status.text())
-        button.click()
+        if button is None:
+            # Await the real coalescing timer, not a click on the refresh action.
+            assert window._playlist_analysis_pending and window._playlist_analysis_timer.isActive()
+            loop = QEventLoop()
+            poll = QTimer()
+            poll.setInterval(10)
+            poll.timeout.connect(lambda: loop.quit() if window._mode == "playlist" else None)
+            deadline = QTimer()
+            deadline.setSingleShot(True)
+            deadline.timeout.connect(loop.quit)
+            poll.start()
+            deadline.start(5000)
+            loop.exec()
+            poll.stop()
+            deadline.stop()
+            assert window._mode == "playlist" and window._playlist_operation == "plan"
+        else:
+            assert button.isEnabled(), (button.text(), window.status.text())
+            button.click()
         controller = window._download
         assert controller is not None, window.status.text()
         loop = QEventLoop()
@@ -82,7 +99,7 @@ def check(root, source):
         with patch("spotdesk.window.DownloadProcess", FixtureProcess):
             a, b = track("A", 1), track("B", 2)
             preview([a, b, track("A", 3)])
-            action(window.playlist_plan_button, "plan")
+            action(None, "plan")
             assert [e["state"] for e in window._playlist_entries] == ["missing"] * 3
             assert not list(destination.iterdir())
             a_path = destination / window._playlist_entries[0]["relative"]
@@ -93,7 +110,7 @@ def check(root, source):
             assert result["completed"] == 1 and result["skipped"] == 0
             assert a_path.is_file() and not b_path.exists()
             original = a_path.read_bytes()
-            action(window.playlist_plan_button, "plan")
+            action(None, "plan")
             assert [e["state"] for e in window._playlist_entries] == ["existing", "missing", "existing"]
             window.table.selectAll()
             result = action(window.download_button, "update")
@@ -119,7 +136,7 @@ def check(root, source):
             window.audio_format.setCurrentIndex(window.audio_format.findData("flac"))
             assert not window.download_button.isEnabled()
             assert not window.playlist_export_button.isEnabled()
-            action(window.playlist_plan_button, "plan")
+            action(None, "plan")
             assert [e["state"] for e in window._playlist_entries] == ["missing"] * 3
             flac_path = destination / window._playlist_entries[0]["relative"]
             assert flac_path.suffix == ".flac" and flac_path.parent != b_path.parent
