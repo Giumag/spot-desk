@@ -41,10 +41,10 @@ jobs:
         with:
           python-version: '3.13.17'
           architecture: x64
-      - name: Installer and staging unit tests
-        run: |
-          python -m unittest discover -s tests -p test_windows_installer.py -v
-          python -m unittest discover -s tests -p test_windows_runtime_stage.py -v
+      - name: Installer unit tests
+        run: python -m unittest discover -s tests -p test_windows_installer.py -v
+      - name: Runtime staging unit tests
+        run: python -m unittest discover -s tests -p test_windows_runtime_stage.py -v
       - name: Install exact build inputs
         run: >-
           python -m pip install --index-url https://pypi.org/simple --only-binary=:all:

@@ -6,7 +6,7 @@ from tools.build_windows_installer import (
     FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK, marker_bytes, ownership_check,
     SHELL_PATH_CHECK, SHELL_FRESH_CHECK, SHELL_RECORD_LINK, SHELL_LINK_CHECK,
     SHELL_REMOVE_REGISTRY, shell_register, shell_registry_check,
-    ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH,
+    ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DIRECTORY_CHECK, VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH,
     VENDOR_URL, VENDOR_SHA256, VENDOR_SIZE, VENDOR_VERSION,
 )
 
@@ -105,6 +105,7 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertLess(script.index("IfSilent runtime_abort"), script.index(ps_command(VENDOR_DOWNLOAD)))
         self.assertLess(script.index(ps_command(VENDOR_DOWNLOAD)), script.index(ps_command(VENDOR_LAUNCH)))
         self.assertLess(script.index(ps_command(VENDOR_ALLOWED)), script.index(ps_command(VENDOR_DOWNLOAD)))
+        self.assertLess(script.index(ps_command(VENDOR_DIRECTORY_CHECK)), script.index(ps_command(VENDOR_DOWNLOAD)))
         self.assertLess(script.index("Call EnsureRuntime"), script.index('SetOutPath "$INSTDIR"'))
         self.assertIn("StrCmp $0 3010 runtime_restart", script)
         self.assertIn("Function .onInstSuccess", script)
@@ -112,7 +113,8 @@ class WindowsInstallerTests(unittest.TestCase):
 
     def test_static_command_bounds(self):
         for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK,
-                     ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH):
+                     ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DIRECTORY_CHECK,
+                     VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH):
             command = ps_command(code)
             self.assertLess(len(command), 1024)
             self.assertIn("Sysnative", command)

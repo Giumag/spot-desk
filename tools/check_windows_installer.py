@@ -7,7 +7,7 @@ import tempfile
 import time
 
 from tools.build_windows_installer import (
-    compile_candidate, imports, marker_bytes, VENDOR_DOWNLOAD, VENDOR_VERIFY,
+    compile_candidate, imports, marker_bytes, VENDOR_DIRECTORY_CHECK, VENDOR_DOWNLOAD, VENDOR_VERIFY,
     VENDOR_SHA256, VENDOR_SIZE,
 )
 from tools.stage_windows_runtime import EXCLUDED, inventory
@@ -63,11 +63,13 @@ def main():
             return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
                                    "-Command", command], cwd=vendor, check=check, timeout=120)
 
+        vendor_command(VENDOR_DIRECTORY_CHECK)
         vendor_command(VENDOR_DOWNLOAD)
         package = vendor / "VC_redist.x64.exe"
         assert package.stat().st_size == VENDOR_SIZE
         assert hashlib.sha256(package.read_bytes()).hexdigest() == VENDOR_SHA256
         vendor_command(VENDOR_VERIFY)
+        assert vendor_command(VENDOR_DIRECTORY_CHECK, check=False).returncode != 0
         assert vendor_command(VENDOR_DOWNLOAD, check=False).returncode != 0
         assert hashlib.sha256(package.read_bytes()).hexdigest() == VENDOR_SHA256
         with package.open("r+b") as stream:

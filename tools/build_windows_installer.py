@@ -112,17 +112,23 @@ VENDOR_ALLOWED = (
     "'){throw 'Newer runtime requires vendor repair'}}"
 )
 VENDOR_PATH = "$p=[IO.Path]::Combine([Environment]::CurrentDirectory,'VC_redist.x64.exe');"
+VENDOR_DIRECTORY_CHECK = (
+    "$d=[IO.DirectoryInfo]([Environment]::CurrentDirectory);"
+    "while($d){if($d.Attributes -band 1024){throw 'Path'};$d=$d.Parent};"
+    "if([IO.Directory]::GetFileSystemEntries([Environment]::CurrentDirectory).Length){throw 'Not empty'}"
+)
 VENDOR_DOWNLOAD = (
-    VENDOR_PATH +
-    "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;"
+    VENDOR_PATH + "$m=" + str(VENDOR_SIZE) + ";"
+    # 3072 is SslProtocols.Tls12; avoid module loading and stay below the
+    # standard NSIS command string limit with all safety checks intact.
+    "[Net.ServicePointManager]::SecurityProtocol=3072;"
     "$q=[Net.WebRequest]::Create('" + VENDOR_URL + "');"
     "$q.AllowAutoRedirect=$false;$q.Timeout=30000;$q.ReadWriteTimeout=30000;"
-    "$r=$q.GetResponse();try{if($r.StatusCode -ne 200 -or $r.ContentLength -ne "
-    + str(VENDOR_SIZE) + "){throw 'Size'};"
+    "$r=$q.GetResponse();try{if($r.StatusCode -ne 200 -or $r.ContentLength -ne $m){throw 'Size'};"
     "$s=$r.GetResponseStream();$f=[IO.File]::Open($p,'CreateNew','Write','None');"
-    "try{$b=New-Object byte[] 65536;$n=0;while(($c=$s.Read($b,0,$b.Length)) -gt 0)"
-    "{$n+=$c;if($n -gt " + str(VENDOR_SIZE) + "){throw 'Size'};$f.Write($b,0,$c)};"
-    "if($n -ne " + str(VENDOR_SIZE) + "){throw 'Size'}}finally{$f.Dispose()}}finally{$r.Dispose()}"
+    "try{$b=[byte[]]::new(65536);$n=0;while(($c=$s.Read($b,0,$b.Length)) -gt 0)"
+    "{$n+=$c;if($n -gt $m){throw 'Size'};$f.Write($b,0,$c)};"
+    "if($n -ne $m){throw 'Size'}}finally{$f.Dispose()}}finally{$r.Dispose()}"
 )
 # The exact hash also binds the previously inspected x64 product and version.
 # Hold the verified file open without write/delete sharing through launch.
@@ -337,6 +343,8 @@ def render_script(entries):
         r'  SetOutPath "$PLUGINSDIR\vc-$R0"', "  IfErrors runtime_failed",
         '  DetailPrint "Downloading Microsoft Visual C++ x64 (18.9 MB)..."',
         "  SetDetailsView show",
+        "  ClearErrors", ps_command(VENDOR_DIRECTORY_CHECK), "  IfErrors runtime_failed",
+        "  StrCmp $0 0 +2", "  Goto runtime_failed",
         "  ClearErrors", ps_command(VENDOR_DOWNLOAD), "  IfErrors runtime_failed",
         "  StrCmp $0 0 +2", "  Goto runtime_failed",
         '  DetailPrint "Verifying the Microsoft package and opening its installer..."',
