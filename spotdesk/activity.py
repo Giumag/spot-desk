@@ -1,6 +1,6 @@
 """Current/last audio operation, independent of the editable preview."""
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QPalette
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
     QPushButton, QVBoxLayout, QWidget,
@@ -8,6 +8,27 @@ from PySide6.QtWidgets import (
 
 
 from spotdesk.i18n import translator
+
+
+def stage_color(state, dark):
+    # Observed states, not numeric progress or a prediction of success.
+    colors = {
+        "Waiting": ("#475569", "#b2becd"),
+        "Starting": ("#3154a0", "#a9c2ff"),
+        "Searching for audio": ("#3154a0", "#a9c2ff"),
+        "Retrieving audio information": ("#6550a0", "#c5b5ff"),
+        "Downloading": ("#146b8b", "#80d9f4"),
+        "Converting audio": ("#126e75", "#85dbdd"),
+        "Writing metadata": ("#326e66", "#98dcd0"),
+        "Verifying existing audio": ("#6550a0", "#c5b5ff"),
+        "Completed": ("#196b43", "#78d8ac"),
+        "Verified and skipped": ("#196b43", "#78d8ac"),
+        "Cancelling": ("#895510", "#ffd08a"),
+        "Audio engine reported an error": ("#a12419", "#ffb4ab"),
+        "Failed before publication": ("#a12419", "#ffb4ab"),
+        "Outcome unconfirmed": ("#895510", "#ffd08a"),
+    }
+    return colors.get(state, colors["Waiting"])[int(dark)]
 
 
 class ActivityPanel(QWidget):
@@ -20,6 +41,21 @@ class ActivityPanel(QWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
         self.summary.setAccessibleName(self._tr("Current or last audio activity"))
+        self.track_card = QWidget()
+        self.track_card.setObjectName("sectionCard")
+        card_layout = QVBoxLayout(self.track_card)
+        card_layout.setContentsMargins(12, 8, 12, 8)
+        card_layout.setSpacing(4)
+        self.track_title = QLabel()
+        self.track_title.setProperty("visualRole", "section")
+        self.track_title.setTextFormat(Qt.TextFormat.PlainText)
+        self.track_title.setWordWrap(True)
+        self.track_stage = QLabel()
+        self.track_stage.setTextFormat(Qt.TextFormat.PlainText)
+        self.track_stage.setWordWrap(True)
+        card_layout.addWidget(self.track_title)
+        card_layout.addWidget(self.track_stage)
+        self.track_card.hide()
         self.details = QPushButton(self._tr("Show activity details"))
         self.details.setCheckable(True)
         self.log_toggle = QPushButton(self._tr("Show technical log"))
@@ -40,6 +76,7 @@ class ActivityPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         layout.addWidget(self.summary)
+        layout.addWidget(self.track_card)
         buttons = QHBoxLayout()
         buttons.addWidget(self.details)
         buttons.addWidget(self.log_toggle)
@@ -56,7 +93,7 @@ class ActivityPanel(QWidget):
         actions.addWidget(self.open_file)
         actions.addWidget(self.open_folder)
         actions.addStretch(1)
-        layout.insertWidget(3, self.open_actions)
+        layout.insertWidget(4, self.open_actions)
         self.open_file.clicked.connect(lambda: self._open_selected(False))
         self.open_folder.clicked.connect(lambda: self._open_selected(True))
         self.tracks.currentRowChanged.connect(self._refresh_open)
@@ -97,12 +134,15 @@ class ActivityPanel(QWidget):
         self._playlist = playlist
         self.tracks.clear()
         self.log.clear()
+        self.track_card.hide()
         for index, title, _ in rows:
             self.tracks.addItem(self._tr("Track {index}: {title} — {state}", index=index + 1, title=title, state=self._tr("Waiting")))
         if rows:
             row_height = max(24, self.tracks.sizeHintForRow(0))
             self.tracks.setFixedHeight(min(120, row_height * len(rows) + 2 * self.tracks.frameWidth() + 6))
         self.summary.setText(self._tr("Audio activity: {count} unique track(s) waiting", count=len(rows)))
+        if rows:
+            self._show_stage(rows[0][1], "Waiting")
         self.log.appendPlainText(self._tr("Audio operation started: {count} unique track(s).", count=len(rows)))
         self._refresh_open()
         self.show()
@@ -128,6 +168,14 @@ class ActivityPanel(QWidget):
             rows.append((index, self._title(payload["tracks"][index]), entry["state"]))
         self._start(rows, playlist=True)
 
+    def _show_stage(self, title, state):
+        dark = QApplication.palette().color(QPalette.ColorRole.Base).lightness() < 128
+        color = stage_color(state, dark)
+        self.track_title.setText(title)
+        self.track_stage.setText(self._tr(state))
+        self.track_stage.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.track_card.show()
+
     def _set(self, position, state, *, report=True):
         index, title, _ = self._rows[position]
         self._states[position] = state
@@ -137,7 +185,7 @@ class ActivityPanel(QWidget):
             return
         item.setText(label)
         if report:
-            self.summary.setText(label)
+            self._show_stage(title, state)
             # Fixed state descriptions only: no raw IPC, URLs, paths or titles.
             self.log.appendPlainText(self._tr("Track {index}: {state}", index=index + 1, state=self._tr(state)))
 

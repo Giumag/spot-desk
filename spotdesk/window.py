@@ -441,7 +441,7 @@ class MainWindow(QMainWindow):
         self.table.setColumnHidden(4, True)
         self.table.setColumnHidden(5, True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         header = self.table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -683,7 +683,7 @@ class MainWindow(QMainWindow):
         self.progress.setMaximumHeight(max(18, self.progress.fontMetrics().height() + 6))
         self.progress.hide()
         operation_layout.addWidget(self.progress)
-        self.busy_note = QLabel(self._tr("Working · progress not measurable"))
+        self.busy_note = QLabel(self._tr("Working…"))
         self.busy_note.setProperty("visualRole", "muted")
         self.busy_note.setWordWrap(True)
         self.busy_note.hide()
@@ -896,7 +896,12 @@ class MainWindow(QMainWindow):
         self.elapsed.setVisible(bool(self.elapsed.text()) and (
             self._mode is not None or (self._elapsed_for_audio and self.tabs.currentWidget() is self.activity_scroll)))
         busy = self._mode is not None and self.progress.maximum() == 0
-        self.busy_note.setVisible(busy)
+        self.busy_note.setText(self._tr("Retrieving metadata…" if self._mode == "preview"
+                                        else "Working…"))
+        # During audio work the observed stage is already shown in Activity.
+        self.busy_note.setVisible(busy and self._mode != "preview"
+                                  and self.tabs.currentWidget() is not self.activity_scroll)
+        self.progress.setToolTip(self._tr("Progress percentage unavailable") if busy else "")
         self.progress.setTextVisible(not busy)
         self.operation_controls.setVisible(any(not widget.isHidden() for widget in (
             self.progress, self.elapsed, self.cancel_button, self.open_button)))
@@ -1503,8 +1508,6 @@ class MainWindow(QMainWindow):
         self._source_kind = source_kind
         playlist = source_kind == "playlist"
         multiple = source_kind in ("playlist", "album", "artist")
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection if multiple
-                                    else QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setColumnHidden(4, not multiple)
         self._update_path_column()
         self.preset.blockSignals(True)
@@ -1548,9 +1551,7 @@ class MainWindow(QMainWindow):
                 item.setCheckState(Qt.CheckState.Checked if selected else Qt.CheckState.Unchecked)
             return
         flags = QItemSelectionModel.SelectionFlag
-        operation = flags.Deselect if not checked else (
-            flags.ClearAndSelect if self.table.selectionMode() == QAbstractItemView.SelectionMode.SingleSelection
-            else flags.Select)
+        operation = flags.Deselect if not checked else flags.Select
         model.select(self.table.model().index(item.row(), SELECTION_COLUMN), operation | flags.Rows)
 
     def _set_numbering(self, source_kind):

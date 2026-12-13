@@ -58,6 +58,17 @@ def check():
     with tempfile.TemporaryDirectory() as root:
         window.destination.setText(root)
         assert window.download_button.isEnabled()
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from spotdesk.window import SELECTION_COLUMN
+        app.processEvents()
+        check = window.table.item(0, SELECTION_COLUMN)
+        pos = window.table.visualItemRect(check).center()
+        QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        assert not window._selected_rows() and not window.download_button.isEnabled()
+        QTest.mouseClick(window.table.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        assert window._selected_rows() == [0] and window.download_button.isEnabled()
+        window.table.clearSelection()
         window.table.selectRow(1)
         assert window.download_button.isEnabled()
         assert window._download is None and not window._queue.pending
@@ -782,6 +793,8 @@ def check_track_activity(app):
     panel.observe(1, (0, 1))
     panel.stage("Downloading")
     assert panel.tracks.item(1).text().endswith("Downloading")
+    assert panel.track_stage.text() == "Downloading"
+    assert panel.track_title.text() and not panel.track_card.isHidden()
     try:
         panel.observe(3, (1, 1))
     except ValueError:
@@ -791,6 +804,7 @@ def check_track_activity(app):
     panel.finish("failed", failed_index=1)
     assert panel.tracks.item(0).text().endswith("Verified and skipped")
     assert panel.tracks.item(1).text().endswith("Failed before publication")
+    assert panel.track_stage.text() == "Failed before publication"
     assert panel.tracks.item(2).text().endswith("Not attempted")
     panel.details.setChecked(True)
     assert not panel.tracks.isHidden() and panel.log.isHidden()

@@ -21,6 +21,8 @@ def initialize_spotify():
 
 def resolve_preview(url):
     # Use the pinned upstream metadata-only path, without constructing Downloader.
+    from spotdesk.process_guard import configure_worker_subprocesses
+    configure_worker_subprocesses()
     from spotdl.utils.search import get_simple_songs
 
     initialize_spotify()
