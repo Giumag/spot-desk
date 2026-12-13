@@ -65,6 +65,16 @@ import shutil
 ROOT = r"$LOCALAPPDATA\Programs\SpotDesk"
 RUNTIME_URL = "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist"
 MINIMUM = "14.51.36247.0"
+# Exact vendor package inspected in run 48824400020; no moving permalink,
+# private runtime DLLs or redistributable executable in the SpotDesk payload.
+VENDOR_VERSION = "14.52.37025.0"
+VENDOR_SIZE = 18863152
+VENDOR_SHA256 = "7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835"
+VENDOR_URL = (
+    "https://download.visualstudio.microsoft.com/download/pr/"
+    "abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/"
+    + VENDOR_SHA256.upper() + "/VC_redist.x64.exe"
+)
 NSIS_NOTICE_HASH = "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba"
 REQUIRED = ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
             "vcruntime140.dll", "vcruntime140_1.dll")
@@ -91,6 +101,51 @@ FILES_CHECK = (
     "' -or $s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "
     r"'(?:^|,\s*)O=Microsoft Corporation(?:,|$)'){throw 'Runtime file invalid'}}"
 )
+# Commands run in a fresh NSIS-owned temporary directory, never in the
+# installation or music directory. No automatic redirect or overwrite.
+ARCH_CHECK = "if($env:PROCESSOR_ARCHITECTURE -ne 'AMD64'){throw 'Windows x64 required'}"
+VENDOR_ALLOWED = (
+    ARCH_CHECK + ";"
+    r"$k='HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';"
+    "if(Test-Path -LiteralPath $k){$r=Get-ItemProperty -LiteralPath $k;"
+    "if([version]($r.Version -replace '^v','') -gt [version]'" + VENDOR_VERSION +
+    "'){throw 'Newer runtime requires vendor repair'}}"
+)
+VENDOR_PATH = "$p=[IO.Path]::Combine([Environment]::CurrentDirectory,'VC_redist.x64.exe');"
+VENDOR_DOWNLOAD = (
+    VENDOR_PATH +
+    "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12;"
+    "$q=[Net.WebRequest]::Create('" + VENDOR_URL + "');"
+    "$q.AllowAutoRedirect=$false;$q.Timeout=30000;$q.ReadWriteTimeout=30000;"
+    "$r=$q.GetResponse();try{if($r.StatusCode -ne 200 -or $r.ContentLength -ne "
+    + str(VENDOR_SIZE) + "){throw 'Size'};"
+    "$s=$r.GetResponseStream();$f=[IO.File]::Open($p,'CreateNew','Write','None');"
+    "try{$b=New-Object byte[] 65536;$n=0;while(($c=$s.Read($b,0,$b.Length)) -gt 0)"
+    "{$n+=$c;if($n -gt " + str(VENDOR_SIZE) + "){throw 'Size'};$f.Write($b,0,$c)};"
+    "if($n -ne " + str(VENDOR_SIZE) + "){throw 'Size'}}finally{$f.Dispose()}}finally{$r.Dispose()}"
+)
+# The exact hash also binds the previously inspected x64 product and version.
+# Hold the verified file open without write/delete sharing through launch.
+# The separate vendor UI owns its license checkbox and the UAC prompt.
+VENDOR_VERIFY_PREFIX = (
+    r"$env:PSModulePath=$PSHOME+'\Modules';" + VENDOR_PATH +
+    "$d=[IO.DirectoryInfo]([Environment]::CurrentDirectory);"
+    "while($d){if($d.Attributes -band 1024){throw 'Path'};$d=$d.Parent};"
+    "if([IO.File]::GetAttributes($p) -band 1024){throw 'Path'};"
+    "$f=[IO.File]::Open($p,'Open','Read','Read');try{"
+    "if($f.Length -ne " + str(VENDOR_SIZE) + " -or (Get-FileHash -InputStream $f).Hash -ne '"
+    + VENDOR_SHA256 + "'){throw 'Hash'};"
+    "$s=Get-AuthenticodeSignature -LiteralPath $p;"
+    "if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "
+    r"'(?:^|,\s*)O=Microsoft Corporation(?:,|$)'){throw 'Signature'};"
+)
+VENDOR_VERIFY = VENDOR_VERIFY_PREFIX + "}finally{$f.Dispose()}"
+VENDOR_LAUNCH = (
+    VENDOR_VERIFY_PREFIX +
+    "$r=Start-Process -FilePath $p -Verb RunAs -ArgumentList '/install','/norestart'"
+    " -PassThru -Wait;exit $r.ExitCode}finally{$f.Dispose()}"
+)
+
 # Walk from the volume root down, refusing redirected ancestors before
 # enumerating any child. Reject any existing destination, including files.
 APP_PATH = r"$p=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\SpotDesk';"
@@ -253,10 +308,10 @@ def render_script(entries):
         "Function .onInit", "  SetShellVarContext current",
         f'  StrCmp $INSTDIR "{ROOT}" +3',
         "  SetErrorLevel 1", "  Abort",
-        "  ClearErrors", ps_command(REGISTRY_CHECK), "  IfErrors runtime_missing",
-        "  StrCmp $0 0 +2", "  Goto runtime_missing",
-        "  ClearErrors", ps_command(FILES_CHECK), "  IfErrors runtime_missing",
-        "  StrCmp $0 0 +2", "  Goto runtime_missing",
+        "  ClearErrors", ps_command(ARCH_CHECK), "  IfErrors unsupported",
+        "  StrCmp $0 0 supported", "  unsupported:",
+        '  MessageBox MB_OK|MB_ICONSTOP "SpotDesk requires native Windows x64." /SD IDOK',
+        "  SetErrorLevel 1", "  Abort", "  supported:",
         "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe",
         "  StrCmp $0 0 +2", "  Goto unsafe",
         "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe",
@@ -265,13 +320,48 @@ def render_script(entries):
         "  StrCmp $0 0 safe", "  unsafe:",
         '  MessageBox MB_OK|MB_ICONSTOP "Installation folder or shell entry already exists or is unsafe. If this is a previous SpotDesk installation, uninstall it before retrying. No files changed." /SD IDOK',
         "  SetErrorLevel 1", "  Abort", "  safe:",
-        '  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Install SpotDesk for the current user?" /SD IDOK IDOK +2',
-        "  Abort", "  Return",
-        "  runtime_missing:",
-        '  IfSilent runtime_abort',
-        '  MessageBox MB_YESNO|MB_ICONEXCLAMATION "Microsoft Visual C++ x64 runtime is missing, invalid, or could not be verified. Open the official Microsoft download page?" IDNO runtime_abort',
+        '  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Install SpotDesk for the current user?" /SD IDOK IDOK confirmed',
+        "  SetErrorLevel 1", "  Abort", "  confirmed:", "FunctionEnd",
+        "Function EnsureRuntime",
+        "  ClearErrors", ps_command(REGISTRY_CHECK), "  IfErrors runtime_missing",
+        "  StrCmp $0 0 +2", "  Goto runtime_missing",
+        "  ClearErrors", ps_command(FILES_CHECK), "  IfErrors runtime_missing",
+        "  StrCmp $0 0 runtime_ready", "  runtime_missing:",
+        "  IfSilent runtime_abort",
+        f'  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Microsoft Visual C++ x64 is required. Download the verified Microsoft package ({VENDOR_SIZE / 1e6:.1f} MB)? Microsoft will display its terms and may request administrator permission. SpotDesk remains installed for the current user only." IDCANCEL runtime_abort',
+        "  InitPluginsDir", "  StrCpy $R0 0",
+        "  runtime_retry:",
+        "  ClearErrors", ps_command(VENDOR_ALLOWED), "  IfErrors runtime_blocked",
+        "  StrCmp $0 0 +2", "  Goto runtime_blocked",
+        "  IntOp $R0 $R0 + 1", "  ClearErrors",
+        r'  SetOutPath "$PLUGINSDIR\vc-$R0"', "  IfErrors runtime_failed",
+        '  DetailPrint "Downloading Microsoft Visual C++ x64 (18.9 MB)..."',
+        "  SetDetailsView show",
+        "  ClearErrors", ps_command(VENDOR_DOWNLOAD), "  IfErrors runtime_failed",
+        "  StrCmp $0 0 +2", "  Goto runtime_failed",
+        '  DetailPrint "Verifying the Microsoft package and opening its installer..."',
+        "  ClearErrors", ps_command(VENDOR_LAUNCH), "  IfErrors runtime_failed",
+        "  StrCmp $0 3010 runtime_restart", "  StrCmp $0 1641 runtime_restart",
+        "  StrCmp $0 0 +2", "  Goto runtime_failed",
+        "  ClearErrors", ps_command(REGISTRY_CHECK), "  IfErrors runtime_failed",
+        "  StrCmp $0 0 +2", "  Goto runtime_failed",
+        "  ClearErrors", ps_command(FILES_CHECK), "  IfErrors runtime_failed",
+        "  StrCmp $0 0 runtime_ready",
+        "  runtime_failed:",
+        '  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "The Microsoft runtime could not be downloaded, verified or installed, or you cancelled its setup. Check your connection and permissions. SpotDesk has not been installed." IDRETRY runtime_retry IDCANCEL runtime_abort',
+        "  runtime_restart:",
+        '  MessageBox MB_OK|MB_ICONINFORMATION "Microsoft requires a Windows restart before SpotDesk can be installed. Restart when ready, then reopen this setup." /SD IDOK',
+        "  Goto runtime_abort",
+        "  runtime_blocked:",
+        '  MessageBox MB_YESNO|MB_ICONEXCLAMATION "A newer Microsoft runtime or a verification problem prevents safe provisioning. Open the official Microsoft help page to repair the runtime?" IDNO runtime_abort',
         f'  ExecShell "open" "{RUNTIME_URL}"',
-        "  runtime_abort:", "  SetErrorLevel 1", "  Abort", "FunctionEnd",
+        "  runtime_abort:", "  SetErrorLevel 1", "  Abort",
+        "  runtime_ready:", "  Return", "FunctionEnd",
+        "Function .onInstSuccess",
+        "  IfSilent launch_done",
+        '  MessageBox MB_YESNO|MB_ICONQUESTION "SpotDesk is installed. Open SpotDesk to complete first-run dependency setup?" IDNO launch_done',
+        r'  ExecShell "open" "$INSTDIR\SpotDeskProbe.exe"',
+        "  launch_done:", "FunctionEnd",
         "Section", "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe_section",
         "  StrCmp $0 0 +2", "  Goto unsafe_section",
         "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe_section",
@@ -279,6 +369,15 @@ def render_script(entries):
         "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors unsafe_section",
         "  StrCmp $0 0 safe_section", "  unsafe_section:",
         "  SetErrorLevel 1", "  Abort", "  safe_section:",
+        "  Call EnsureRuntime",
+        # The vendor UI can stay open for a long time. Recheck all install
+        # and shell destinations before any application file is written.
+        "  ClearErrors", ps_command(FRESH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_PATH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
+        "  ClearErrors", ps_command(SHELL_FRESH_CHECK), "  IfErrors unsafe_section",
+        "  StrCmp $0 0 +2", "  Goto unsafe_section",
         "  ClearErrors", '  SetOutPath "$INSTDIR"', "  IfErrors install_failed",
         "  SetOverwrite off",
         # Make recovery possible before extracting the application payload.

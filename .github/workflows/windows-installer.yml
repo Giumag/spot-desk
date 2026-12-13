@@ -1,6 +1,13 @@
 name: Windows NSIS installer candidate
 
 on:
+  push:
+    branches: [ux/windows-redesign]
+    paths:
+      - '.github/workflows/windows-installer.yml'
+      - 'tools/build_windows_installer.py'
+      - 'tools/check_windows_installer.py'
+      - 'tests/test_windows_installer.py'
   pull_request:
     paths:
       - '.github/workflows/windows-installer.yml'
@@ -28,6 +35,8 @@ jobs:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13.17'
@@ -46,4 +55,4 @@ jobs:
       - run: python tools/build_probe.py
       - run: python -m tools.check_windows_installer
       - name: Distribution gate
-        run: echo "Candidate CI only. No binary upload, no runtime installation, no release."
+        run: echo "Candidate CI only. Microsoft package verified without execution; no binary upload or release."

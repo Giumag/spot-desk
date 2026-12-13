@@ -6,7 +6,10 @@ import subprocess
 import tempfile
 import time
 
-from tools.build_windows_installer import compile_candidate, imports, marker_bytes
+from tools.build_windows_installer import (
+    compile_candidate, imports, marker_bytes, VENDOR_DOWNLOAD, VENDOR_VERIFY,
+    VENDOR_SHA256, VENDOR_SIZE,
+)
 from tools.stage_windows_runtime import EXCLUDED, inventory
 
 
@@ -51,6 +54,28 @@ def main():
         raise RuntimeError("Refusing to touch existing shell entries")
     with tempfile.TemporaryDirectory(prefix="spotdesk-installer-test-", dir=os.environ["RUNNER_TEMP"]) as folder:
         root = Path(folder)
+        # Execute exactly the download/verification commands used by NSIS,
+        # but NEVER VENDOR_LAUNCH in hosted CI. Use only a disposable fixture.
+        vendor = root / "vendor"
+        vendor.mkdir()
+        def vendor_command(code, *, check=True):
+            command = "& {$ErrorActionPreference='Stop';try{" + code + ";exit 0}catch{exit 1}}"
+            return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
+                                   "-Command", command], cwd=vendor, check=check, timeout=120)
+
+        vendor_command(VENDOR_DOWNLOAD)
+        package = vendor / "VC_redist.x64.exe"
+        assert package.stat().st_size == VENDOR_SIZE
+        assert hashlib.sha256(package.read_bytes()).hexdigest() == VENDOR_SHA256
+        vendor_command(VENDOR_VERIFY)
+        assert vendor_command(VENDOR_DOWNLOAD, check=False).returncode != 0
+        assert hashlib.sha256(package.read_bytes()).hexdigest() == VENDOR_SHA256
+        with package.open("r+b") as stream:
+            stream.seek(0)
+            stream.write(b"X")
+        assert vendor_command(VENDOR_VERIFY, check=False).returncode != 0
+        print("PASS: exact Microsoft download, Authenticode, no overwrite, modified package rejected; vendor not executed", flush=True)
+
         setup = root / "SpotDesk-Setup-Candidate.exe"
         compile_candidate(frozen, setup)
 

@@ -6,6 +6,8 @@ from tools.build_windows_installer import (
     FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK, marker_bytes, ownership_check,
     SHELL_PATH_CHECK, SHELL_FRESH_CHECK, SHELL_RECORD_LINK, SHELL_LINK_CHECK,
     SHELL_REMOVE_REGISTRY, shell_register, shell_registry_check,
+    ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH,
+    VENDOR_URL, VENDOR_SHA256, VENDOR_SIZE, VENDOR_VERSION,
 )
 
 
@@ -83,8 +85,34 @@ class WindowsInstallerTests(unittest.TestCase):
                 render_script({"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64),
                                name: (name, "b" * 64)})
 
+    def test_vendor_prerequisite_is_pinned_interactive_and_gated(self):
+        entries = {"spotdeskprobe.exe": ("SpotDeskProbe.exe", "a" * 64)}
+        script = render_script(entries)
+        self.assertIn("download.visualstudio.microsoft.com", VENDOR_URL)
+        self.assertIn(VENDOR_SHA256.upper(), VENDOR_URL)
+        self.assertIn(str(VENDOR_SIZE), VENDOR_DOWNLOAD)
+        self.assertIn(VENDOR_VERSION, VENDOR_ALLOWED)
+        self.assertIn("AllowAutoRedirect=$false", VENDOR_DOWNLOAD)
+        self.assertIn("'CreateNew','Write','None'", VENDOR_DOWNLOAD)
+        self.assertIn("Get-AuthenticodeSignature", VENDOR_LAUNCH)
+        self.assertIn("'Open','Read','Read'", VENDOR_LAUNCH)
+        self.assertIn(VENDOR_SHA256, VENDOR_LAUNCH)
+        self.assertIn("-Verb RunAs", VENDOR_LAUNCH)
+        self.assertIn("'/install','/norestart'", VENDOR_LAUNCH)
+        self.assertNotIn("/quiet", script)
+        self.assertNotIn("/passive", script)
+        self.assertNotIn("Start-Process", VENDOR_VERIFY)
+        self.assertLess(script.index("IfSilent runtime_abort"), script.index(ps_command(VENDOR_DOWNLOAD)))
+        self.assertLess(script.index(ps_command(VENDOR_DOWNLOAD)), script.index(ps_command(VENDOR_LAUNCH)))
+        self.assertLess(script.index(ps_command(VENDOR_ALLOWED)), script.index(ps_command(VENDOR_DOWNLOAD)))
+        self.assertLess(script.index("Call EnsureRuntime"), script.index('SetOutPath "$INSTDIR"'))
+        self.assertIn("StrCmp $0 3010 runtime_restart", script)
+        self.assertIn("Function .onInstSuccess", script)
+        self.assertIn("IfSilent launch_done", script)
+
     def test_static_command_bounds(self):
-        for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK):
+        for code in (REGISTRY_CHECK, FILES_CHECK, FRESH_CHECK, PRESENT_CHECK, UNINSTALL_CHECK,
+                     ARCH_CHECK, VENDOR_ALLOWED, VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH):
             command = ps_command(code)
             self.assertLess(len(command), 1024)
             self.assertIn("Sysnative", command)
