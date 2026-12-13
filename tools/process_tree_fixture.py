@@ -43,5 +43,14 @@ if __name__ == "__main__":
             for line in child.stdout:
                 pass
         raise SystemExit(child.wait())
-    child = subprocess.Popen([sys.executable, "-c", CHILD])
-    raise SystemExit(child.wait())
+    # The production worker protocol uses explicit pipes. A Windows child
+    # without a console cannot rely on implicitly inherited standard handles.
+    with subprocess.Popen([sys.executable, "-c", CHILD],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as child:
+        line = child.stdout.readline()
+        if not line:
+            raise RuntimeError(child.stderr.read().decode(errors="replace"))
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+        raise SystemExit(child.wait())
