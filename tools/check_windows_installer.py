@@ -79,7 +79,7 @@ def main():
         print("PASS: exact Microsoft download, Authenticode, no overwrite, modified package rejected; vendor not executed", flush=True)
 
         setup = root / "SpotDesk-Setup-Candidate.exe"
-        compile_candidate(frozen, setup)
+        compile_candidate(frozen, setup, verify_console=True)
 
         def run_setup(*args, check=True):
             return subprocess.run([str(setup), "/S", *args], cwd=root,

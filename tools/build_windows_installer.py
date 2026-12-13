@@ -45,11 +45,13 @@ def download(name, path):
         raise RuntimeError(f"SHA256 mismatch: {name}")
     print("Verified archive:", name, count, digest.hexdigest(), flush=True)
 
-def imports(path):
+def imports(path, *, expected_machine=None):
     import pefile
 
     pe = pefile.PE(str(path))
     try:
+        if expected_machine is not None and pe.FILE_HEADER.Machine != expected_machine:
+            raise RuntimeError(f"Unexpected PE architecture: {path.name}")
         result = {entry.dll.decode("ascii").lower()
                   for attr in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT")
                   for entry in getattr(pe, attr, [])}
@@ -251,7 +253,9 @@ def ps_command(code):
     ).replace("$", "$$") + '"'
     if len(command) >= 1000:
         raise ValueError(f"Command exceeds reviewed NSIS string budget: {len(command)} characters")
-    return "  ExecWait " + chr(96) + command + chr(96) + " $0"
+    # nsExec is part of the pinned NSIS archive. Pop preserves the exit
+    # code (or the nonzero error/timeout string) for the existing guards.
+    return "  nsExec::Exec " + chr(96) + command + chr(96) + "\n  Pop $0"
 
 def safe_path(value):
     if not re.fullmatch(r"[A-Za-z0-9._+() @!,-]+(?:/[A-Za-z0-9._+() @!,-]+)*", value):
@@ -451,7 +455,39 @@ def render_script(entries):
               "  SetErrorLevel 1", "  Abort", "  uninstall_done:", "SectionEnd"]
     return "\n".join(lines) + "\n"
 
-def compile_candidate(frozen, output):
+def check_hidden_console(compiler, root):
+    """Native CI fixture, never launches the vendor installer."""
+    fixture = root / "console-fixture"
+    fixture.mkdir()
+    (fixture / "console-fixture.marker").touch()
+    code = (
+        r"$env:PSModulePath=$PSHOME+'\Modules';"
+        "if($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -or "
+        "-not [IO.File]::Exists('console-fixture.marker')){throw 'Wrong launch context'};"
+        "Add-Type -Namespace SpotDeskTest -Name Native -MemberDefinition "
+        "('[DllImport(@kernel32.dll@)] public static extern IntPtr GetConsoleWindow();"
+        "[DllImport(@user32.dll@)] public static extern bool IsWindowVisible(IntPtr h);'"
+        ".Replace('@',[char]34));"
+        "$h=[SpotDeskTest.Native]::GetConsoleWindow();"
+        "if($h -ne [IntPtr]::Zero -and [SpotDeskTest.Native]::IsWindowVisible($h))"
+        "{throw 'Visible console'}"
+    )
+    lines = [
+        "CPU x86", "Unicode true", 'Name "SpotDesk console fixture"',
+        'OutFile "console-fixture.exe"', "RequestExecutionLevel user",
+        "SilentInstall silent", "Section", '  SetOutPath "$EXEDIR"',
+        ps_command(code), "  StrCmp $0 0 +3", "  SetErrorLevel 1", "  Abort",
+        ps_command("exit 3010"), "  StrCmp $0 3010 +3", "  SetErrorLevel 2", "  Abort",
+        ps_command("throw 'Fixture failure'"), "  StrCmp $0 1 +3",
+        "  SetErrorLevel 3", "  Abort", "SectionEnd",
+    ]
+    (fixture / "console.nsi").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    subprocess.run([str(compiler), "/V2", "console.nsi"], cwd=fixture, check=True, timeout=60)
+    subprocess.run([str(fixture / "console-fixture.exe")], cwd=root, check=True, timeout=60)
+    print("PASS: NSIS hidden native PowerShell console, working directory and exit codes", flush=True)
+
+
+def compile_candidate(frozen, output, *, verify_console=False):
     if os.name != "nt":
         raise RuntimeError("Native Windows build required")
     if os.path.lexists(output):
@@ -470,6 +506,13 @@ def compile_candidate(frozen, output):
             if hashlib.sha256(data).hexdigest() != NSIS_NOTICE_HASH:
                 raise RuntimeError("NSIS notice identity mismatch")
             (root / "NSIS-COPYING.txt").write_bytes(data)
+            member = source.getmember("nsis-3.13-src/Contrib/nsExec/nsexec.c")
+            if not member.isfile() or member.size > 100000:
+                raise RuntimeError("Unexpected nsExec source")
+            plugin_source = source.extractfile(member).read()
+            if b"SW_HIDE" not in plugin_source or b"CreateProcess" not in plugin_source:
+                raise RuntimeError("Unexpected nsExec console policy")
+            print("Pinned nsExec source SHA256:", hashlib.sha256(plugin_source).hexdigest(), flush=True)
         (root / "SpotDesk.install-marker").write_bytes(marker_bytes(expected))
         compiler_root = root / "compiler"
         compiler_root.mkdir()
@@ -503,6 +546,17 @@ def compile_candidate(frozen, output):
             raise RuntimeError("Unexpected CRT/runtime import in selected stub")
 
 
+        plugin = compiler.parent / "Plugins" / "x86-unicode" / "nsExec.dll"
+        # The hash-verified NSIS distribution supplies this built-in zlib
+        # plugin and its COPYING notice. Refuse non-system runtime imports.
+        plugin_imports = imports(plugin, expected_machine=0x14c)
+        allowed = {"kernel32.dll", "user32.dll", "advapi32.dll", "shell32.dll",
+                   "ole32.dll", "comctl32.dll", "gdi32.dll", "version.dll",
+                   "shlwapi.dll", "ntdll.dll"}
+        if not plugin_imports <= allowed:
+            raise RuntimeError(f"Unexpected nsExec imports: {sorted(plugin_imports - allowed)}")
+        if verify_console:
+            check_hidden_console(compiler, root)
         (root / "candidate.nsi").write_text(render_script(expected), encoding="utf-8")
         subprocess.run([str(compiler), "/V2", "candidate.nsi"], cwd=root,
                        check=True, timeout=180)

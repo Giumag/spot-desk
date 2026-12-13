@@ -25,6 +25,8 @@ class WindowsInstallerTests(unittest.TestCase):
                    "_internal/a.dll": ("_internal/a.dll", "b" * 64)}
         text = render_script(entries)
         self.assertIn("RequestExecutionLevel user", text)
+        self.assertIn("nsExec::Exec", text)
+        self.assertNotIn("ExecWait", text)
         self.assertIn("SetCompressor /SOLID zlib", text)
         self.assertIn("SetOverwrite off", text)
         self.assertIn(r'Delete "$INSTDIR\_internal\a.dll"', text)
@@ -117,6 +119,8 @@ class WindowsInstallerTests(unittest.TestCase):
                      VENDOR_DOWNLOAD, VENDOR_VERIFY, VENDOR_LAUNCH):
             command = ps_command(code)
             self.assertLess(len(command), 1024)
+            self.assertTrue(command.startswith("  nsExec::Exec "))
+            self.assertTrue(command.endswith("\n  Pop $0"))
             self.assertIn("Sysnative", command)
             self.assertIn("$$ErrorActionPreference", command)
         with self.assertRaises(ValueError):
