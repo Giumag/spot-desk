@@ -158,6 +158,10 @@ def capture(app, root, output, language, size):
             assert len(window._selected_rows()) == 24
             window.table.clearSelection()
             window.table.selectRow(2)
+            # Changing from zero to one selected track can resize the path
+            # preview; settle that layout before measuring the dialog's effect.
+            app.processEvents()
+            app.processEvents()
             height = window.table.viewport().height()
             window.options_toggle.click()
             shot("07a-options", window.options_panel)
