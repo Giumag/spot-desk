@@ -124,7 +124,8 @@ binaries on the owner's computers. No release or public binary upload.
 Run from a fresh checkout of the exact reviewed M16 branch, with a native
 CPython 3.13 virtual environment and matching hash-locked build requirements.
 Prefer 3.13.17 (CI baseline); record a different local 3.13 patch version if
-used. No dependency upgrade, runtime installation, or bypass is authorized.
+used. No dependency upgrade, shared-runtime modification during the build,
+or security bypass is authorized.
 The source build needs the existing native compiler environment:
 Windows UCRT64 MSYS2 with the reviewed linked package versions, make,
 diffutils, openssl, pkgconf, nasm and GCC; macOS clang/Xcode tools and pkg-config.
@@ -160,10 +161,17 @@ installer SHA256 and owner-runtime evidence.
 First launch: verify actual installation, shortcut/drag-copy, visible
 first-run consent, cancel/exit, no console and no security warning requiring
 a bypass. On Windows the candidate omits the reviewed Mesa fallback and ten
-private MSVC DLLs; verify the missing-runtime refusal on a suitable host,
-without silently installing the prerequisite. On macOS keep the local bundle
-signature; no notarization claim. Test the app and uninstall only on an
-eligible host, without replacing existing data.
+private MSVC DLLs. On an eligible host, verify that a healthy central runtime
+skips the Microsoft download and elevation, that no console flashes appear,
+and that the completion prompt opens SpotDesk. The existing managed first-run
+setup must remain visible and consent-based. On a separate clean disposable
+Windows x64 host without an eligible runtime, verify explicit download consent,
+cancellation, the genuine Microsoft license UI and UAC, failure/retry, and
+successful continuation after runtime installation if the owner elects to
+accept the vendor terms. Do not remove or downgrade a shared runtime to
+simulate this case. Silent setup must refuse a missing runtime. On macOS keep
+the local bundle signature; no notarization claim. Test the app and uninstall
+only on an eligible host, without replacing existing data.
 
 After the applicable dependency security review and explicit owner consent,
 complete the remaining Phase B rows with the same installer. Do not enable
@@ -171,3 +179,28 @@ live audio/provider requests before that approval. No public binary upload.
 The package is for private acceptance, not a complete corresponding-source
 offer or public distribution clearance. Final public materials and source
 directions still need integration and owner approval.
+
+### Windows convergence retest (13 December 2026)
+
+Native CI at `c3528662f12ff9267443bdeb2ee21ca69d514371`, run
+[49093871278](https://github.com/Giumag/spot-desk/actions/runs/49093871278):
+16 installer/staging tests, pinned Microsoft package download and signature
+verification without execution, native nsExec console visibility/working
+directory/exit codes, exact payload installation, frozen smoke, collision and
+tamper refusal, conservative uninstall and modeled partial recovery all passed.
+This was a runtime-eligible Windows Server runner, not clean Windows 10/11
+or physical interactive acceptance. The diagnostic setup was 72,478,753 bytes;
+the owner installer includes its separately verified FFmpeg archive.
+
+For the targeted physical retest, use a fresh checkout of the reviewed UX
+revision and the existing prepared MSYS2 toolchain. The build evidence binds
+the owner FFmpeg ZIP to the exact commit; do not edit the evidence to reuse
+an archive built for another commit. Use a separate disposable Windows user
+profile or VM for installation, not the existing SpotDesk installation.
+Use a new empty audio destination; preserve all five previous spotdesk-probe
+workspaces, existing media, application settings and previous build outputs.
+After explicit consent and applicable security clearance, check a small
+authorized audio download, clean completed job workspace, no download console,
+and automatic local playlist analysis without automatic download. Report
+physical results separately from CI. Missing-runtime/UAC flow, Windows 10,
+Italian installer localization, full distribution review and macOS remain open.
