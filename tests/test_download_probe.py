@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from spotdesk.download_probe import run_probe
-from spotdesk.publication import Destination, _file_snapshot
+from spotdesk.publication import (Destination, _file_snapshot, cleanup_empty_workspace,
+                                  publish_verified)
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
 
@@ -72,6 +73,22 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual({key: os.environ.get(key) for key in previous_temp_env}, previous_temp_env)
         self.assertEqual(events[0]["job_identity"], list(Destination.capture(result.parent).identity))
         self.assertEqual(events[-1]["snapshot"], list(_file_snapshot(result.lstat())))
+        job = Destination(result.parent, tuple(events[0]["job_identity"]))
+        directories = events[-1]["workspace_dirs"]
+        self.assertEqual(set(directories), {"home", "work", "temp"})
+        for name, identity in directories.items():
+            self.assertEqual(identity, list(Destination.capture(job.root / name).identity))
+        destination = Destination.capture(self.root)
+        published, retained = publish_verified(destination, "organized.mp3", job, result,
+                                               snapshot=events[-1]["snapshot"])
+        self.assertFalse(retained)
+        self.assertEqual(published.read_bytes(), b"fixture")
+        # Characterize the original bug: publication alone leaves the workspace.
+        self.assertTrue(job.root.is_dir())
+        cleaned = cleanup_empty_workspace(destination, job, directories)
+        self.assertEqual(cleaned, os.name == "nt")
+        self.assertEqual(job.root.exists(), os.name != "nt")
+        self.assertEqual(existing.read_bytes(), b"existing")
 
     @patch("spotdesk.download_probe.shutil.which", return_value="ffmpeg")
     @patch("spotdesk.download_probe.download_track")

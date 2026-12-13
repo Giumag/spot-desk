@@ -24,11 +24,13 @@ _size.restype = wintypes.BOOL
 
 
 @contextmanager
-def _open(path, *, directory):
+def _open(path, *, directory, delete=False):
     # Directories omit FILE_SHARE_DELETE so a competing rename/delete fails.
     # Source files request DELETE and deny sharing of writes/deletes.
     access = 0x80 | (0x20 if directory else 0x10000)  # attributes + traverse / DELETE
-    handle = _create(str(path), access, 3 if directory else 1, None, 3,
+    if delete:
+        access |= 0x10000
+    handle = _create(str(path), access, 3 if directory and not delete else 1, None, 3,
                      0x02000000 | 0x00200000, None)  # backup semantics, open reparse point
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -46,6 +48,21 @@ def _open(path, *, directory):
 
 def hold_directory(path):
     return _open(path, directory=True)
+
+
+def remove_empty_directory(directory):
+    """Delete only the captured, ordinary directory through its locked handle.
+
+    The caller holds its ancestors. FileDispositionInfo refuses nonempty
+    directories; no recursive removal, path-based fallback or file deletion.
+    """
+    with _open(directory.root, directory=True, delete=True) as handle:
+        directory.check()
+        if any(directory.root.iterdir()):
+            raise OSError("Workspace is not empty")
+        delete = ctypes.c_ubyte(1)  # FILE_DISPOSITION_INFO.DeleteFile (BOOLEAN)
+        if not _set(handle, 4, ctypes.byref(delete), ctypes.sizeof(delete)):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 class _RenameInfo(ctypes.Structure):

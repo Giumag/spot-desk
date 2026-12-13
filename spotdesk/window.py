@@ -29,7 +29,8 @@ from spotdesk.preview_process import PreviewProcess
 from spotdesk.playlist_update import _valid_path
 from spotdesk.playlist_eta import PlaylistETA
 from spotdesk.playlist_retry import failed_track, retry_index
-from spotdesk.publication import Destination, _valid_stat_tuple, create_child_directory, publish_verified
+from spotdesk.publication import (Destination, _valid_stat_tuple, cleanup_empty_workspace,
+                                  create_child_directory, publish_verified)
 from spotdesk.result_file import confirmed_result, playlist_result
 
 
@@ -1991,6 +1992,9 @@ class MainWindow(QMainWindow):
                 message = self._tr("Completed: {path}", path=path)
                 if retained:
                     message += self._tr(" (temporary result retained)")
+                elif (sys.platform == "win32" and reference is not None
+                      and not cleanup_empty_workspace(destination, job, result.get("workspace_dirs"))):
+                    message += self._tr(" Last isolated workspace: {job}", job=self._job)
                 self.status.setText(message)
                 outcome = "completed"
             except FileExistsError:

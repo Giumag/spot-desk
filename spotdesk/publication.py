@@ -119,6 +119,54 @@ def create_child_directory(destination, name):
         os.close(fd)
 
 
+def cleanup_empty_workspace(destination, job, directories):
+    """Best-effort Windows cleanup after the caller confirms publication.
+
+    Only creation-time identities are accepted. Unknown entries, nonempty
+    children, missing evidence and redirects are retained. The Unix descriptor
+    guards do not lock directory names against concurrent replacement, so
+    leave cleanup disabled there until an equivalent safe method is proven.
+    """
+    if os.name != "nt" or not isinstance(directories, dict):
+        return False
+    if (set(directories) not in (set(), {"home", "work", "temp"})
+            or any(not _valid_stat_tuple(value, 2) for value in directories.values())
+            or job.root.parent != destination.root
+            or not job.root.name.startswith("spotdesk-probe-")):
+        return False
+    from spotdesk.windows_publication import hold_directory, remove_empty_directory
+
+    try:
+        children = [Destination(job.root / name, tuple(identity))
+                    for name, identity in directories.items()]
+        with ExitStack() as stack:
+            for path in (*reversed(destination.root.parents), destination.root):
+                stack.enter_context(hold_directory(path))
+            destination.check()
+            with hold_directory(job.root):
+                job.check()
+                if {entry.name for entry in job.root.iterdir()} != set(directories):
+                    return False
+                # Preflight the entire known workspace before removing anything.
+                for child in children:
+                    with hold_directory(child.root):
+                        child.check()
+                        if any(child.root.iterdir()):
+                            return False
+                for child in children:
+                    remove_empty_directory(child)
+            # Release the no-delete job handle, then reopen with DELETE access.
+            # The deletion helper checks the original identity under that handle.
+            remove_empty_directory(job)
+            try:
+                job.root.lstat()
+            except FileNotFoundError:
+                return True
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return False
+
+
 def _check_source(info, destination):
     _ordinary(info, directory=False)
     if info.st_size <= 0 or info.st_dev != destination.identity[0] or info.st_nlink != 1:

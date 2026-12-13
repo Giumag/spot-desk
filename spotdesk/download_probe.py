@@ -30,11 +30,13 @@ _STAGES = {
 
 
 @contextlib.contextmanager
-def isolated_workspace(job):
+def isolated_workspace(job, *, captured=None):
     """Keep upstream home-based temp/cache paths separate from existing spotDL data."""
     home = create_child_directory(job, "home")
     work = create_child_directory(job, "work")
     temporary = create_child_directory(job, "temp")
+    if captured is not None:
+        captured.update({item.root.name: item.identity for item in (home, work, temporary)})
     values = {
         "HOME": str(home.root), "USERPROFILE": str(home.root),
         "APPDATA": str(home.root), "LOCALAPPDATA": str(home.root),
@@ -190,7 +192,8 @@ def run_probe(value, destination, ffmpeg, output, *, destination_identity=None,
         confirmed.check()
         job.check()
         emit("started", job=str(job.root), job_identity=job.identity, url=url)
-        with isolated_workspace(job) as work:
+        workspace_dirs = {}
+        with isolated_workspace(job, captured=workspace_dirs) as work:
             with open(os.devnull, "w", encoding="utf-8") as sink:
                 with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
                     verified = download_track(url, executable, emit,
@@ -215,7 +218,7 @@ def run_probe(value, destination, ffmpeg, output, *, destination_identity=None,
         job.check()
         if _file_snapshot(result.lstat()) != snapshot:
             raise ValueError("Staged result changed")
-        emit("completed", path=str(result), snapshot=snapshot)
+        emit("completed", path=str(result), snapshot=snapshot, workspace_dirs=workspace_dirs)
         return 0
     except Exception as exc:
         # Keep the isolated job for diagnosis; never delete existing user files.

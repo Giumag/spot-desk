@@ -1,4 +1,5 @@
 """Offline UI interaction checks, in a separate QApplication process."""
+import os
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -200,12 +201,16 @@ def check():
             job.mkdir()
             source = job / ("result." + audio_format)
             source.write_bytes(b"fixture (worker verification mocked)")
-            from spotdesk.publication import Destination
+            from spotdesk.publication import Destination, create_child_directory
 
-            identity = list(Destination.capture(job).identity)
+            captured = Destination.capture(job)
+            identity = list(captured.identity)
+            directories = {name: list(create_child_directory(captured, name).identity)
+                           for name in ("home", "work", "temp")}
             window._download.event.emit({"event": "started", "job": str(job), "job_identity": identity})
             return source, {"event": "completed", "job": str(job), "path": str(source),
-                            "job_identity": identity, "snapshot": list(_file_snapshot(source.lstat()))}
+                            "job_identity": identity, "snapshot": list(_file_snapshot(source.lstat())),
+                            "workspace_dirs": directories}
 
         with patch("spotdesk.window.shutil.which", return_value="ffmpeg"), \
                 patch("spotdesk.window.DownloadProcess.start"):
@@ -217,6 +222,7 @@ def check():
             window._download.finished.emit(result)
             assert "cancelled" in window.status.text()
             assert source.is_file() and not expected.exists()
+            assert (source.parent / "work").is_dir()
 
             # Publish only on successful terminal completion.
             window.download_button.click()
@@ -226,6 +232,8 @@ def check():
             assert window.status.text().startswith("Completed:")
             assert expected.read_bytes() == b"fixture (worker verification mocked)"
             assert not source.exists()
+            if os.name == "nt":
+                assert not source.parent.exists()
             assert window.open_button.isEnabled()
             assert not window.download_button.isEnabled()
 

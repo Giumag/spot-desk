@@ -1,0 +1,55 @@
+name: Workspace cleanup checks
+
+on:
+  push:
+    branches: [ux/windows-redesign]
+    paths:
+      - 'spotdesk/publication.py'
+      - 'spotdesk/windows_publication.py'
+      - 'spotdesk/download_probe.py'
+      - 'spotdesk/playlist_worker.py'
+      - 'spotdesk/playlist_scope.py'
+      - 'tests/test_workspace_cleanup.py'
+      - 'tests/test_download_probe.py'
+      - 'tests/test_playlist_worker.py'
+      - '.github/workflows/workspace-cleanup.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workspace-cleanup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.17'
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify native architecture
+        run: python -c "import platform; assert platform.machine().lower() == '${{ matrix.os == 'windows-2022' && 'AMD64' || 'arm64' }}'.lower()"
+      - name: Check native workspace cleanup
+        run: python -m unittest discover -s tests -p test_workspace_cleanup.py -v
+      - name: Check native publication
+        run: python -m unittest discover -s tests -p test_publication.py -v
+      - name: Check isolated download fixtures
+        run: python -m unittest discover -s tests -p test_download_probe.py -v
+      - name: Require existing runner FFmpeg for synthetic playlist audio
+        run: python -c "import shutil; assert shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Runner FFmpeg missing'"
+      - name: Check playlist association, failure, and export
+        env:
+          SPOTDESK_REQUIRE_FFMPEG: '1'
+        run: python -m unittest discover -s tests -p test_playlist_worker.py -v

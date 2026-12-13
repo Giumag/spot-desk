@@ -21,7 +21,7 @@ from spotdesk.paths import _key, available_presets
 from spotdesk.playlist_update import (PlaylistEntry, _previous_absent, _valid_path,
                                       plan_playlist_update, render_m3u8)
 from spotdesk.publication import (Destination, _file_snapshot, _identity, _ordinary, _relative,
-                                  create_child_directory, publish_playlist)
+                                  cleanup_empty_workspace, create_child_directory, publish_playlist)
 
 
 class PlaylistBusy(RuntimeError):
@@ -361,4 +361,10 @@ def export_m3u8(scope, tracks, ffmpeg, filename="Playlist.m3u8"):
     snapshot = _file_snapshot(_ordinary(staged.lstat(), directory=False))
     final, retained = publish_playlist(scope.child, target, job, staged, snapshot=snapshot)
     scope.check()
+    if not retained:
+        try:
+            if _file_snapshot(_ordinary(final.lstat(), directory=False))[:4] == snapshot[:4]:
+                cleanup_empty_workspace(scope.child, job, {})
+        except (OSError, ValueError):
+            pass  # The export already committed; retain uncertain workspace.
     return final, retained

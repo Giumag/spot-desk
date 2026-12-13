@@ -97,13 +97,18 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags = ID3(path)
             tags.add(WOAS(url=track["url"]))
             tags.save(path)
-            return job, str(path), _file_snapshot(path.lstat())
+            directories = {name: create_child_directory(job, name).identity
+                           for name in ("home", "work", "temp")}
+            return job, str(path), _file_snapshot(path.lstat()), directories
 
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
             plan = self.plan()
             status, events = self.invoke(operation="update", selected=[0, 2], authorized=True, **plan)
             self.assertEqual(status, 0, events)
             self.assertEqual(events[-1]["completed"], 1)
+            scope_root = self.root / plan["folder"]
+            if os.name == "nt":
+                self.assertFalse((scope_root / "spotdesk-probe-fixture-1").exists())
             a = self.root / plan["entries"][0]["relative"]
             original = a.read_bytes()
             plan = self.plan()
@@ -129,6 +134,8 @@ class PlaylistWorkerTests(unittest.TestCase):
                              ["#EXTM3U"] + ["./" + Path(e["relative"]).relative_to(plan["folder"]).as_posix()
                                            for e in plan["entries"]])
             self.assertEqual(a.read_bytes(), original)
+            if os.name == "nt":
+                self.assertFalse(any(scope_root.glob("spotdesk-probe-*")))
             status, events = self.invoke(operation="export", tracks=reordered, filename="Mix.m3u8", **plan)
             self.assertNotEqual(status, 0)
             self.assertEqual(events[-1]["code"], "playlist_conflict")
@@ -148,7 +155,9 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags.save(path)
             target.parent.mkdir(parents=True)
             target.write_bytes(b"sentinel")
-            return job, str(path), _file_snapshot(path.lstat())
+            directories = {name: create_child_directory(job, name).identity
+                           for name in ("home", "work", "temp")}
+            return job, str(path), _file_snapshot(path.lstat()), directories
 
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture) as download:
             status, events = self.invoke(operation="update", selected=[0, 1], authorized=True, **plan)
@@ -156,6 +165,7 @@ class PlaylistWorkerTests(unittest.TestCase):
             self.assertEqual(events[-1]["code"], "playlist_conflict")
             download.assert_called_once()
         self.assertEqual(target.read_bytes(), b"sentinel")
+        self.assertTrue((self.root / plan["folder"] / "spotdesk-probe-late" / "result.mp3").is_file())
         self.assertFalse((self.root / plan["entries"][1]["relative"]).exists())
 
 
@@ -173,7 +183,9 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags = ID3(path)
             tags.add(WOAS(url=track["url"]))
             tags.save(path)
-            return job, str(path), _file_snapshot(path.lstat())
+            directories = {name: create_child_directory(job, name).identity
+                           for name in ("home", "work", "temp")}
+            return job, str(path), _file_snapshot(path.lstat()), directories
 
         replace = os.replace
 
@@ -193,6 +205,7 @@ class PlaylistWorkerTests(unittest.TestCase):
             first = self.root / plan["entries"][0]["relative"]
             second = self.root / plan["entries"][1]["relative"]
             first_bytes, second_bytes = first.read_bytes(), second.read_bytes()
+            self.assertTrue((self.root / plan["folder"] / "spotdesk-probe-recovery-2").is_dir())
             self.assertEqual(calls, [self.tracks[0]["url"], self.tracks[1]["url"]])
             temporary_records = list(self.state.glob(".spotdesk-state-*.tmp"))
             self.assertEqual(len(temporary_records), 1)
@@ -268,7 +281,9 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags = ID3(path)
             tags.add(WOAS(url=item["url"]))
             tags.save(path)
-            return job, str(path), _file_snapshot(path.lstat())
+            directories = {name: create_child_directory(job, name).identity
+                           for name in ("home", "work", "temp")}
+            return job, str(path), _file_snapshot(path.lstat()), directories
 
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):
             status, events = self.invoke(operation="update", tracks=tracks, selected=[0, 1, 2, 3],
@@ -355,7 +370,9 @@ class PlaylistWorkerTests(unittest.TestCase):
             tags = FLAC(path)
             tags["woas"] = track["url"]
             tags.save()
-            return job, str(path), _file_snapshot(path.lstat())
+            directories = {name: create_child_directory(job, name).identity
+                           for name in ("home", "work", "temp")}
+            return job, str(path), _file_snapshot(path.lstat()), directories
 
         layout = {"audio_format": "flac"}
         with patch("spotdesk.playlist_worker.download_one", side_effect=fixture):

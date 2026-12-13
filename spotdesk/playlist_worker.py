@@ -14,7 +14,8 @@ from spotdesk.dependency_runtime import validate_runtime
 from spotdesk.duplicates import inspect_existing_audio, unchanged_existing_audio
 from spotdesk.playlist_scope import (PlaylistBusy, export_m3u8, load_playlist_scope,
                                      playlist_mutation_lock)
-from spotdesk.publication import Destination, _valid_stat_tuple, publish_verified
+from spotdesk.publication import (Destination, _valid_stat_tuple, cleanup_empty_workspace,
+                                  publish_verified)
 from spotdesk.result_file import confirmed_result
 
 
@@ -86,7 +87,7 @@ def download_one(track, destination, ffmpeg, emit, *, audio_format="mp3", bitrat
             or not _valid_stat_tuple(terminal.get("snapshot"), 6)):
         raise ValueError("Download worker did not confirm success")
     job.check()
-    return job, terminal["path"], tuple(terminal["snapshot"])
+    return job, terminal["path"], tuple(terminal["snapshot"]), terminal.get("workspace_dirs")
 
 
 def run_playlist(payload, output):
@@ -186,8 +187,8 @@ def run_playlist(payload, output):
             if not _previous_absent(destination.root, entry.relative, audio_format=audio_format):
                 raise FileExistsError("Destination appeared")
             try:
-                job, reported, snapshot = download_one(track, scope.child, ffmpeg, emit,
-                                                        audio_format=audio_format, bitrate=bitrate)
+                job, reported, snapshot, workspace_dirs = download_one(
+                    track, scope.child, ffmpeg, emit, audio_format=audio_format, bitrate=bitrate)
             except TrackDownloadFailed:
                 # A child error cannot justify a retry if the scope or target
                 # changed, or if publication/association is uncertain.
@@ -224,9 +225,11 @@ def run_playlist(payload, output):
                 emit("error", code="playlist_record_failed", completed=completed, skipped=skipped)
                 return 1
             completed += 1
+            evidence = _result_evidence(destination, entry.relative, path, snapshot, published=True)
+            if evidence is not None and not retained:
+                cleanup_empty_workspace(scope.child, job, workspace_dirs)
             emit("playlist_progress", workspace=None)
-            emit("playlist_progress", index=index, completed=completed, skipped=skipped,
-                 result=_result_evidence(destination, entry.relative, path, snapshot, published=True))
+            emit("playlist_progress", index=index, completed=completed, skipped=skipped, result=evidence)
         scope.check()
         emit("playlist_done", operation=operation, completed=completed, skipped=skipped,
              path=str(scope.child.root))
