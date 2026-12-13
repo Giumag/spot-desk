@@ -262,6 +262,11 @@ def main():
             # is not the final step: marker and directories still follow.
             deadline = time.monotonic() + 30
             while True:
+                # Do not open payload files for hashing while the child is
+                # deleting them. The marker is removed after all owned files.
+                if os.path.lexists(marker) and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                    continue
                 try:
                     remaining = inventory(dest)
                 except (FileNotFoundError, PermissionError) as error:
