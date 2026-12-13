@@ -61,7 +61,7 @@ class DownloadProbeTests(unittest.TestCase):
             with isolated_workspace(job):
                 cache = Path(os.environ["DENO_DIR"])
                 self.assertEqual(cache.parent, managed.parent.resolve())
-        self.assertEqual(list(library.iterdir()), [job.root])
+        self.assertEqual(list(library.resolve().iterdir()), [job.root])
 
     @patch("spotdesk.download_probe.shutil.which", return_value=None)
     def test_missing_ffmpeg_creates_no_job(self, which):
