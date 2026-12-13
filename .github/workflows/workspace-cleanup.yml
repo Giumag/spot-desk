@@ -12,6 +12,7 @@ on:
       - 'spotdesk/process_guard.py'
       - 'tests/test_worker_console.py'
       - 'tests/test_process_guard.py'
+      - 'tools/process_tree_fixture.py'
       - 'tests/test_download_process.py'
       - 'spotdesk/dependency_runtime.py'
       - 'tests/test_dependency_runtime.py'
