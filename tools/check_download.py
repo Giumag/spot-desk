@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import math
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -23,7 +24,7 @@ import wave
 from spotdesk import download_probe
 from spotdesk.audio import BITRATES, audio_options, read_audio, source_url
 from spotdesk.duplicates import inspect_existing_audio
-from spotdesk.dependency_runtime import managed_ffmpeg
+from spotdesk.dependency_runtime import managed_directory, managed_ffmpeg
 from spotdesk.publication import Destination, cleanup_empty_workspace, publish_verified
 
 URL = "https://open.spotify.com/track/0123456789ABCDEFGHIJKL"
@@ -74,9 +75,19 @@ def check_download(root, server, audio_format, bitrate):
     existing = destination / ("result" + suffix)
     existing.write_bytes(b"existing user file")
     original_download = download_probe.download_track
+    deno_cache = None
 
     def controlled_track(url, ffmpeg, emit, **options):
+        nonlocal deno_cache
         assert (options["audio_format"], options["bitrate"]) == (audio_format, bitrate)
+        if os.name == "nt" and audio_format == "mp3" and managed_directory() is not None:
+            deno_cache = Path(os.environ["DENO_DIR"])
+            assert not deno_cache.is_relative_to(destination)
+            # Exercise the actual pinned runtime before the upstream download.
+            subprocess.run([str(managed_directory() / "deno.exe"),
+                            "eval", "if (2 + 2 !== 4) Deno.exit(1)"],
+                           check=True, timeout=30)
+            assert any(deno_cache.iterdir()), "Deno did not create its real cache"
         # Import upstream only inside run_probe's isolated workspace.
         from spotdl.types.song import Song
         from spotdl.utils.config import get_temp_path
@@ -175,6 +186,10 @@ def check_download(root, server, audio_format, bitrate):
     print("Fixture workspace removed:", cleaned, flush=True)
     if cleaned:
         assert not job.exists()
+    if deno_cache is not None:
+        assert cleaned and not job.exists(), "Managed MP3 left a workspace in the library"
+        assert any(deno_cache.iterdir()), "Runtime cache must not be blindly removed"
+        print("PASS: real Deno cache outside library, verified MP3 workspace removed", flush=True)
     assert existing.read_bytes() == b"existing user file"
     assert final.is_file()
     print(f"PASS: loopback HTTP, upstream {audio_format}/{bitrate}, real tags, "

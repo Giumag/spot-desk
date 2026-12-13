@@ -41,10 +41,6 @@ def isolated_workspace(job, *, captured=None):
     spotdl_home = create_child_directory(home, ".spotdl")
     spotdl_temp = create_child_directory(spotdl_home, "temp")
     known = [home, work, temporary, spotdl_home, spotdl_temp]
-    deno_cache = None
-    if managed_directory() is not None:
-        deno_cache = create_child_directory(temporary, "deno-cache")
-        known.append(deno_cache)
     if captured is not None:
         captured.update({item.root.relative_to(job.root).as_posix(): item.identity for item in known})
     values = {
@@ -54,15 +50,30 @@ def isolated_workspace(job, *, captured=None):
         "TMPDIR": str(temporary.root), "TEMP": str(temporary.root),
         "TMP": str(temporary.root),
     }
-    if deno_cache is not None:
-        values["DENO_DIR"] = str(deno_cache.root)
+    managed = managed_directory()
     old = {key: os.environ.get(key) for key in values}
+    if managed is not None:
+        old["DENO_DIR"] = os.environ.get("DENO_DIR")
     old_tempdir = tempfile.tempdir
     cwd = Path.cwd()
+    deno_cache = cache_parent = None
     try:
         job.check()
         for item in known:
             item.check()
+        if managed is not None:
+            # Deno writes a database and compiled JS, even for local eval.
+            # Keep its per-operation cache out of the music workspace. Do not
+            # reuse arbitrary cached code or delete unknown files after exit.
+            cache_parent = Destination.capture(tempfile.gettempdir())
+            if (cache_parent.root == job.root.parent
+                    or cache_parent.root.is_relative_to(job.root)):
+                cache_parent = Destination.capture(managed.parent)
+            if (cache_parent.root == job.root.parent
+                    or cache_parent.root.is_relative_to(job.root)):
+                raise ValueError("No separate runtime cache location")
+            deno_cache = create_child_directory(cache_parent, "spotdesk-deno-" + uuid.uuid4().hex)
+            values["DENO_DIR"] = str(deno_cache.root)
         os.environ.update(values)
         tempfile.tempdir = str(temporary.root)
         os.chdir(work.root)
@@ -70,6 +81,9 @@ def isolated_workspace(job, *, captured=None):
         job.check()
         for item in known:
             item.check()
+        if deno_cache is not None:
+            cache_parent.check()
+            deno_cache.check()
     finally:
         tempfile.tempdir = old_tempdir
         os.chdir(cwd)

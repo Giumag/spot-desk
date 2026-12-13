@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from spotdesk.download_probe import run_probe
+from spotdesk.download_probe import create_job, isolated_workspace, run_probe
 from spotdesk.publication import (Destination, _file_snapshot, cleanup_empty_workspace,
                                   publish_verified)
 
@@ -23,6 +23,45 @@ class DownloadProbeTests(unittest.TestCase):
     def run_job(self, url=URL, **options):
         status = run_probe(url, self.root, "ffmpeg", self.output, **options)
         return status, [json.loads(line) for line in self.output.getvalue().splitlines()]
+
+    def test_managed_cache_is_separate_and_restored_even_on_error(self):
+        library = self.root / "library"
+        library.mkdir()
+        cache_root = self.root / "runtime-temp"
+        cache_root.mkdir()
+        managed = self.root / "managed" / "generation"
+        managed.mkdir(parents=True)
+        job = create_job(Destination.capture(library))
+        captured = {}
+        original_tempdir = tempfile.tempdir
+        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \\
+                patch("spotdesk.download_probe.tempfile.gettempdir", return_value=str(cache_root)), \\
+                patch.dict(os.environ, {"DENO_DIR": "previous"}):
+            with self.assertRaisesRegex(RuntimeError, "fixture interruption"):
+                with isolated_workspace(job, captured=captured):
+                    cache = Path(os.environ["DENO_DIR"])
+                    self.assertEqual(cache.parent, cache_root.resolve())
+                    self.assertFalse(cache.is_relative_to(library.resolve()))
+                    self.assertNotIn("temp/deno-cache", captured)
+                    (cache / "unknown").write_bytes(b"retain")
+                    raise RuntimeError("fixture interruption")
+            self.assertEqual(os.environ["DENO_DIR"], "previous")
+            self.assertEqual(tempfile.tempdir, original_tempdir)
+        self.assertEqual((cache / "unknown").read_bytes(), b"retain")
+        self.assertTrue(job.root.is_dir())
+
+    def test_managed_cache_does_not_create_sibling_in_selected_temp_root(self):
+        library = self.root / "library"
+        library.mkdir()
+        managed = self.root / "managed" / "generation"
+        managed.mkdir(parents=True)
+        job = create_job(Destination.capture(library))
+        with patch("spotdesk.download_probe.managed_directory", return_value=managed), \\
+                patch("spotdesk.download_probe.tempfile.gettempdir", return_value=str(library)):
+            with isolated_workspace(job):
+                cache = Path(os.environ["DENO_DIR"])
+                self.assertEqual(cache.parent, managed.parent.resolve())
+        self.assertEqual(list(library.iterdir()), [job.root])
 
     @patch("spotdesk.download_probe.shutil.which", return_value=None)
     def test_missing_ffmpeg_creates_no_job(self, which):
