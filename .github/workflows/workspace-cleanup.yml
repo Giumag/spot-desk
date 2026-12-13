@@ -12,6 +12,7 @@ on:
       - 'tests/test_workspace_cleanup.py'
       - 'tests/test_download_probe.py'
       - 'tests/test_playlist_worker.py'
+      - 'tools/check_download.py'
       - '.github/workflows/workspace-cleanup.yml'
   workflow_dispatch:
 

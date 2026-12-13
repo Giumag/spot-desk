@@ -35,8 +35,18 @@ def isolated_workspace(job, *, captured=None):
     home = create_child_directory(job, "home")
     work = create_child_directory(job, "work")
     temporary = create_child_directory(job, "temp")
+    # spotDL 4.6.0 creates ~/.spotdl and its temp directory on supported
+    # platforms. Capture these ourselves before importing upstream code,
+    # rather than trusting directory names found after the worker ran.
+    spotdl_home = create_child_directory(home, ".spotdl")
+    spotdl_temp = create_child_directory(spotdl_home, "temp")
+    known = [home, work, temporary, spotdl_home, spotdl_temp]
+    deno_cache = None
+    if managed_directory() is not None:
+        deno_cache = create_child_directory(temporary, "deno-cache")
+        known.append(deno_cache)
     if captured is not None:
-        captured.update({item.root.name: item.identity for item in (home, work, temporary)})
+        captured.update({item.root.relative_to(job.root).as_posix(): item.identity for item in known})
     values = {
         "HOME": str(home.root), "USERPROFILE": str(home.root),
         "APPDATA": str(home.root), "LOCALAPPDATA": str(home.root),
@@ -44,24 +54,22 @@ def isolated_workspace(job, *, captured=None):
         "TMPDIR": str(temporary.root), "TEMP": str(temporary.root),
         "TMP": str(temporary.root),
     }
-    if managed_directory() is not None:
-        values["DENO_DIR"] = str(temporary.root / "deno-cache")
+    if deno_cache is not None:
+        values["DENO_DIR"] = str(deno_cache.root)
     old = {key: os.environ.get(key) for key in values}
     old_tempdir = tempfile.tempdir
     cwd = Path.cwd()
     try:
         job.check()
-        home.check()
-        work.check()
-        temporary.check()
+        for item in known:
+            item.check()
         os.environ.update(values)
         tempfile.tempdir = str(temporary.root)
         os.chdir(work.root)
         yield work
         job.check()
-        home.check()
-        work.check()
-        temporary.check()
+        for item in known:
+            item.check()
     finally:
         tempfile.tempdir = old_tempdir
         os.chdir(cwd)

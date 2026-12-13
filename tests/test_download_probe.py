@@ -55,6 +55,15 @@ class DownloadProbeTests(unittest.TestCase):
             self.assertEqual(Path(tempfile.gettempdir()), Path.cwd().parent / "temp")
             self.assertTrue(all(Path(os.environ[key]) == Path.cwd().parent / "temp"
                                 for key in ("TMPDIR", "TMP", "TEMP")))
+            # Exercise the actual pinned upstream path helpers in a fresh
+            # process, without network, using the inherited isolated HOME.
+            import subprocess
+            import sys
+            subprocess.run([sys.executable, "-c",
+                            "from spotdl.utils.config import get_temp_path; "
+                            "from pathlib import Path; "
+                            "assert get_temp_path() == Path.home() / '.spotdl' / 'temp'"],
+                           check=True, timeout=30)
             emit("stage", stage="downloading")
             Path("audio.mp3").write_bytes(b"fixture")
             path = Path.cwd() / "audio.mp3"
@@ -75,7 +84,7 @@ class DownloadProbeTests(unittest.TestCase):
         self.assertEqual(events[-1]["snapshot"], list(_file_snapshot(result.lstat())))
         job = Destination(result.parent, tuple(events[0]["job_identity"]))
         directories = events[-1]["workspace_dirs"]
-        self.assertEqual(set(directories), {"home", "work", "temp"})
+        self.assertEqual(set(directories), {"home", "work", "temp", "home/.spotdl", "home/.spotdl/temp"})
         for name, identity in directories.items():
             self.assertEqual(identity, list(Destination.capture(job.root / name).identity))
         destination = Destination.capture(self.root)

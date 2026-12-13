@@ -26,6 +26,47 @@ class WorkspaceCleanupTests(unittest.TestCase):
         self.assertEqual(self.job.root.exists(), os.name != "nt")
         self.assertTrue(unrelated.is_dir())
 
+    def upstream_layout(self, *, deno=False):
+        home = Destination(self.job.root / "home", self.directories["home"])
+        spotdl = create_child_directory(home, ".spotdl")
+        temp = create_child_directory(spotdl, "temp")
+        self.directories.update({"home/.spotdl": spotdl.identity, "home/.spotdl/temp": temp.identity})
+        if deno:
+            temporary = Destination(self.job.root / "temp", self.directories["temp"])
+            cache = create_child_directory(temporary, "deno-cache")
+            self.directories["temp/deno-cache"] = cache.identity
+
+    def test_known_nested_empty_workspace(self):
+        self.upstream_layout(deno=True)
+        self.assertEqual(self.clean(), os.name == "nt")
+        self.assertEqual(self.job.root.exists(), os.name != "nt")
+
+    def test_unknown_deno_cache_file_preserves_all(self):
+        self.upstream_layout(deno=True)
+        unknown = self.job.root / "temp" / "deno-cache" / "unknown"
+        unknown.write_bytes(b"sentinel")
+        self.assertFalse(self.clean())
+        self.assertEqual(unknown.read_bytes(), b"sentinel")
+        self.assertTrue(all((self.job.root / name).is_dir() for name in self.directories))
+
+    def test_unknown_nested_empty_directory_is_retained(self):
+        self.upstream_layout()
+        unknown = self.job.root / "home" / ".spotdl" / "unknown"
+        unknown.mkdir()
+        self.assertFalse(self.clean())
+        self.assertTrue(unknown.is_dir())
+
+    def test_nested_identity_replacement_is_retained(self):
+        self.upstream_layout()
+        child = self.job.root / "home" / ".spotdl"
+        moved = self.destination.root / "original-spotdl"
+        child.rename(moved)
+        child.mkdir()
+        (child / "temp").mkdir()
+        self.assertFalse(self.clean())
+        self.assertTrue((child / "temp").is_dir())
+        self.assertTrue((moved / "temp").is_dir())
+
     def test_unknown_file_preserves_entire_workspace(self):
         unknown = self.job.root / "home" / "unrecognized.txt"
         unknown.write_bytes(b"sentinel")

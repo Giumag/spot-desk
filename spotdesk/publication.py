@@ -122,14 +122,16 @@ def create_child_directory(destination, name):
 def cleanup_empty_workspace(destination, job, directories):
     """Best-effort Windows cleanup after the caller confirms publication.
 
-    Only creation-time identities are accepted. Unknown entries, nonempty
-    children, missing evidence and redirects are retained. The Unix descriptor
-    guards do not lock directory names against concurrent replacement, so
-    leave cleanup disabled there until an equivalent safe method is proven.
+    Only creation-time identities and the fixed workspace layouts are accepted.
+    Unknown entries, nonempty children, missing evidence and redirects are
+    retained. Never recursively enumerate or delete arbitrary paths. Unix
+    descriptor guards do not lock directory names against replacement.
     """
     if os.name != "nt" or not isinstance(directories, dict):
         return False
-    if (set(directories) not in (set(), {"home", "work", "temp"})
+    basic = {"home", "work", "temp"}
+    upstream = basic | {"home/.spotdl", "home/.spotdl/temp"}
+    if (set(directories) not in (set(), basic, upstream, upstream | {"temp/deno-cache"})
             or any(not _valid_stat_tuple(value, 2) for value in directories.values())
             or job.root.parent != destination.root
             or not job.root.name.startswith("spotdesk-probe-")):
@@ -137,27 +139,41 @@ def cleanup_empty_workspace(destination, job, directories):
     from spotdesk.windows_publication import hold_directory, remove_empty_directory
 
     try:
-        children = [Destination(job.root / name, tuple(identity))
-                    for name, identity in directories.items()]
-        with ExitStack() as stack:
+        children = {Path(name): Destination(job.root / name, tuple(identity))
+                    for name, identity in directories.items()}
+        # An explicit tree of captured directories; names outside these fixed
+        # layouts cannot be authorized by the worker's completion event.
+        children[Path(".")] = job
+        ordered = sorted(children, key=lambda path: (len(path.parts), str(path)))
+
+        def hold_checked(stack, captured):
+            stack.enter_context(hold_directory(captured.root))
+            captured.check()
+
+        with ExitStack() as root_stack:
             for path in (*reversed(destination.root.parents), destination.root):
-                stack.enter_context(hold_directory(path))
+                root_stack.enter_context(hold_directory(path))
             destination.check()
-            with hold_directory(job.root):
-                job.check()
-                if {entry.name for entry in job.root.iterdir()} != set(directories):
-                    return False
-                # Preflight the entire known workspace before removing anything.
-                for child in children:
-                    with hold_directory(child.root):
-                        child.check()
-                        if any(child.root.iterdir()):
-                            return False
-                for child in children:
-                    remove_empty_directory(child)
-            # Release the no-delete job handle, then reopen with DELETE access.
-            # The deletion helper checks the original identity under that handle.
-            remove_empty_directory(job)
+            # Check every directory and its exact expected direct contents
+            # while its captured ancestors are held. Nothing is removed if
+            # an unknown entry is detected in this preflight.
+            with ExitStack() as scan:
+                for relative in ordered:
+                    captured = children[relative]
+                    hold_checked(scan, captured)
+                    expected = {child.name for child in children
+                                if child != relative and child.parent == relative}
+                    if {entry.name for entry in captured.root.iterdir()} != expected:
+                        return False
+            # Delete leaves first. Reopen and verify each ancestor, and let
+            # the native handle operation refuse a replaced/nonempty child.
+            # A late change may leave part of the original empty tree intact.
+            for relative in reversed(ordered):
+                with ExitStack() as parents:
+                    if relative != Path("."):
+                        for ancestor in reversed(relative.parents):
+                            hold_checked(parents, children[ancestor])
+                    remove_empty_directory(children[relative])
             try:
                 job.root.lstat()
             except FileNotFoundError:
