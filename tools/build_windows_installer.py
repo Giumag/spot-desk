@@ -111,7 +111,7 @@ VENDOR_ALLOWED = (
     "if([version]($r.Version -replace '^v','') -gt [version]'" + VENDOR_VERSION +
     "'){throw 'Newer runtime requires vendor repair'}}"
 )
-VENDOR_PATH = "$p=[IO.Path]::Combine([Environment]::CurrentDirectory,'VC_redist.x64.exe');"
+VENDOR_PATH = "$p=[IO.Path]::GetFullPath('VC_redist.x64.exe');"
 VENDOR_DIRECTORY_CHECK = (
     "$d=[IO.DirectoryInfo]([Environment]::CurrentDirectory);"
     "while($d){if($d.Attributes -band 1024){throw 'Path'};$d=$d.Parent};"
@@ -250,7 +250,7 @@ def ps_command(code):
         ";exit 0}catch{exit 1}}"
     ).replace("$", "$$") + '"'
     if len(command) >= 1000:
-        raise ValueError("Command exceeds reviewed NSIS string budget")
+        raise ValueError(f"Command exceeds reviewed NSIS string budget: {len(command)} characters")
     return "  ExecWait " + chr(96) + command + chr(96) + " $0"
 
 def safe_path(value):
