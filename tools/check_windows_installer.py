@@ -250,20 +250,42 @@ def main():
         nested.write_bytes(b"preserve nested data")
         keep.write_bytes(b"preserve me")
         subprocess.run([str(uninstall), "/S"], cwd=root, check=True, timeout=120)
-        deadline = time.monotonic() + 30
-        while uninstall.exists():
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Uninstall not completed")
-            time.sleep(0.2)
-
         def digest(data):
             return hashlib.sha256(data).hexdigest()
 
         wanted = {"keep.txt": ("keep.txt", digest(b"preserve me")),
                   "_internal": ("_internal", None),
                   "_internal/keep-user-data.txt": ("_internal/keep-user-data.txt", digest(b"preserve nested data"))}
-        if inventory(dest) != wanted or inventory(frozen) != original:
-            raise RuntimeError("Uninstall or original payload verification failed")
+        def wait_for_uninstall(label):
+            # NSIS launches a temporary child and returns from the original
+            # executable before the child finishes. Deleting Uninstall.exe
+            # is not the final step: marker and directories still follow.
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    remaining = inventory(dest)
+                except (FileNotFoundError, PermissionError) as error:
+                    # Directory enumeration can race the temporary child.
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(f"{label}: cannot inventory destination") from error
+                else:
+                    shell_left = os.path.lexists(link) or registry() is not None
+                    if remaining == wanted and not shell_left:
+                        break
+                    if time.monotonic() >= deadline:
+                        extra = sorted(remaining.keys() - wanted.keys())
+                        missing = sorted(wanted.keys() - remaining.keys())
+                        changed = sorted(k for k in remaining.keys() & wanted.keys()
+                                         if remaining[k] != wanted[k])
+                        raise RuntimeError(
+                            f"{label}: extra={extra}, missing={missing}, changed={changed}, "
+                            f"shell entries remain={shell_left}"
+                        )
+                time.sleep(0.2)
+
+        wait_for_uninstall("Normal uninstall")
+        if inventory(frozen) != original:
+            raise RuntimeError("Original frozen payload changed")
         if sentinel.read_bytes() != b"external data":
             raise RuntimeError("Outside data changed")
         if os.path.lexists(link) or registry() is not None:
@@ -277,13 +299,9 @@ def main():
         marker.write_bytes(original_marker)
         app.write_bytes(original_app)
         subprocess.run([str(uninstall), "/S"], cwd=root, check=True, timeout=120)
-        deadline = time.monotonic() + 30
-        while uninstall.exists():
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Interrupted-install recovery not completed")
-            time.sleep(0.2)
-        if inventory(dest) != wanted or os.path.lexists(link) or registry() is not None:
-            raise RuntimeError("Interrupted-install recovery changed unrelated data")
+        wait_for_uninstall("Interrupted-install recovery")
+        if sentinel.read_bytes() != b"external data" or inventory(frozen) != original:
+            raise RuntimeError("Interrupted-install recovery changed external data")
         print("PASS: actual uninstaller recovered a modeled partial payload without shell entries", flush=True)
 
 
