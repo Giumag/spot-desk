@@ -107,7 +107,9 @@ def capture(app, root, output, language, size):
             shot("01-empty")
             begin("track")
             assert window.empty_heading.text() == window._tr("Loading tracks…")
-            assert window.busy_note.isVisible()
+            assert window.busy_note.isHidden()
+            assert window.progress.isVisible() and window.progress.maximum() == 0
+            assert window.progress.toolTip() == window._tr("Progress percentage unavailable")
             shot("02-loading")
             window._preview.finished.emit(dict(event="error", code="metadata_failed"))
             assert not window._preview_pending
