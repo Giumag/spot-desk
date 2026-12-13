@@ -47,7 +47,22 @@ jobs:
         run: python -m unittest discover -s tests -p test_publication.py -v
       - name: Check isolated download fixtures
         run: python -m unittest discover -s tests -p test_download_probe.py -v
-      - name: Require existing runner FFmpeg for synthetic playlist audio
+      - name: FFmpeg for Windows CI only
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or -not (Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: FFmpeg for macOS CI only
+        if: runner.os == 'macOS'
+        run: |
+          if ! brew list --versions ffmpeg-full; then
+            brew install ffmpeg-full
+          fi
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      - name: Require FFmpeg for synthetic playlist audio
         run: python -c "import shutil; assert shutil.which('ffmpeg') and shutil.which('ffprobe'), 'Runner FFmpeg missing'"
       - name: Check playlist association, failure, and export
         env:
