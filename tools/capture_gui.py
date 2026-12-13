@@ -267,6 +267,7 @@ def capture(app, root, output, language, size):
             assert window._queue.active is not None and len(window._queue.pending) == 2
             window._download.event.emit(dict(event="stage", stage="downloading"))
             assert window.activity.track_stage.text() == window._tr("Downloading")
+            assert window.activity.summary.text() == window._tr("Audio activity: {count} unique track(s)", count=1)
             assert not window.activity.track_card.isHidden()
             assert window.activity_scroll.isAncestorOf(window.progress)
             assert window.progress.isVisible() and window.progress.maximum() == 0

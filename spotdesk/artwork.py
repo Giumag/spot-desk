@@ -34,6 +34,19 @@ def thumbnail(data, content_type):
     return None if image.isNull() else QPixmap.fromImage(image)
 
 
+def artwork_request(url):
+    if cover_url(url) is None:
+        raise ValueError("Unapproved artwork URL")
+    request = QNetworkRequest(QUrl(url))
+    attr = QNetworkRequest.Attribute
+    request.setAttribute(attr.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
+    request.setAttribute(attr.CookieLoadControlAttribute, QNetworkRequest.LoadControl.Manual)
+    request.setAttribute(attr.CookieSaveControlAttribute, QNetworkRequest.LoadControl.Manual)
+    request.setAttribute(attr.AuthenticationReuseAttribute, QNetworkRequest.LoadControl.Manual)
+    request.setRawHeader(b"Accept", b"image/jpeg, image/png")
+    return request
+
+
 class ArtworkLoader(QObject):
     def __init__(self, table):
         super().__init__(table)
@@ -91,13 +104,7 @@ class ArtworkLoader(QObject):
                 self._start(url)
 
     def _start(self, url):
-        request = QNetworkRequest(QUrl(url))
-        attr = QNetworkRequest.Attribute
-        request.setAttribute(attr.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy)
-        request.setAttribute(attr.CookieLoadControlAttribute, QNetworkRequest.LoadControl.Manual)
-        request.setAttribute(attr.CookieSaveControlAttribute, QNetworkRequest.LoadControl.Manual)
-        request.setAttribute(attr.AuthenticationReuseAttribute, QNetworkRequest.LoadControl.Manual)
-        request.setRawHeader(b"Accept", b"image/jpeg, image/png")
+        request = artwork_request(url)
         reply = self.network.get(request)
         reply.setReadBufferSize(65536)
         timer = QTimer(reply)

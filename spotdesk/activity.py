@@ -142,7 +142,7 @@ class ActivityPanel(QWidget):
         if rows:
             row_height = max(24, self.tracks.sizeHintForRow(0))
             self.tracks.setFixedHeight(min(120, row_height * len(rows) + 2 * self.tracks.frameWidth() + 6))
-        self.summary.setText(self._tr("Audio activity: {count} unique track(s) waiting", count=len(rows)))
+        self.summary.setText(self._tr("Audio activity: {count} unique track(s)", count=len(rows)))
         if rows:
             self._show_stage(rows[0][1], "Waiting")
         self.log.appendPlainText(self._tr("Audio operation started: {count} unique track(s).", count=len(rows)))
@@ -175,7 +175,9 @@ class ActivityPanel(QWidget):
         color = stage_color(state, dark)
         self.track_title.setText(title)
         self.track_stage.setText(self._tr(state))
-        self.track_stage.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.track_stage.setStyleSheet(
+            f"color: {color}; font-weight: 600; border-left: 3px solid {color}; padding: 5px 8px;"
+        )
         self.track_card.show()
 
     def _set(self, position, state, *, report=True):

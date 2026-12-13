@@ -53,7 +53,22 @@ def check():
             ], "unavailable_returned": 0,
         })
     assert window.table.rowCount() == 2
-    from spotdesk.artwork import MAX_BYTES, thumbnail
+    from spotdesk.artwork import MAX_BYTES, artwork_request, thumbnail
+    from PySide6.QtNetwork import QNetworkRequest
+    url_cover = "https://i.scdn.co/image/" + "a" * 40
+    request = artwork_request(url_cover)
+    attr = QNetworkRequest.Attribute
+    assert request.url().toString() == url_cover
+    assert request.attribute(attr.RedirectPolicyAttribute) == QNetworkRequest.RedirectPolicy.ManualRedirectPolicy
+    assert request.attribute(attr.CookieLoadControlAttribute) == QNetworkRequest.LoadControl.Manual
+    assert request.attribute(attr.CookieSaveControlAttribute) == QNetworkRequest.LoadControl.Manual
+    assert request.attribute(attr.AuthenticationReuseAttribute) == QNetworkRequest.LoadControl.Manual
+    try:
+        artwork_request("https://example.org/cover.png")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unapproved artwork URL accepted")
     from PySide6.QtCore import QByteArray, QBuffer, QIODevice
     from PySide6.QtGui import QImage
     image = QImage(64, 64, QImage.Format.Format_RGB32)

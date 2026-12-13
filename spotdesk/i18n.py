@@ -374,7 +374,7 @@ IT = {
     " {completed} tracks recorded before the error.": " {completed} brani registrati prima dell'errore.",
     "Operation failed ({code}).": "Operazione non riuscita ({code}).",
     "Track {index}: {title} — {state}": "Brano {index}: {title} — {state}",
-    "Audio activity: {count} unique track(s) waiting": "Attività audio: {count} brani unici in attesa",
+    "Audio activity: {count} unique track(s)": "Attività audio: {count} brani unici",
     "Audio operation started: {count} unique track(s).": "Operazione audio avviata: {count} brani unici.",
     "Track {index}: {state}": "Brano {index}: {state}",
     "{count} track(s): {state}.": "{count} brani: {state}.",
