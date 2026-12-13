@@ -96,8 +96,8 @@ def check_download(root, server, audio_format, bitrate):
         from spotdl.utils.formatter import args_to_ytdlp_options
 
         if managed_directory() is not None:
-            options = args_to_ytdlp_options(shlex.split(downloader_options()["yt_dlp_args"]), {})
-            assert options.get("cachedir") is False
+            ytdlp_options = args_to_ytdlp_options(shlex.split(downloader_options()["yt_dlp_args"]), {})
+            assert ytdlp_options.get("cachedir") is False
         assert is_deno_installed(), "spotDL cannot locate Deno"
         assert get_temp_path().resolve().is_relative_to(Path.cwd().parent / "home")
         song = Song(
