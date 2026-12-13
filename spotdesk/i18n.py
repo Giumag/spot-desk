@@ -368,6 +368,7 @@ IT = {
     "{existing} verified · {missing} missing · {conflict} conflicts (rows, including repeats). Select tracks to update.": "{existing} verificati · {missing} mancanti · {conflict} conflitti (righe, inclusi i duplicati). Seleziona i brani da aggiornare.",
     "Exported: {path}": "Esportato: {path}",
     "Update completed: {completed} downloaded; {skipped} verified and skipped. Analyze again to refresh.": "Aggiornamento completato: {completed} scaricati; {skipped} verificati e saltati. Analizza di nuovo per aggiornare.",
+    "Update completed: {completed} downloaded; {skipped} verified and skipped.": "Aggiornamento completato: {completed} scaricati; {skipped} verificati e saltati.",
     " {completed} downloaded; {skipped} verified; 1 failed; {not_attempted} not attempted. Failed path: {path}": " {completed} scaricati; {skipped} verificati; 1 non riuscito; {not_attempted} non tentati. Percorso non riuscito: {path}",
     " {completed} tracks recorded before the error.": " {completed} brani registrati prima dell'errore.",
     "Operation failed ({code}).": "Operazione non riuscita ({code}).",

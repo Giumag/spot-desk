@@ -10,6 +10,9 @@ on:
       - 'spotdesk/dependency_runtime.py'
       - 'spotdesk/dependency_manifest.py'
       - 'tools/check_download.py'
+      - 'spotdesk/window.py'
+      - 'tools/check_playlist_gui.py'
+      - 'tools/playlist_gui_fixture.py'
       - '.github/workflows/workspace-upstream.yml'
   workflow_dispatch:
 
@@ -42,3 +45,5 @@ jobs:
         run: python -m tools.check_managed_setup
       - name: Real upstream MP3 on generated loopback audio
         run: python -c "import os; from pathlib import Path; from spotdesk.dependency_runtime import activate; activate(Path(os.environ['SPOTDESK_CI_MANAGED_BIN'])); from tools.check_download import main; main()" --format mp3
+      - name: Real protected playlist GUI on generated loopback audio
+        run: python -c "import os; from pathlib import Path; from spotdesk.dependency_runtime import activate; activate(Path(os.environ['SPOTDESK_CI_MANAGED_BIN'])); from tools.check_playlist_gui import main; main()"

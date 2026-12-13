@@ -1409,6 +1409,7 @@ class MainWindow(QMainWindow):
 
     def _clear_queue(self):
         self._queue.discard_pending()
+        self._arm_playlist_analysis()
         self._refresh()
 
     def _dispatch_next(self, *, pause_after_claim=False, show_activity=False):
@@ -1437,6 +1438,7 @@ class MainWindow(QMainWindow):
             self._queue.finish(job, "stale")
             self.status.setText(self._tr("Queued destination or plan changed. Preview and confirm again."))
             self._restore_from_tray()
+            self._arm_playlist_analysis()
             self._refresh()
             return
         if job.kind == "playlist":
@@ -1901,6 +1903,7 @@ class MainWindow(QMainWindow):
     def _run_single(self, payload, destination, *, show_activity=True):
         self._mode = "download"
         self._clear_playlist_plan()
+        self._request_playlist_analysis()
         self._active_plan = (destination, Path(payload["relative"]))
         self._job = None
         self._job_identity = None
@@ -2051,6 +2054,7 @@ class MainWindow(QMainWindow):
             return
         self._playlist_analysis_pending = False
         self._playlist_analysis_timer.stop()
+        self._refresh()
         if sys.platform not in ("win32", "darwin"):
             self.status.setText(self._tr("Playlist operations require a supported development target."))
             return
@@ -2265,7 +2269,7 @@ class MainWindow(QMainWindow):
                                 or (completed, skipped) != self._playlist_counts
                                 or completed + skipped != self._playlist_total):
                             raise ValueError("Incomplete playlist result")
-                        self.status.setText(self._tr("Update completed: {completed} downloaded; {skipped} verified and skipped. Analyze again to refresh.",
+                        self.status.setText(self._tr("Update completed: {completed} downloaded; {skipped} verified and skipped.",
                                                      completed=completed, skipped=skipped))
                     self._result = folder
                     outcome = "completed"
